@@ -316,7 +316,7 @@ public sealed partial class MainWindow
         quality.SelectionChanged+=(_,_)=>{if(quality.SelectedItem is string value){prefs.DefaultQuality=value;prefs.Save();}};
         Row("\uE7F4","默认分辨率","没有所选分辨率时，自动选择较低的可用分辨率。",quality);
         Row("\uE714","跳过直播","推荐、精选和关注中只显示非直播作品。",Toggle(prefs.SkipLive,x=>prefs.SkipLive=x));
-        Row("\uE823","记住播放进度","仅在这台电脑上保留最近 200 条进度。",Toggle(prefs.Resume,x=>{prefs.Resume=x;if(!x)prefs.Positions.Clear();}));
+        Row("\uE823","记住播放进度","在本机保存最近 200 条进度，仅从观看历史打开时续播。",Toggle(prefs.Resume,x=>{prefs.Resume=x;if(!x)prefs.Positions.Clear();}));
         Row("\uE81C","同步观看历史","已登录时，观看满两秒后更新抖音账号的历史。",Toggle(prefs.Record,x=>prefs.Record=x));
         Row("\uE92E","播放快捷键","",ActionButton("编辑快捷键",()=>Run(Shortcuts)));
         Heading("关于");

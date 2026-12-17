@@ -92,8 +92,11 @@ public sealed partial class MainWindow
             player.Play(v, preview, clips.GetValueOrDefault(Resolution.Source(v,prefs.DefaultQuality))?.Local, feed: true, preference: prefs.DefaultQuality);
             if (authActive) { authResume=true; player.Handle("pause"); }
             WarmNeighbors();
-            if (resumePoint != null && v.Live == null) player.Seek(resumePoint.Position);
-            else if (prefs.Resume && v.Live==null && prefs.Positions.TryGetValue(v.ID, out double position)) player.Seek(position);
+            if (page.Method=="History" && inner==null && index>=0 && v.Live==null && prefs.Resume)
+            {
+                if (resumePoint!=null) player.Seek(resumePoint.Position);
+                else if (prefs.Positions.TryGetValue(v.ID,out double position)) player.Seek(position);
+            }
             BeginBullets();
             if (reopen) ShowThread(tab:sideTab);
         });

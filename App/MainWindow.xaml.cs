@@ -307,6 +307,7 @@ public sealed partial class MainWindow : Window
             menus[(string)n.Tag] = n;
         }
         RefreshNavigation();
+        PageHeader.SizeChanged+=(_,_)=>ResizePageSearch();
         Tiles.ItemsSource = items;
         items.CollectionChanged+=(_,_)=>{
             if (PageQuery.Text.Length>0 && !filterPending)
@@ -506,8 +507,7 @@ public sealed partial class MainWindow : Window
         pageToken = new();
         inbox?.Stop();
         page = target;
-        LocalFind.Visibility=Visibility.Collapsed;
-        PageQuery.Text="";
+        ClosePageSearch();
         ResizeTiles(Tiles.ActualWidth);
         TitleBack.IsEnabled = history.Count > 0;
         busy = false;
@@ -818,14 +818,39 @@ public sealed partial class MainWindow : Window
     bool filterPending;
     void BeginPageFind(object sender,RoutedEventArgs args)
     {
+        var host = sender == ProfileFind ? ProfileActions : HeaderTools;
+        if (LocalFind.Parent != host)
+        {
+            if (LocalFind.Parent is Panel previous) previous.Children.Remove(LocalFind);
+            host.Children.Insert(0,LocalFind);
+        }
+        PageFind.Visibility=ProfileFind.Visibility=Visibility.Collapsed;
         LocalFind.Visibility=Visibility.Visible;
+        ResizePageSearch();
         PageQuery.Focus(FocusState.Programmatic);
     }
-    void EndPageFind(object sender,RoutedEventArgs args)
+    void ResizePageSearch()
     {
-        PageQuery.Text="";
-        LocalFind.Visibility=Visibility.Collapsed;
+        if (LocalFind.Visibility!=Visibility.Visible) return;
+        bool isProfile=LocalFind.Parent==ProfileActions;
+        bool compact=PageHeader.ActualWidth<620;
+        foreach(var child in ProfileActions.Children)
+            if(child is Button button && button!=ProfileFind)
+                button.Visibility=Show(!compact);
+        Refresh.Visibility=Show(!compact);
+        double reserved=compact ? 145 : isProfile ? 400 : 310;
+        LocalFind.Width=Math.Clamp(PageHeader.ActualWidth-reserved,145,380);
+        MatchCount.Visibility=Show(LocalFind.Width>225);
     }
+    void ClosePageSearch()
+    {
+        LocalFind.Visibility=Visibility.Collapsed;
+        PageQuery.Text="";
+        PageFind.Visibility=Refresh.Visibility=Visibility.Visible;
+        foreach(var child in ProfileActions.Children)
+            if(child is Button button) button.Visibility=Visibility.Visible;
+    }
+    void EndPageFind(object sender,RoutedEventArgs args)=>ClosePageSearch();
     void PageQueryKey(object sender,KeyRoutedEventArgs e)
     {
         if(e.Key==Windows.System.VirtualKey.Escape){ EndPageFind(sender,e); e.Handled=true; }

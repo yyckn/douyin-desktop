@@ -90,8 +90,8 @@
        </Grid>
        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
         <TextBlock Text="个人主页" Style="{ThemeResource TitleTextBlockStyle}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-         <Button Style="{StaticResource ToolButton}" Click="BeginPageFind" AutomationProperties.Name="搜索当前页" ToolTipService.ToolTip="搜索当前页"><FontIcon Glyph="&#xE721;" FontSize="16"/></Button>
+        <StackPanel x:Name="ProfileActions" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+         <Button x:Name="ProfileFind" Click="BeginPageFind" Padding="8,5" ToolTipService.ToolTip="搜索当前页"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE721;" FontSize="15"/><TextBlock Text="搜索"/></StackPanel></Button>
          <Button Click="OpenProfileSite" Padding="8,5"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8A7;" FontSize="15"/><TextBlock Text="在网页中打开"/></StackPanel></Button>
          <Button Tag="refresh" Click="Act" Padding="8,5"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE72C;" FontSize="15"/><TextBlock Text="刷新"/></StackPanel></Button>
         </StackPanel>
@@ -115,19 +115,19 @@
       <Button Grid.Column="2" x:Name="ContextAction" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed" Click="ContextClick"/>
       <Button Grid.Column="3" x:Name="ChooseFolder" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed" Click="BrowseLocal" Content="打开文件夹"/>
       <StackPanel x:Name="HeaderTools" Grid.Column="4" Orientation="Horizontal" Spacing="6">
+      <Grid x:Name="LocalFind" Visibility="Collapsed" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" VerticalAlignment="Center" MaxWidth="380">
+       <TextBox x:Name="PageQuery" PlaceholderText="搜索本页已加载的内容" TextChanged="PageQueryChanged" KeyDown="PageQueryKey"/>
+       <TextBlock x:Name="MatchCount" Grid.Column="1" VerticalAlignment="Center"/>
+       <Button Grid.Column="2" Click="EndPageFind" AutomationProperties.Name="关闭页内搜索"><FontIcon Glyph="&#xE711;" FontSize="14"/></Button>
+      </Grid>
        <Button x:Name="PageFind" Style="{StaticResource ToolButton}" AutomationProperties.Name="搜索当前页" ToolTipService.ToolTip="搜索当前页" Click="BeginPageFind"><FontIcon Glyph="&#xE721;" FontSize="17"/></Button><Button x:Name="Refresh" Style="{StaticResource ToolButton}" ToolTipService.ToolTip="刷新" AutomationProperties.Name="刷新" Tag="refresh" Click="Act"><FontIcon Glyph="&#xE72C;" FontSize="17"/></Button>
       </StackPanel>
      </Grid>
      <ScrollViewer x:Name="Chips" Grid.Row="1" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden" PointerWheelChanged="ScrollChips">
       <StackPanel x:Name="Filters" Orientation="Horizontal" Spacing="8" Margin="0,1,0,5"/>
      </ScrollViewer>
-     <Grid Grid.Row="2" RowDefinitions="Auto,*">
-      <Grid x:Name="LocalFind" Visibility="Collapsed" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,0,0,8">
-       <TextBox x:Name="PageQuery" PlaceholderText="搜索本页已加载的内容" TextChanged="PageQueryChanged" KeyDown="PageQueryKey"/>
-       <TextBlock x:Name="MatchCount" Grid.Column="1" VerticalAlignment="Center"/>
-       <Button Grid.Column="2" Click="EndPageFind" AutomationProperties.Name="关闭页内搜索"><FontIcon Glyph="&#xE711;" FontSize="14"/></Button>
-      </Grid>
-      <GridView Grid.Row="1" x:Name="Tiles" Margin="-5,0,0,0" ItemTemplate="{StaticResource Tile}" IsItemClickEnabled="True" SelectionMode="None"
+     <Grid Grid.Row="2">
+      <GridView x:Name="Tiles" Margin="-5,0,0,0" ItemTemplate="{StaticResource Tile}" IsItemClickEnabled="True" SelectionMode="None"
         ItemClick="TileSelected" SizeChanged="TileSize" ContainerContentChanging="TileRealized" IsMultiSelectCheckBoxEnabled="False">
        <GridView.Footer>
         <Button HorizontalAlignment="Center" x:Name="More" Visibility="Collapsed" Click="MoreClick" Style="{StaticResource SubtleButtonStyle}" Content="加载更多"/>
@@ -157,7 +157,7 @@
        </GridView.ItemContainerStyle>
        <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal" ItemWidth="236" ItemHeight="228"/></ItemsPanelTemplate></GridView.ItemsPanel>
       </GridView>
-      <StackPanel Grid.Row="1" x:Name="Empty" Visibility="Collapsed" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440">
+      <StackPanel x:Name="Empty" Visibility="Collapsed" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440">
        <FontIcon x:Name="EmptyIcon" FontSize="38" Glyph="&#xE8B2;" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
        <TextBlock x:Name="EmptyTitle" TextAlignment="Center" Style="{ThemeResource SubtitleTextBlockStyle}"/>
        <TextBlock x:Name="EmptyReason" TextAlignment="Center" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
