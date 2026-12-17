@@ -142,6 +142,19 @@
       <StackPanel x:Name="Filters" Orientation="Horizontal" Spacing="8" Margin="0,1,0,5"/>
      </ScrollViewer>
      <Grid Grid.Row="2">
+      <ListView x:Name="UserResults" Visibility="Collapsed" SelectionMode="None"
+                IsItemClickEnabled="True" ItemClick="TileSelected" ItemTemplate="{StaticResource UserResult}"
+                ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+       <ListView.ItemContainerStyle>
+        <Style TargetType="ListViewItem">
+         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+         <Setter Property="VerticalContentAlignment" Value="Center"/>
+         <Setter Property="Padding" Value="0"/>
+         <Setter Property="MinHeight" Value="68"/>
+         <Setter Property="CornerRadius" Value="8"/>
+        </Style>
+       </ListView.ItemContainerStyle>
+      </ListView>
       <GridView x:Name="Tiles" Margin="-5,0,0,0" ItemTemplate="{StaticResource Tile}" IsItemClickEnabled="True" SelectionMode="None"
         ItemClick="TileSelected" SizeChanged="TileSize" ContainerContentChanging="TileRealized" IsMultiSelectCheckBoxEnabled="False">
        <GridView.Footer>

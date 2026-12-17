@@ -309,6 +309,7 @@ public sealed partial class MainWindow : Window
         RefreshNavigation();
         PageHeader.SizeChanged+=(_,_)=>ResizePageSearch();
         Tiles.ItemsSource = items;
+        UserResults.ItemsSource = items;
         items.CollectionChanged+=(_,_)=>{
             if (PageQuery.Text.Length>0 && !filterPending)
             {
@@ -507,7 +508,7 @@ public sealed partial class MainWindow : Window
         pageToken = new();
         inbox?.Stop();
         page = target;
-        Tiles.ItemTemplate=(DataTemplate)Root.Resources[target.Method=="SearchUsers" ? "UserResult" : "Tile"];
+        UserResults.Visibility=Show(target.Method=="SearchUsers");
         ClosePageSearch();
         PageFind.Visibility=Show(!target.IsSearch);
         ResizeTiles(Tiles.ActualWidth);
@@ -537,7 +538,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         if (target.Method == "Settings") { Settings(); return; }
-        Tiles.Visibility=Show(target.Method!="Feed");
+        Tiles.Visibility=Show(target.Method is not ("Feed" or "SearchUsers"));
         PageHeading.Visibility = Show(!target.IsSearch);
         SearchHeading.Visibility = Show(target.IsSearch);
         SearchTerm.Text = target.IsSearch ? target.Keyword : "";
@@ -738,6 +739,7 @@ public sealed partial class MainWindow : Window
             }
             if (items.Count == 0)
                 NoResults(p.Method=="Local"?"还没有本地视频":"暂无内容", p.Method=="Local"?"选择一个包含视频的文件夹，或切换分类。":"试试刷新或切换分类。");
+            else if (before==0 && p.Method=="SearchUsers") UserResults.ScrollIntoView(items[0]);
             else if (before==0) Tiles.ScrollIntoView(items[0]);
             else if (items.Count==before) Toast(hasMore ? "本页没有新作品" : "已经到底了");
         }
@@ -873,12 +875,6 @@ public sealed partial class MainWindow : Window
     {
         if (Tiles.ItemsPanelRoot is not ItemsWrapGrid wrap) return;
         double width = Math.Max(140,viewport - 16);
-        if(page.Method=="SearchUsers")
-        {
-            wrap.ItemWidth=Math.Floor(width);
-            wrap.ItemHeight=80;
-            return;
-        }
         int count = Math.Max(1, (int)(width / (width < 670 ? 184 : 216)));
         wrap.ItemWidth = Math.Floor(width/count);
         wrap.ItemHeight = Math.Round((wrap.ItemWidth - 16) * (page.Method=="Picks" ? .68 : 4d/3)) + 93;
