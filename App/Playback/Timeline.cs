@@ -48,10 +48,32 @@ public sealed partial class PlayerView
     {
         var seconds = overrideTime ?? position;
         var percent = duration > 0 ? Math.Clamp(seconds / duration, 0, 1) : 0;
+        VideoTrack.Visibility=Elapsed.Visibility=Knob.Visibility=Markers.Visibility=Visible(!Album);
+        AlbumTrack.Visibility=Visible(Album);
+        if (Album)
+        {
+            int count=current!.Album!.Photos.Length;
+            if (AlbumTrack.Children.Count!=count)
+            {
+                AlbumTrack.Children.Clear();
+                AlbumTrack.ColumnDefinitions.Clear();
+                for(int i=0;i<count;i++)
+                {
+                    AlbumTrack.ColumnDefinitions.Add(new Microsoft.UI.Xaml.Controls.ColumnDefinition());
+                    var part=new Microsoft.UI.Xaml.Controls.Border { CornerRadius=new(2) };
+                    Microsoft.UI.Xaml.Controls.Grid.SetColumn(part,i);
+                    AlbumTrack.Children.Add(part);
+                }
+            }
+            AlbumTrack.ColumnSpacing=Math.Min(4,Track.ActualWidth/(count*4));
+            int active=Math.Min(count-1,(int)(seconds/PhotoSeconds));
+            for(int i=0;i<count;i++)
+                ((Microsoft.UI.Xaml.Controls.Border)AlbumTrack.Children[i]).Background=i<=active ? Elapsed.Background : VideoTrack.Background;
+        }
         var x = Track.ActualWidth * percent;
         KnobLocation.X = x - 5.5;
         Elapsed.Width = x;
-        ThinProgress.Width = Stage.ActualWidth * percent;
+        ThinProgress.Width = Album ? 0 : Stage.ActualWidth * percent;
         var label = LiveNow ? "直播中" : $"{Time(seconds)} / {Time(duration)}";
         if (Clock.Text != label) Clock.Text = label;
     }
@@ -77,8 +99,13 @@ public sealed partial class PlayerView
         }
     }
 
-    private double ToTime(PointerRoutedEventArgs e) =>
-        duration * Math.Clamp(e.GetCurrentPoint(Track).Position.X / Math.Max(1, Track.ActualWidth), 0, 1);
+    private double ToTime(PointerRoutedEventArgs e)
+    {
+        double fraction=Math.Clamp(e.GetCurrentPoint(Track).Position.X / Math.Max(1,Track.ActualWidth),0,1);
+        if (!Album) return duration*fraction;
+        int count=current!.Album!.Photos.Length;
+        return Math.Min(count-1,(int)(fraction*count))*PhotoSeconds;
+    }
 
     private void TrackPressed(object sender, PointerRoutedEventArgs e)
     {
@@ -94,7 +121,7 @@ public sealed partial class PlayerView
         var seconds = ToTime(e);
         if (dragging) Progress(seconds);
         var chapter = current.Chapters.LastOrDefault(c => c.At <= seconds * Nanoseconds);
-        PreviewText.Text = chapter == null ? Time(seconds) : $"{Time(seconds)}   {chapter.Title}";
+        PreviewText.Text = Album ? $"第 {(int)(seconds/PhotoSeconds)+1} 张 / 共 {current.Album!.Photos.Length} 张" : chapter == null ? Time(seconds) : $"{Time(seconds)}   {chapter.Title}";
         Tile.Visibility = Visible(ShowFrame(current.Thumbs, seconds));
         Preview.Visibility = Visibility.Visible;
         Preview.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));

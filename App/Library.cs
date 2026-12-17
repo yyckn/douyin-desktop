@@ -56,16 +56,18 @@ public sealed partial class MainWindow
             return;
         }
         if (current is not { } v) return;
-        if (action=="download" && !v.Local && v.Live==null)
+        if ((action=="download" || action=="coverDownload") && !v.Local && v.Live==null)
         {
-            if (jobs.Values.FirstOrDefault(x=>x.VideoId==v.ID) is { } existing)
+            bool cover=action=="coverDownload";
+            string key=cover?v.ID+":cover":v.ID;
+            if (jobs.Values.FirstOrDefault(x=>x.VideoId==key) is { } existing)
             {
                 existing.Show();
                 return;
             }
-            if (!downloads.Add(v.ID)) return;
-            try { await Download(v); }
-            finally { downloads.Remove(v.ID); }
+            if (!downloads.Add(key)) return;
+            try { await Download(v,key,cover); }
+            finally { downloads.Remove(key); }
             return;
         }
         if (!v.Local) return;
@@ -103,22 +105,37 @@ public sealed partial class MainWindow
         menu.ShowAt(Options);
     });
 
-    async Task Download(Video v)
+    async Task Download(Video v,string key,bool cover)
     {
         var folder=await PickFolder(PickerLocationId.Downloads);
         if (folder==null) return;
         string name=string.Join("_",(v.Author+" "+v.Desc).Split(Path.GetInvalidFileNameChars())).Trim(' ','.');
         if (name.Length>64) name=name[..64].TrimEnd();
         name+=" "+string.Concat(v.ID.Where(char.IsDigit));
-        var job=new Transfer(this,v.ID,folder.Path,name.Trim());
-        if (v.Album is { } album)
+        bool group=v.Album!=null && !cover;
+        if(group)
+        {
+            name=string.Join("_",v.Desc.Split(Path.GetInvalidFileNameChars())).Trim(' ','.');
+            if(name.Length>90) name=name[..90].TrimEnd(' ','.');
+            if(name.Length>0 && char.IsHighSurrogate(name[^1])) name=name[..^1];
+            if(string.IsNullOrWhiteSpace(name)) name="图文 "+string.Concat(v.ID.Where(char.IsDigit));
+            if(System.Text.RegularExpressions.Regex.IsMatch(name,@"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)",System.Text.RegularExpressions.RegexOptions.IgnoreCase)) name="_"+name;
+        }
+        var job=new Transfer(this,key,folder.Path,name.Trim(),group);
+        if(cover)
+        {
+            string url=new[]{v.Cover,v.Poster,v.WideCover}.FirstOrDefault(s=>!string.IsNullOrWhiteSpace(s))??"";
+            if(url==""){Toast("此视频暂无可下载的封面");return;}
+            job.Files.Add((url,"_封面.jpg"));
+        }
+        else if (v.Album is { } album)
         {
             int index=0;
             foreach (var photo in album.Photos)
             {
                 string url=photo.DownloadURL!=""?photo.DownloadURL:photo.FallbackURL!=""?photo.FallbackURL:photo.URL;
-                job.Files.Add((url,$"_{++index:00}"+(url.Contains("webp")?".webp":".jpg")));
-                if (photo.LiveVideoURL!="") job.Files.Add((photo.LiveVideoURL,$"_{index:00}.mp4"));
+                job.Files.Add((url,$"{++index:000}"+(url.Contains("webp")?".webp":".jpg")));
+
             }
         }
         else job.Files.Add((v.PlayURL,".mp4"));
@@ -220,7 +237,7 @@ public sealed partial class MainWindow
         catch(Exception){Toast("无法打开下载文件或所在位置。");}
     }
 
-    sealed class Transfer(MainWindow owner,string id,string folder,string name)
+    sealed class Transfer(MainWindow owner,string id,string folder,string name,bool group)
     {
         public string VideoId=>id;
         public readonly string Tag=Guid.NewGuid().ToString("N")[..16];
@@ -328,11 +345,28 @@ public sealed partial class MainWindow
                     bytes=total=0;
                     validator=null;
                 }
+                string destination=folder;
+                if(group)
+                {
+                    destination=Path.Combine(folder,name);
+                    for(int n=1;Directory.Exists(destination)||File.Exists(destination);n++)
+                        destination=Path.Combine(folder,$"{name} ({n})");
+                    Directory.CreateDirectory(destination);
+                }
                 string? first=null;
                 for(int i=0;i<Files.Count;i++)
                 {
                     var suffix=Files[i].Suffix;
-                    string path=Path.Combine(folder,name+suffix);
+                    if(suffix!=".mp4")
+                    {
+                        using var file=File.OpenRead(Temp(i));
+                        var header=new byte[16];
+                        file.ReadExactly(header);
+                        var ext=header[0]==0x89?".png":header[0]==0x47?".gif":header[0]==0x52?".webp":
+                            header[4]==0x66?".avif":".jpg";
+                        suffix=Path.ChangeExtension(suffix,ext);
+                    }
+                    string path=Path.Combine(destination,group?suffix:name+suffix);
                     for(int n=1;File.Exists(path);n++) path=Path.Combine(folder,$"{name} ({n}){suffix}");
                     File.Move(Temp(i),path);
                     first??=path;

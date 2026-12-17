@@ -573,7 +573,7 @@ public sealed partial class MainWindow
                     break;
                 case "details": Run(()=>Detail(v)); break;
                 case "share": if(!v.Local) ShareMenu(v); break;
-                case "download": case "delete": case "category": LocalAction(action); break;
+                case "coverDownload": case "download": case "delete": case "category": LocalAction(action); break;
                 case "audio": player?.Handle(action); break;
                 case "related":
                     const int relatedTab = 3;
@@ -603,7 +603,8 @@ public sealed partial class MainWindow
         Add("加入收藏夹","favorites","\uE8B7");
         Add(v.Recommended?"取消推荐":"推荐给朋友","recommend","\uE8E1");
         Add("不感兴趣","ignore","\uE711");
-        Add("下载","download","\uE896");
+        Add(v.Album==null?"下载视频":"下载图片","download","\uE896");
+        if (v.Album == null) Add("下载封面","coverDownload","\uE91B");
         if (v.Album == null) Add("我的弹幕","mybullets","\uE90A");
         menu.Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedRight;
         menu.ShowAt(Options);
