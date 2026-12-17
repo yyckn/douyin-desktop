@@ -20,6 +20,8 @@ public sealed class Card
     public string Glyph => User != null ? "\uE77B" : "\uE768";
     public Visibility BadgeVisibility => Badge == "" ? Visibility.Collapsed : Visibility.Visible;
     public Visibility FaceVisibility => Video is { Local: false } ? Visibility.Visible : Visibility.Collapsed;
+    internal bool Landscape { get; set; }
+    public BitmapImage? TilePoster => !Landscape && Video is { } clip ? Image(clip.Cover.Length>0 ? clip.Cover : clip.Poster.Length>0 ? clip.Poster : clip.WideCover,490) : Poster;
     public BitmapImage? Poster => Image(Video is { } v ? v.WideCover.Length > 0 ? v.WideCover : v.Cover.Length > 0 ? v.Cover : v.Poster : User?.Avatar ?? Series?.Cover, 490);
     public BitmapImage? Portrait => Image(Video?.Avatar, 72);
     public static string FormatTime(long ns)
@@ -60,6 +62,7 @@ internal sealed class Preferences
     public bool SkipLive { get; set; }
     public bool Record { get; set; } = true;
     public bool Resume { get; set; } = true;
+    public Dictionary<string,List<string>> SearchHistory {get;set;} = new();
     public List<string> Downloads {get;set;} = [];
     public string Folder { get; set; } = "";
     public List<string> Hidden { get; set; } = [];

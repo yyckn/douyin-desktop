@@ -96,8 +96,18 @@ public sealed partial class MainWindow : Window
             line.Children.Add(text);
             list.Items.Add(line);
         }
+        ScrollViewer? scroll=null;
+        bool loading=false,morePages=true;
+        void CheckEnd()
+        {
+            if (!loading && morePages && !cancel.IsCancellationRequested && scroll!=null &&
+                scroll.VerticalOffset >= scroll.ScrollableHeight-48) _=Load();
+        }
         async Task Load()
         {
+            if (loading || cancel.IsCancellationRequested) return;
+            loading=true;
+            next.Visibility=Visibility.Collapsed;
             next.IsEnabled=false;
             message.Text="正在加载…";
             try
@@ -111,7 +121,7 @@ public sealed partial class MainWindow : Window
                         Add(n.User.ID,n.User.Label,"",n.Caption+" · "+n.Stamp);
                         added++;
                     }
-                    next.Visibility=Show(rows.Length>0);
+                    morePages=rows.Length>0;
                     message.Text="近期点赞互动，记录范围以互动消息为准。";
                 }
                 else
@@ -122,15 +132,16 @@ public sealed partial class MainWindow : Window
                         Add(item.ID,item.Name,item.Avatar,item.Signature??"");
                         added++;
                     }
-                    next.Visibility=Show(added>0);
+                    morePages=added>0;
                     message.Text=list.Items.Count==0?"暂无可显示的用户":"";
                 }
                 number++;
-                next.Content="加载更多";
+                if (morePages && !cancel.IsCancellationRequested)
+                    DispatcherQueue.TryEnqueue(()=>{list.UpdateLayout();CheckEnd();});
             }
             catch(OperationCanceledException) {}
-            catch(Exception ex){message.Text=ex.Message;next.Content="重试";}
-            finally {next.IsEnabled=true;}
+            catch(Exception ex){message.Text=ex.Message;next.Content="重试";next.Visibility=Visibility.Visible;}
+            finally {next.IsEnabled=true;loading=false;}
         }
         list.ItemClick+=(_,args)=>{
             if(args.ClickedItem is Grid {Tag:string id} && id.Length>0){selected=id;dialog.Hide();}
@@ -141,8 +152,14 @@ public sealed partial class MainWindow : Window
             message.Text=$"{user.Name} 累计获赞 {count:N0} 次，平台仅提供该账号的获赞总数。";
             list.Visibility=next.Visibility=Visibility.Collapsed;
         }
-        else dialog.Opened+=async (_,_)=>await Load();
+        else dialog.Opened+=async (_,_)=>{
+            list.UpdateLayout();
+            scroll=FindScrollViewer(list);
+            if(scroll!=null) scroll.ViewChanged+=(_,_)=>CheckEnd();
+            await Load();
+        };
         await dialog.ShowAsync();
+        morePages=false;
         cancel.Cancel();
         if(selected!=null) GoUser(selected);
     }
@@ -291,6 +308,13 @@ public sealed partial class MainWindow : Window
         }
         RefreshNavigation();
         Tiles.ItemsSource = items;
+        items.CollectionChanged+=(_,_)=>{
+            if (PageQuery.Text.Length>0 && !filterPending)
+            {
+                filterPending=true;
+                DispatcherQueue.TryEnqueue(()=>{filterPending=false;FilterTiles();});
+            }
+        };
         Tiles.Loaded += (_,_) =>
         {
             if (Tiles.ItemsPanelRoot is not { } panel) return;
@@ -375,7 +399,7 @@ public sealed partial class MainWindow : Window
         var revision = accountRevision;
         if (!waitForProfile) Start();
         var initialToken = pageToken.Token;
-        Run(async () => hot = (await Api.Call<Hot[]>("HotSearch")).Select(x => x.Word).ToArray());
+        Run(async () => { hot = (await Api.Call<Hot[]>("HotSearch")).Select(x => x.Word).ToArray(); if(SearchBox.IsSuggestionListOpen || SearchBox.FocusState!=FocusState.Unfocused) ShowSearchHome(); });
         Profile? user = null;
         bool expired = false;
         try
@@ -482,6 +506,9 @@ public sealed partial class MainWindow : Window
         pageToken = new();
         inbox?.Stop();
         page = target;
+        LocalFind.Visibility=Visibility.Collapsed;
+        PageQuery.Text="";
+        ResizeTiles(Tiles.ActualWidth);
         TitleBack.IsEnabled = history.Count > 0;
         busy = false;
         pageNo = 0;
@@ -697,6 +724,7 @@ public sealed partial class MainWindow : Window
                 if (row.Video is {Live:not null} && prefs.SkipLive && p.Method is "Picks" or "Feed" or "FollowFeed" or "FriendFeed") continue;
                 if (row.Key.Length>0 && !seen.Add(row.Key)) continue;
                 if (method == "WatchLater" && row.Video != null) row.Video.Later = true;
+                row.Landscape=page.Method=="Picks";
                 items.Add(row);
             }
             pageNo++;
@@ -787,13 +815,40 @@ public sealed partial class MainWindow : Window
         FinishPanelMotion();
         if (current != null) LayoutPlayer();
     }
-    void TileSize(object sender, SizeChangedEventArgs e)
+    bool filterPending;
+    void BeginPageFind(object sender,RoutedEventArgs args)
+    {
+        LocalFind.Visibility=Visibility.Visible;
+        PageQuery.Focus(FocusState.Programmatic);
+    }
+    void EndPageFind(object sender,RoutedEventArgs args)
+    {
+        PageQuery.Text="";
+        LocalFind.Visibility=Visibility.Collapsed;
+    }
+    void PageQueryKey(object sender,KeyRoutedEventArgs e)
+    {
+        if(e.Key==Windows.System.VirtualKey.Escape){ EndPageFind(sender,e); e.Handled=true; }
+    }
+    void PageQueryChanged(object sender,TextChangedEventArgs args)=>FilterTiles();
+    void FilterTiles()
+    {
+        if(Tiles==null || MatchCount==null) return;
+        var query=PageQuery.Text.Trim();
+        if(query.Length==0){Tiles.ItemsSource=items;MatchCount.Text="";return;}
+        var matches=items.Where(c=>string.Join(" ",c.Title,c.Subtitle,c.User?.Handle,c.User?.Signature,c.Video?.Author)
+            .Contains(query,StringComparison.OrdinalIgnoreCase)).ToList();
+        Tiles.ItemsSource=matches;
+        MatchCount.Text=$"{matches.Count} 项";
+    }
+    void TileSize(object sender, SizeChangedEventArgs e)=>ResizeTiles(e.NewSize.Width);
+    void ResizeTiles(double viewport)
     {
         if (Tiles.ItemsPanelRoot is not ItemsWrapGrid wrap) return;
-        double width = Math.Max(140,e.NewSize.Width - 16);
+        double width = Math.Max(140,viewport - 16);
         int count = Math.Max(1, (int)(width / (width < 670 ? 184 : 216)));
         wrap.ItemWidth = Math.Floor(width/count);
-        wrap.ItemHeight = Math.Floor((wrap.ItemWidth - 16) * .68) + 96;
+        wrap.ItemHeight = Math.Round((wrap.ItemWidth - 16) * (page.Method=="Picks" ? .68 : 4d/3)) + 93;
     }
     void TileRealized(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
@@ -821,15 +876,60 @@ public sealed partial class MainWindow : Window
     }
     void SearchFocused(object sender,RoutedEventArgs e)
     {
+        DispatcherQueue.TryEnqueue(ShowSearchHome);
         if (ReferenceEquals(sender, SearchBox) && clean) player?.PinSearch(true);
     }
     void SearchTapped(object sender,TappedRoutedEventArgs e)
     {
-        if (SearchBox.Text.Length==0 && hot.Length>0 && !SearchBox.IsSuggestionListOpen)
+        if(!SearchBox.IsSuggestionListOpen) ShowSearchHome();
+    }
+    void ShowSearchHome()
+    {
+        if(SearchBox.Text.Length!=0 || SearchBox.FocusState==FocusState.Unfocused &&
+           FocusManager.GetFocusedElement(Root.XamlRoot) is not TextBox) return;
+        var suggestions=new List<object>();
+        if(prefs.SearchHistory.TryGetValue(Api.Profile,out var history) && history.Count>0)
         {
-            SearchBox.ItemsSource=hot;
-            SearchBox.IsSuggestionListOpen=true;
+            var header=new StackPanel {Spacing=5,Width=Math.Max(120,SearchBox.ActualWidth-48)};
+            var clear=new Button { Content="清空搜索历史",Style=(Style)Application.Current.Resources["SubtleButtonStyle"] };
+            clear.Click+=(_,_)=>{
+                prefs.SearchHistory.Remove(Api.Profile);
+                prefs.Save();
+                SearchBox.ItemsSource=hot;
+                SearchBox.IsSuggestionListOpen=hot.Length>0;
+            };
+            header.Children.Add(clear);
+            var tags=new VariableSizedWrapGrid { Orientation=Orientation.Horizontal,ItemWidth=106,ItemHeight=36 };
+            foreach(var term in history.Take(12))
+            {
+                var tag=new Button { Content=new TextBlock {Text=term,TextTrimming=TextTrimming.CharacterEllipsis},
+                    CornerRadius=new(15),Padding=new(10,3,10,3),MaxWidth=101 };
+                ToolTipService.SetToolTip(tag,term);
+                tag.Click+=(_,_)=>{
+                    SearchBox.IsSuggestionListOpen=false;
+                    SearchBox.Text=term;
+                    RememberTerm(term);
+                    Run(()=>Search(term));
+                };
+                tags.Children.Add(tag);
+            }
+            header.Children.Add(tags);
+            header.Children.Add(new TextBlock { Text="抖音热搜",FontWeight=Microsoft.UI.Text.FontWeights.SemiBold });
+            suggestions.Add(header);
         }
+        suggestions.AddRange(hot);
+        SearchBox.ItemsSource=suggestions;
+        SearchBox.IsSuggestionListOpen=suggestions.Count>0;
+    }
+    void RememberTerm(string term)
+    {
+        if(term.Length>100 || term.Contains("://")) return;
+        if(!prefs.SearchHistory.TryGetValue(Api.Profile,out var terms))
+            prefs.SearchHistory[Api.Profile]=terms=new();
+        terms.RemoveAll(t=>string.Equals(t,term,StringComparison.OrdinalIgnoreCase));
+        terms.Insert(0,term);
+        if(terms.Count>12) terms.RemoveRange(12,terms.Count-12);
+        prefs.Save();
     }
     void SearchBlurred(object sender,RoutedEventArgs e)
     {
@@ -851,7 +951,7 @@ public sealed partial class MainWindow : Window
         suggestToken=new();
         var token=suggestToken.Token;
         string keyword=sender.Text.Trim();
-        if (keyword=="") { sender.ItemsSource=hot; return; }
+        if (keyword=="") { ShowSearchHome(); return; }
         if (keyword.Contains("://")) { sender.ItemsSource=null; return; }
         try
         {
@@ -865,7 +965,8 @@ public sealed partial class MainWindow : Window
     {
         suggestToken.Cancel();
         var keyword=(args.ChosenSuggestion as string ?? args.QueryText).Trim();
-        if (keyword.Length==0) { sender.ItemsSource=hot; sender.IsSuggestionListOpen=true; return; }
+        if (keyword.Length==0 || args.ChosenSuggestion is FrameworkElement) { sender.Text=""; ShowSearchHome(); return; }
+        RememberTerm(keyword);
         Run(()=>Search(keyword));
     }
     async Task Search(string text)
