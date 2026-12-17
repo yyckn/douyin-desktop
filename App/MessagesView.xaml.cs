@@ -58,7 +58,7 @@ public sealed partial class MessagesView : UserControl
         Stop();
         _lifetime = new();
         _notifications = notifications;
-        Heading.Text = notifications ? "通知" : "私信";
+        Heading.Text = notifications ? "互动消息" : "私信";
         SignInHint.Text = notifications ? "登录后查看通知" : "登录后查看私信";
         Search.Text = "";
         Reveal.IsChecked = false;

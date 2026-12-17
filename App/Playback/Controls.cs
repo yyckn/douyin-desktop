@@ -317,11 +317,15 @@ public sealed partial class PlayerView
         saveAt = Now + 500;
     }
 
+    internal event Action<bool>? ChromeChanged;
+    internal bool ChromeShowing => Chrome.Visibility == Visibility.Visible;
     private void ShowChrome()
     {
         chromeUntil = Now + 2500;
         var reveal = clean && OverlayTools.Visibility != Visibility.Visible;
+        bool wasHidden = !ChromeShowing;
         Chrome.Visibility = Visibility.Visible;
+        if (wasHidden) ChromeChanged?.Invoke(true);
         OverlayTools.Visibility = Visible(hasOverlay);
         if (reveal) SearchVisibilityChanged?.Invoke();
         ThinProgress.Visibility = Visibility.Collapsed;
@@ -340,6 +344,7 @@ public sealed partial class PlayerView
         if (now > chromeUntil && !hovering && !dragging && !editingSearch && (!paused || hasOverlay) &&
             !failed && Chrome.Visibility == Visibility.Visible)
         {
+            ChromeChanged?.Invoke(false);
             Chrome.Visibility = OverlayTools.Visibility = Preview.Visibility = PhotoBadge.Visibility = PhotoBar.Visibility = Visibility.Collapsed;
             if (clean) SearchVisibilityChanged?.Invoke();
             ThinProgress.Visibility = Visible(!LiveNow);

@@ -41,7 +41,7 @@ internal record Route(string Method, string Title, string Keyword = "", string I
     public bool IsInbox => Method is "Messages" or "Notices";
     public bool IsSpecial => IsInbox || Method == "Settings";
     public string NavigationKey => Method switch {
-        "CollectedMixes" => "Collected", "LivePartitionRooms" or "FollowLive" => "LiveRooms", _ => Method
+        "CollectedMixes" or "Collected" or "Liked" or "LiveReplays" when SecUID=="" => "MyPosts", "LivePartitionRooms" or "FollowLive" => "LiveRooms", _ => Method
     };
     public bool NeedsLogin => IsInbox || Method is "FollowFeed" or "FriendFeed" or "FollowLive" or "MyPosts" or "Collected" or "CollectedMixes" or "WatchLater" or "History" || (SecUID == "" && Method is "Liked" or "Following" or "Followers");
 }

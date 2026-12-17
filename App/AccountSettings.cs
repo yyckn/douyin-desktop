@@ -26,12 +26,7 @@ public sealed partial class MainWindow
         }
         if (signedIn)
         {
-            Add("个人主页",()=>Run(async () =>
-            {
-                var revision=accountRevision;
-                var user=self ?? await Api.Call<Profile>("Self");
-                if(revision==accountRevision && signedIn) GoUser(user.ID);
-            }),"\uE77B");
+            Add("个人主页",()=>Navigate(new("MyPosts","个人主页")),"\uE77B");
             Add("我的喜欢",()=>Navigate(new("Liked","我的喜欢")),"\uEB51");
             Add("我的收藏",()=>Navigate(new("Collected","我的收藏")),"\uE728");
             Add("观看历史",()=>Navigate(new("History","观看历史")),"\uE81C");

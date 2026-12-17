@@ -76,23 +76,20 @@
         </DataTemplate>
         <DataTemplate x:Key="NoticeTemplate" x:DataType="m:Notice">
             <Grid ColumnSpacing="10" Padding="6,10" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <Button Click="OpenPerson" Style="{StaticResource InlineButton}" VerticalAlignment="Top" AutomationProperties.Name="打开用户主页">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Button Click="OpenPerson" Style="{StaticResource InlineButton}" VerticalAlignment="Center" AutomationProperties.Name="打开用户主页">
                     <PersonPicture Width="42" Height="42" DisplayName="{x:Bind User.Label}" ProfilePicture="{x:Bind User.Photo}"/>
                 </Button>
                 <StackPanel Grid.Column="1" Spacing="4">
-                    <Grid ColumnSpacing="10">
-                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <Button Click="OpenPerson" Style="{StaticResource InlineButton}" Margin="-4,0,0,0">
                             <TextBlock FontWeight="SemiBold" Text="{x:Bind User.Label}" TextTrimming="CharacterEllipsis"/>
                         </Button>
-                        <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Text="{x:Bind Stamp}" VerticalAlignment="Center"/>
-                    </Grid>
                     <TextBlock TextWrapping="Wrap" Text="{x:Bind Caption}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                     <Button Visibility="{x:Bind HasOthers}" Click="ShowLikers" Content="查看其他点赞用户" Style="{StaticResource InlineButton}"/>
                     <TextBlock Visibility="{x:Bind Body}" Text="{x:Bind Text}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                 </StackPanel>
-                <Button Grid.Column="2" Visibility="{x:Bind HasVideo}" Content="{x:Bind OpenLabel}" Click="OpenNotice"/>
+                <TextBlock Grid.Column="2" Style="{StaticResource Muted}" Text="{x:Bind Stamp}" VerticalAlignment="Center"/>
+                <Button Grid.Column="3" VerticalAlignment="Center" Visibility="{x:Bind HasVideo}" Content="{x:Bind OpenLabel}" Click="OpenNotice"/>
             </Grid>
         </DataTemplate>
     </UserControl.Resources>

@@ -72,11 +72,9 @@
     <NavigationViewItem Content="直播" Tag="LiveRooms"><NavigationViewItem.Icon><FontIcon Glyph="&#xE714;"/></NavigationViewItem.Icon></NavigationViewItem>
     <NavigationViewItemSeparator/>
     <NavigationViewItem Content="私信" Tag="Messages"><NavigationViewItem.InfoBadge><InfoBadge x:Name="ChatBadge" Visibility="Collapsed"/></NavigationViewItem.InfoBadge><NavigationViewItem.Icon><FontIcon Glyph="&#xE8BD;"/></NavigationViewItem.Icon></NavigationViewItem>
-    <NavigationViewItem Content="通知" Tag="Notices"><NavigationViewItem.InfoBadge><InfoBadge x:Name="NoticeBadge" Visibility="Collapsed"/></NavigationViewItem.InfoBadge><NavigationViewItem.Icon><FontIcon Glyph="&#xEA8F;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="互动消息" Tag="Notices"><NavigationViewItem.InfoBadge><InfoBadge x:Name="NoticeBadge" Visibility="Collapsed"/></NavigationViewItem.InfoBadge><NavigationViewItem.Icon><FontIcon Glyph="&#xEA8F;"/></NavigationViewItem.Icon></NavigationViewItem>
     <NavigationViewItemSeparator/>
-    <NavigationViewItem Content="我的作品" Tag="MyPosts"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8B2;"/></NavigationViewItem.Icon></NavigationViewItem>
-    <NavigationViewItem Content="我的喜欢" Tag="Liked"><NavigationViewItem.Icon><FontIcon Glyph="&#xEB51;"/></NavigationViewItem.Icon></NavigationViewItem>
-    <NavigationViewItem Content="我的收藏" Tag="Collected"><NavigationViewItem.Icon><FontIcon Glyph="&#xE728;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="我的" Tag="MyPosts"><NavigationViewItem.Icon><FontIcon Glyph="&#xE77B;"/></NavigationViewItem.Icon></NavigationViewItem>
     <NavigationViewItem Content="稍后再看" Tag="WatchLater"><NavigationViewItem.Icon><FontIcon Glyph="&#xE823;"/></NavigationViewItem.Icon></NavigationViewItem>
     <NavigationViewItem Content="观看历史" Tag="History"><NavigationViewItem.Icon><FontIcon Glyph="&#xE81C;"/></NavigationViewItem.Icon></NavigationViewItem>
    </NavigationView.MenuItems>
@@ -101,8 +99,11 @@
         <PersonPicture x:Name="ProfileAvatar" Width="84" Height="84" VerticalAlignment="Top"/>
         <StackPanel Grid.Column="1" Spacing="6">
          <TextBlock x:Name="ProfileNickname" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap"/>
-         <TextBlock x:Name="ProfileHandle" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
-         <TextBlock x:Name="ProfileStats" TextWrapping="Wrap"/>
+         <Grid ColumnDefinitions="Auto,Auto,*">
+          <TextBlock x:Name="ProfileHandle" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+          <Button Grid.Column="1" x:Name="CopyHandle" Click="CopyProfileHandle" Style="{StaticResource SubtleButtonStyle}" Padding="6,3" Margin="4,0,0,0" AutomationProperties.Name="复制抖音号" ToolTipService.ToolTip="复制抖音号"><FontIcon Glyph="&#xE8C8;" FontSize="14"/></Button>
+         </Grid>
+         <VariableSizedWrapGrid x:Name="ProfileStats" Orientation="Horizontal" ItemHeight="34" ItemWidth="105" HorizontalAlignment="Stretch"/>
          <TextBlock x:Name="ProfileBio" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
         </StackPanel>
        </Grid>

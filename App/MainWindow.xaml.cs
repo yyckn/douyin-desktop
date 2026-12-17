@@ -32,19 +32,119 @@ public sealed partial class MainWindow : Window
 
     void RenderStats(Profile u)
     {
-        ProfileStats.Inlines.Clear();
-        void AddStat(string label, int value)
+        CopyHandle.Visibility = Show(!string.IsNullOrWhiteSpace(u.Handle));
+        ProfileStats.Children.Clear();
+        void AddStat(string label, int count, string method)
         {
-            ProfileStats.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = label + "\u00a0" });
-            ProfileStats.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run {
-                Text = Card.Count(value), FontWeight = Microsoft.UI.Text.FontWeights.Bold });
+            var caption = new TextBlock();
+            caption.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text=label+" " });
+            caption.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run {
+                Text=Card.Count(count), FontWeight=Microsoft.UI.Text.FontWeights.Bold });
+            var button = new Button { Content=caption, Padding=new(4,3,4,3),
+                Style=(Style)Application.Current.Resources["SubtleButtonStyle"] };
+            button.Click+=(_,_)=>{
+                if (method=="Posts")
+                {
+                    var posts=page.SecUID=="" ? "MyPosts" : "Posts";
+                    if (page.Method!=posts) Navigate(page with {Method=posts,Tab=0});
+                }
+                else Run(()=>ShowProfileList(u,method,label,count));
+            };
+            ProfileStats.Children.Add(button);
         }
-        AddStat("作品", u.Works);
-        AddStat("    关注", u.Following);
-        AddStat("    粉丝", u.Followers);
-        AddStat("    获赞", u.Liked);
+        AddStat("作品",u.Works,"Posts");
+        AddStat("关注",u.Following,"Following");
+        AddStat("粉丝",u.Followers,"Followers");
+        AddStat("获赞",u.Liked,"Likes");
         ProfileBio.Text = u.Signature?.Trim() ?? "";
         ProfileBio.Visibility = Show(ProfileBio.Text.Length > 0);
+    }
+
+    void CopyProfileHandle(object sender,RoutedEventArgs e)
+    {
+        if (profile?.Handle is not { Length: >0 } handle) return;
+        var data=new Windows.ApplicationModel.DataTransfer.DataPackage();
+        data.SetText(handle);
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+        Toast("已复制抖音号");
+    }
+
+    async Task ShowProfileList(Profile user,string method,string label,int count)
+    {
+        bool likes=method=="Likes";
+        bool own=page.SecUID=="" || (self!=null && self.ID==user.ID);
+        var list=new ListView { SelectionMode=ListViewSelectionMode.None, IsItemClickEnabled=true,
+            Height=Math.Clamp(Root.ActualHeight*.5,125,440),Width=Math.Clamp(Root.ActualWidth-100,200,400) };
+        var next=new Button { Content="加载更多",HorizontalAlignment=HorizontalAlignment.Center };
+        var message=new TextBlock { TextWrapping=TextWrapping.Wrap };
+        var body=new StackPanel { Spacing=8,Children={message,list,next} };
+        var dialog=new ContentDialog { Title=$"{label} {count:N0}",Content=body,XamlRoot=Root.XamlRoot,CloseButtonText="关闭" };
+        using var cancel=CancellationTokenSource.CreateLinkedTokenSource(pageToken.Token);
+        int number=0;
+        string? selected=null;
+        var ids=new HashSet<string>();
+        void Add(string id,string name,string avatar,string detail)
+        {
+            var line=new Grid { Tag=id,ColumnSpacing=10,Padding=new(0,6,0,6) };
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
+            line.ColumnDefinitions.Add(new ColumnDefinition());
+            line.Children.Add(new PersonPicture { DisplayName=name,ProfilePicture=Card.Image(avatar,80),Width=38,Height=38 });
+            var text=new StackPanel { VerticalAlignment=VerticalAlignment.Center };
+            text.Children.Add(new TextBlock {Text=name,TextTrimming=TextTrimming.CharacterEllipsis});
+            if(detail.Length>0) text.Children.Add(new TextBlock {Text=detail,Opacity=.72,FontSize=12,TextWrapping=TextWrapping.Wrap});
+            Grid.SetColumn(text,1);
+            line.Children.Add(text);
+            list.Items.Add(line);
+        }
+        async Task Load()
+        {
+            next.IsEnabled=false;
+            message.Text="正在加载…";
+            try
+            {
+                int added=0;
+                if(likes)
+                {
+                    var rows=await Api.Call<MyDouyin.Messaging.Notice[]>("Notices",new {page=number},cancel.Token);
+                    foreach(var n in rows.Where(n=>n.Kind==2 && ids.Add(n.ID)))
+                    {
+                        Add(n.User.ID,n.User.Label,"",n.Caption+" · "+n.Stamp);
+                        added++;
+                    }
+                    next.Visibility=Show(rows.Length>0);
+                    message.Text="近期点赞互动，记录范围以互动消息为准。";
+                }
+                else
+                {
+                    var rows=await Api.Call<Profile[]>(method,new {SecUID=user.ID,page=number},cancel.Token);
+                    foreach(var item in rows.Where(v=>ids.Add(v.ID)))
+                    {
+                        Add(item.ID,item.Name,item.Avatar,item.Signature??"");
+                        added++;
+                    }
+                    next.Visibility=Show(added>0);
+                    message.Text=list.Items.Count==0?"暂无可显示的用户":"";
+                }
+                number++;
+                next.Content="加载更多";
+            }
+            catch(OperationCanceledException) {}
+            catch(Exception ex){message.Text=ex.Message;next.Content="重试";}
+            finally {next.IsEnabled=true;}
+        }
+        list.ItemClick+=(_,args)=>{
+            if(args.ClickedItem is Grid {Tag:string id} && id.Length>0){selected=id;dialog.Hide();}
+        };
+        next.Click+=async (_,_)=>await Load();
+        if (likes && !own)
+        {
+            message.Text=$"{user.Name} 累计获赞 {count:N0} 次，平台仅提供该账号的获赞总数。";
+            list.Visibility=next.Visibility=Visibility.Collapsed;
+        }
+        else dialog.Opened+=async (_,_)=>await Load();
+        await dialog.ShowAsync();
+        cancel.Cancel();
+        if(selected!=null) GoUser(selected);
     }
 
     void OpenProfileSite(object sender, RoutedEventArgs e)
@@ -526,23 +626,23 @@ public sealed partial class MainWindow : Window
                     }
             }
         }
-        else if (p.Method is "Collected" or "CollectedMixes")
-        {
-            Chip("视频",new("Collected","我的收藏"),p.Method=="Collected");
-            Chip("合集",new("CollectedMixes","我的收藏"),p.Method=="CollectedMixes");
-        }
         else if (p.Method == "Local")
         {
             Chip("全部",p with {Tab=0},p.Tab==0);
             for (int i=1;i<=9;i++) Chip($"分类 {i}",p with {Tab=i},p.Tab==i);
             PageNote.Text = prefs.Folder;
         }
-        else if (p.Method is "MyPosts" or "Posts" or "Following" or "Followers" or "LiveReplays" || (p.Method=="Liked" && p.SecUID!=""))
+        else if (p.Method is "MyPosts" or "Posts" or "Liked" or "Collected" or "CollectedMixes" or "LiveReplays" or "Following" or "Followers")
         {
             bool own=p.SecUID=="";
             if (own && !signedIn) return;
-            foreach (var (method,label) in new[]{(own?"MyPosts":"Posts","作品"),("Liked","喜欢"),("Following","关注"),("Followers","粉丝"),("LiveReplays","直播回放")})
-                Chip(label,p with {Method=method},p.Method==method);
+            Chip("作品",p with {Method=own?"MyPosts":"Posts"},p.Method is "MyPosts" or "Posts");
+            Chip("喜欢",p with {Method="Liked"},p.Method=="Liked");
+            if (own) Chip("收藏",p with {Method="Collected"},p.Method is "Collected" or "CollectedMixes");
+            Chip("直播回放",p with {Method="LiveReplays"},p.Method=="LiveReplays");
+            if (p.Method is "Collected" or "CollectedMixes")
+                Chip(p.Method=="Collected"?"查看收藏合集":"查看收藏视频",
+                    p with { Method=p.Method=="Collected"?"CollectedMixes":"Collected" },false);
             var u = restored && own && self!=null ? self : await Api.Call<Profile>(own?"Self":"Profile", new {p.SecUID},ct);
             if (ct.IsCancellationRequested) return;
             profile = u;

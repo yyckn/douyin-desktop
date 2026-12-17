@@ -64,6 +64,7 @@ public sealed partial class MainWindow
         {
             player = new PlayerView();
             player.Command += Command;
+            player.ChromeChanged += visible => { if (mini) SetMiniButtons(visible); };
             player.SearchVisibilityChanged += QueueHeaderHitTest;
             player.RailSpaceChanged += FitRail;
             PlayerSlot.SizeChanged += (_, _) => SizePlaybackTitle();
@@ -189,6 +190,16 @@ public sealed partial class MainWindow
         PlayerDragRegion.Height = height;
         return height;
     }
+    void SetMiniButtons(bool visible)
+    {
+        if (!AppWindowTitleBar.IsCustomizationSupported()) return;
+        var title = AppWindow.TitleBar;
+        title.ButtonForegroundColor = title.ButtonInactiveForegroundColor =
+            visible ? Colors.White : Colors.Transparent;
+        title.ButtonBackgroundColor = title.ButtonInactiveBackgroundColor =
+            visible ? Windows.UI.Color.FromArgb(145,12,12,16) : Colors.Transparent;
+    }
+
     void SizePlaybackTitle()
     {
         var reserved = 24 + (ReturnButton.Visibility == Visibility.Visible ? 52 : 0)
@@ -237,6 +248,7 @@ public sealed partial class MainWindow
         {
             MoveSearch(windowFull ? player.SearchHost : TitleSearchHost);
             player.SetPresentation(windowFull, full, overlay, topInset, mini);
+            if (mini || windowFull) SetMiniButtons(!mini || player.ChromeShowing);
             var actions = overlay ? player.RailHost : Watch;
             if (!actions.Children.Contains(Rail))
             {
