@@ -941,12 +941,10 @@ public sealed partial class MainWindow : Window
                     var tag=new Button { Content=new TextBlock {Text=term,TextTrimming=TextTrimming.CharacterEllipsis},
                         CornerRadius=new(15),Padding=new(10,3,10,3),MaxWidth=Math.Min(available,180) };
                     ToolTipService.SetToolTip(tag,term);
-                    tag.Click+=(_,_)=>{
-                        SearchBox.IsSuggestionListOpen=false;
-                        SearchBox.Text=term;
-                        RememberTerm(term);
-                        Run(()=>Search(term));
-                    };
+                    // The suggestions popup may dismiss as soon as focus leaves the input.
+                    tag.AllowFocusOnInteraction=false;
+                    tag.ClickMode=ClickMode.Press;
+                    tag.Click+=(_,_)=>SubmitHistoryTerm(term);
                     tag.Measure(new Windows.Foundation.Size(available,40));
                     if(used>0 && used+tag.DesiredSize.Width>available)
                     {
@@ -979,6 +977,18 @@ public sealed partial class MainWindow : Window
         for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)
             if(FindSuggestions(VisualTreeHelper.GetChild(node,i)) is { } found) return found;
         return null;
+    }
+    void SubmitHistoryTerm(string term)
+    {
+        suggestToken.Cancel();
+        SearchBox.IsSuggestionListOpen=false;
+        DispatcherQueue.TryEnqueue(()=>
+        {
+            SearchBox.Text=term;
+            SearchBox.IsSuggestionListOpen=false;
+            RememberTerm(term);
+            Run(()=>Search(term));
+        });
     }
     void RememberTerm(string term)
     {
