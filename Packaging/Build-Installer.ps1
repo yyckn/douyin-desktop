@@ -1,0 +1,80 @@
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$published = Join-Path $root 'dist\MyDouyin'
+foreach ($file in 'MyDouyin.exe', 'core.exe', 'MyDouyin.pri', 'MainWindow.xbf', 'Assets\MyDouyin.ico', 'LICENSE', 'NOTICE') {
+    if (!(Test-Path -LiteralPath (Join-Path $published $file) -PathType Leaf)) {
+        throw "发布文件缺少 $file。请先运行 build.ps1。"
+    }
+}
+
+$toolsDir = Join-Path $root '.tools'
+$compiler = Join-Path $toolsDir 'nsis-3.13\makensis.exe'
+if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) {
+    New-Item -ItemType Directory -Path $toolsDir -Force | Out-Null
+    $archive = Join-Path $toolsDir 'nsis-3.13.zip'
+    if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
+        $url = 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
+        Invoke-WebRequest -Uri $url -OutFile $archive
+    }
+    $expectedHash = 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8'
+    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expectedHash) {
+        throw 'NSIS 工具包 SHA-256 校验未通过。'
+    }
+    Expand-Archive -LiteralPath $archive -DestinationPath $toolsDir -Force
+}
+
+$app = Get-Item -LiteralPath (Join-Path $published 'MyDouyin.exe')
+$version = '{0}.{1}.{2}.{3}' -f $app.VersionInfo.FileMajorPart, $app.VersionInfo.FileMinorPart,
+    $app.VersionInfo.FileBuildPart, $app.VersionInfo.FilePrivatePart
+$packageVersion = ([version]$version).ToString(3)
+$files = @(Get-ChildItem -LiteralPath $published -File -Recurse -Force)
+$directories = Get-ChildItem -LiteralPath $published -Directory -Recurse -Force |
+    Sort-Object { $_.FullName.Length } -Descending
+$sizeKiB = [math]::Ceiling(($files | Measure-Object -Property Length -Sum).Sum / 1KB)
+$buildDir = Join-Path $toolsDir ('installer-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $buildDir | Out-Null
+$uninstallList = Join-Path $buildDir 'uninstall-files.nsh'
+$installerName = "Douyin_Desktop-Setup-v$packageVersion-x64.exe"
+$stagedInstaller = Join-Path $buildDir $installerName
+$destination = Join-Path $root "dist\$installerName"
+
+try {
+    # Delete only packaged paths so uninstall preserves any user-created files.
+    $commands = @(
+        foreach ($file in $files) {
+            $path = [IO.Path]::GetRelativePath($published, $file.FullName).Replace('$', '$$')
+            'Delete "$INSTDIR\{0}"' -f $path
+        }
+        foreach ($directory in $directories) {
+            $path = [IO.Path]::GetRelativePath($published, $directory.FullName).Replace('$', '$$')
+            'RMDir "$INSTDIR\{0}"' -f $path
+        }
+    )
+    Set-Content -LiteralPath $uninstallList -Value $commands -Encoding utf8BOM
+    $arguments = @(
+        '/V2'
+        '/INPUTCHARSET'
+        'UTF8'
+        "/DPUBLISH_DIR=$published"
+        "/DFILE_VERSION=$version"
+        "/DSIZE_KIB=$sizeKiB"
+        "/DOUTPUT_FILE=$stagedInstaller"
+        "/DUNINSTALL_LIST=$uninstallList"
+        (Join-Path $PSScriptRoot 'MyDouyin.nsi')
+    )
+    & $compiler @arguments
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $stagedInstaller -PathType Leaf)) {
+        throw 'EXE 安装包生成失败。'
+    }
+    Move-Item -LiteralPath $stagedInstaller -Destination $destination -Force
+    Get-FileHash -LiteralPath $destination -Algorithm SHA256
+}
+finally {
+    foreach ($file in $uninstallList, $stagedInstaller) {
+        if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
+    }
+    [IO.Directory]::Delete($buildDir)
+}

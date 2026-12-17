@@ -1,0 +1,529 @@
+using Microsoft.UI;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using System.Text.Json;
+using Windows.Foundation;
+using Windows.System;
+using Path = System.IO.Path;
+
+namespace MyDouyin;
+
+public sealed partial class PlayerView
+{
+    private static readonly string[] Modes = ["适应窗口", "铺满裁切", "拉伸", "125%", "150%", "175%", "200%"];
+    private static readonly double[] Rates = [.5, .75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+    private static readonly string PreferencesPath = Path.Combine(App.Folder, "playback.json");
+    private sealed record Preferences(int Mode, double Rate, double Volume, bool Auto, bool Bullet, bool Mute);
+    private int mode;
+    private bool clean, systemFull, hasOverlay, hovering, dragging, prepped, editingSearch;
+    private long chromeUntil, hintUntil, saveAt, tapAt, spaceAt, boostAt, lastWheel;
+    private int wheelDelta;
+    private bool hasPrevious, hasNext = true;
+    private bool canReverse, reverse;
+    internal bool Reverse => canReverse && reverse;
+    private string OrderLabel => Reverse ? "倒序播放" : AutoNext ? "顺序播放" : "单条循环";
+    private void SetOrder(bool auto, bool descending)
+    {
+        reverse = descending && canReverse;
+        if (!reverse) AutoNext = auto;
+        saveAt = Now + 400;
+        Hint(OrderLabel);
+        Command?.Invoke("orderChanged");
+        UpdateButtons();
+    }
+    private IEnumerable<MenuFlyoutItem> OrderItems()
+    {
+        yield return Entry("单条循环", () => SetOrder(false, false), !AutoNext);
+        yield return Entry("顺序播放", () => SetOrder(true, false), AutoNext && !Reverse);
+        if (canReverse) yield return Entry("倒序播放", () => SetOrder(true, true), Reverse);
+    }
+    internal void SetOrderContext(bool enabled)
+    {
+        canReverse = enabled;
+        if (!enabled) reverse = false;
+    }
+    internal void SetNavigation(bool previous, bool next)
+    {
+        hasPrevious = previous;
+        hasNext = next;
+        UpdateButtons();
+    }
+    private void VolumeWheel(object sender, PointerRoutedEventArgs e)
+    {
+        var wheel = e.GetCurrentPoint((UIElement)sender).Properties;
+        if (wheel.IsHorizontalMouseWheel || wheel.MouseWheelDelta == 0) return;
+        e.Handled = true;
+        var target = Math.Clamp(Volume.Value + Math.Sign(wheel.MouseWheelDelta) * 5, 0, 100);
+        if (target != Volume.Value) Volume.Value = target;
+        else if (muted && target > 0) Handle("mute");
+        ShowChrome();
+        Hint($"音量 {Volume.Value:0}%");
+    }
+
+    private void RestorePreferences()
+    {
+        try
+        {
+            if (File.Exists(PreferencesPath) &&
+                JsonSerializer.Deserialize<Preferences>(File.ReadAllText(PreferencesPath)) is { } p)
+            {
+                AutoNext = p.Auto;
+                DanmakuEnabled = p.Bullet;
+                mode = Math.Clamp(p.Mode, 0, Modes.Length - 1);
+                speed = Rates.Contains(p.Rate) ? p.Rate : 1;
+                Volume.Value = (volume = Math.Clamp(p.Volume, 0, 1)) * 100;
+                muted = p.Mute;
+            }
+        }
+        catch (Exception) { /* An unreadable preference file must not block playback. */ }
+        prepped = true;
+    }
+
+    private void SavePreferences()
+    {
+        saveAt = 0;
+        try
+        {
+            File.WriteAllText(PreferencesPath, JsonSerializer.Serialize(
+                new Preferences(mode, speed, volume, autoNext, DanmakuEnabled, muted)));
+        }
+        catch (Exception) { Hint("播放设置无法保存"); }
+    }
+
+    private static Visibility Visible(bool yes) => yes ? Visibility.Visible : Visibility.Collapsed;
+
+    internal Grid CaptionHost => OverlayCaption;
+    private void ChromeResized(object sender, SizeChangedEventArgs args)
+    {
+        if (OverlayRail == null || args.NewSize.Height <= 0) return;
+        var margin = OverlayRail.Margin;
+        OverlayRail.Margin = new(0, margin.Top, 6, args.NewSize.Height + 6);
+        RailSpaceChanged?.Invoke();
+    }
+    internal event Action? RailSpaceChanged;
+    internal Grid RailHost => OverlayRail;
+    internal Grid BackHost => OverlayBack;
+    internal Grid SearchHost => OverlaySearch;
+    internal bool SearchVisible => clean && OverlayTools.Visibility == Visibility.Visible;
+    internal event Action? SearchVisibilityChanged;
+
+    internal void PinSearch(bool active)
+    {
+        editingSearch = clean && active;
+        if (editingSearch) ShowChrome();
+        else chromeUntil = Now + 2500;
+    }
+
+    internal void SetPresentation(bool windowFull, bool fullScreen, bool overlay, double topInset, bool mini)
+    {
+        MiniText.Text = mini ? "退出小窗" : "切换小窗";
+        ToolTipService.SetToolTip(Mini, MiniText.Text);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Mini, MiniText.Text);
+        var header = windowFull ? Math.Max(48, topInset) : 0;
+        Comments.Margin = new(0, header, 0, 0);
+        PhotoBadge.Margin = new(14, 14 + header, 14, 14);
+        Feedback.Margin = new(0, 20 + header, 0, 0);
+        if (clean == windowFull && systemFull == fullScreen && hasOverlay == overlay) return;
+        clean = windowFull;
+        systemFull = fullScreen;
+        hasOverlay = overlay;
+        PhotoBar.Margin = hasOverlay ? new(12,0,96,0) : new(12,0,12,0);
+        hovering = editingSearch = false;
+        ShowChrome();
+        UpdateButtons();
+    }
+    private void StageChanged(object sender, SizeChangedEventArgs args)
+    {
+        var size = args.NewSize;
+        // Leave room for the back arrow and the Windows caption buttons.
+        var left = Math.Clamp(size.Width - 390, 108, 150);
+        OverlaySearch.Margin = new(left, size.Width < 370 ? 40 : 12, size.Width < 370 ? 62 : 150, 0);
+        if (SearchVisible) SearchVisibilityChanged?.Invoke();
+        StageClip.Rect = new Rect(0, 0, size.Width, size.Height);
+        Reel.Clip = new RectangleGeometry { Rect = StageClip.Rect };
+        UpdateVideoSurface();
+        UpdateButtons();
+        Progress();
+    }
+
+    private void UpdateButtons()
+    {
+        var width = Stage.ActualWidth;
+        PlayIcon.Glyph = paused ? "\uE768" : "\uE769";
+        RateText.Text = $"{speed:0.##}x";
+        Clean.Tag = clean ? "restore" : "clean";
+        ExpandArrows.Visibility = Visible(!clean);
+        ShrinkArrows.Visibility = Visible(clean);
+        FullScreenIcon.Glyph = systemFull ? "\uE73F" : "\uE740";
+        var windowLabel = clean ? "退出窗口全屏" : "窗口全屏";
+        var screenLabel = systemFull ? "退出全屏" : "全屏";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Clean, windowLabel);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FullScreenButton, screenLabel);
+        ToolTipService.SetToolTip(Clean, windowLabel);
+        ToolTipService.SetToolTip(FullScreenButton, screenLabel);
+        CleanText.Text = windowLabel;
+        FullScreenText.Text = screenLabel;
+        Track.Visibility = Visible(!LiveNow);
+        TransportNext.IsEnabled = hasNext;
+
+        // Reserve play, three window actions, footer padding and a possible overflow button.
+        const int slot = 35;
+        var available = width - 40 - 5 * slot;
+        var overflow = false;
+        var shortWindow = Stage.ActualHeight < 240;
+        void Place(Button button, bool enabled, int cost = slot, bool secondary = false)
+        {
+            var fits = enabled && available >= cost && !(secondary && shortWindow);
+            button.Visibility = Visible(fits);
+            if (fits) available -= cost;
+            else if (enabled) overflow = true;
+        }
+        RateText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var rateSlot = Math.Max(slot, (int)Math.Ceiling(RateText.DesiredSize.Width) + 18);
+        Place(Rate, !LiveNow, rateSlot);
+        Place(Definition, definitions.Count > 1, 60);
+        Place(Sound, true);
+        Place(TransportNext, hasNext);
+        Place(TransportPrev, hasPrevious);
+        Place(Bullets, current?.Local != true);
+        Place(Loop, !LiveNow);
+        Place(ModeButton, true, secondary:true);
+        Place(AudioButton, true, secondary:true);
+        Place(Chapters, current?.Chapters.Length > 0, secondary:true);
+        OptionsButton.Visibility = Visible(overflow);
+        Clock.Visibility = Visible(available >= 110);
+        LoopText.Text = OrderLabel;
+        // Measure only the labels needed by this video. The compact budget already
+        // includes icon slots and a spare slot for overflow.
+        double extra = 0;
+        void Include(Button action, TextBlock label)
+        {
+            if (action.Visibility != Visibility.Visible) return;
+            label.Visibility = Visibility.Visible;
+            label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            extra += Math.Ceiling(label.DesiredSize.Width) + 5;
+        }
+        if (!overflow)
+        {
+            Include(Chapters, ChaptersText);
+            Include(Bullets, BulletText);
+            Include(Loop, LoopText);
+            if (!LiveNow) extra += 21;
+            Include(ModeButton, ModeText);
+            Include(AudioButton, AudioText);
+            Include(Mini, MiniText);
+            Include(Clean, CleanText);
+            Include(FullScreenButton, FullScreenText);
+            if (Definition.Visibility == Visibility.Visible) extra += 22;
+        }
+        var labels = Visible(!overflow && available + slot >= extra + 110);
+        ChaptersText.Visibility = BulletText.Visibility = LoopText.Visibility = RateIcon.Visibility =
+            ModeText.Visibility = AudioText.Visibility = OptionsText.Visibility = MiniText.Visibility =
+            CleanText.Visibility = FullScreenText.Visibility = DefinitionIcon.Visibility = labels;
+        Definition.MaxWidth = labels == Visibility.Visible ? 100 : 59;
+        ToolTipService.SetToolTip(Rate, $"播放速度 {RateText.Text}");
+        SequenceIcon.Visibility = Visible(AutoNext);
+        SequenceIcon.RenderTransformOrigin = new(.5, .5);
+        if (SequenceIcon.RenderTransform is not ScaleTransform flip)
+        {
+            flip = new ScaleTransform();
+            SequenceIcon.RenderTransform = flip;
+        }
+        flip.ScaleY = Reverse ? -1 : 1;
+        LoopIcon.Visibility = Visible(!AutoNext);
+        BulletIcon.Opacity = DanmakuEnabled ? 1 : .6;
+        ToolTipService.SetToolTip(Loop, canReverse ? OrderLabel + " · 播放顺序" : AutoNext ? "切换到单条循环" : "切换到顺序播放");
+        ToolTipService.SetToolTip(Bullets, DanmakuEnabled ? "关闭弹幕" : "开启弹幕");
+        AudioButton.Opacity = listening ? 1 : .9;
+        ToolTipService.SetToolTip(AudioButton, listening ? "退出听抖音" : "听抖音");
+    }
+
+    private void ApplyScale()
+    {
+        Still.Stretch = mode switch
+        {
+            1 => Stretch.UniformToFill,
+            2 => Stretch.Fill,
+            _ => Stretch.Uniform
+        };
+        Zoom.ScaleX = Zoom.ScaleY = mode < 3 ? 1 : 1 + .25 * (mode - 2);
+        UpdateVideoSurface();
+    }
+
+    public void Handle(string command)
+    {
+        switch (command)
+        {
+            case "toggle":
+                if (failed) Command?.Invoke("retry");
+                else Pause(!paused);
+                break;
+            case "play": Pause(false); break;
+            case "pause": Pause(true); break;
+            case "mute":
+                muted = !muted;
+                if (!muted && volume == 0) Volume.Value = 50;
+                ApplyVolume();
+                saveAt = Now + 400;
+                break;
+            case "auto":
+                if (canReverse && Loop.Visibility == Visibility.Visible) Menu(Loop, OrderItems());
+                else if (canReverse) SetOrder(!Reverse, AutoNext && !Reverse);
+                else SetOrder(!AutoNext, false);
+                break;
+            case "audio":
+                listening = !listening;
+                ApplyListening();
+                ShowChrome();
+                Hint(listening ? "听抖音" : "已恢复画面");
+                break;
+            case "danmaku":
+                DanmakuEnabled = !DanmakuEnabled;
+                if (!DanmakuEnabled) ClearBullets();
+                Hint(DanmakuEnabled ? "弹幕已开启" : "弹幕已关闭");
+                saveAt = Now + 400;
+                Command?.Invoke("danmaku");
+                break;
+            case "forward" when !Album: Seek(position + 5); ShowChrome(); break;
+            case "back" when !Album: Seek(position - 5); ShowChrome(); break;
+            case "forward": case "nextPhoto": case "back": case "previousPhoto":
+                if (Album)
+                {
+                    var count = current!.Album!.Photos.Length;
+                    Seek(((photo + (command is "forward" or "nextPhoto" ? 1 : -1) + count) % count) * PhotoSeconds);
+                    ShowChrome();
+                }
+                break;
+            default: Command?.Invoke(command); break;
+        }
+        UpdateButtons();
+    }
+
+    private void Dispatch(string action) => Handle(action);
+
+    private void Act(object sender, RoutedEventArgs e) => Dispatch((string)((Button)sender).Tag);
+    private void Retry(object sender, RoutedEventArgs e) => Command?.Invoke("retry");
+    private void VolumeChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (!prepped) return;
+        volume = e.NewValue / 100;
+        muted = false;
+        ApplyVolume();
+        saveAt = Now + 500;
+    }
+
+    private void ShowChrome()
+    {
+        chromeUntil = Now + 2500;
+        var reveal = clean && OverlayTools.Visibility != Visibility.Visible;
+        Chrome.Visibility = Visibility.Visible;
+        OverlayTools.Visibility = Visible(hasOverlay);
+        if (reveal) SearchVisibilityChanged?.Invoke();
+        ThinProgress.Visibility = Visibility.Collapsed;
+        PhotoBadge.Visibility = PhotoBar.Visibility = Visible(Album && !listening);
+    }
+
+    private void Hint(string text)
+    {
+        FeedbackText.Text = text;
+        Feedback.Visibility = Visibility.Visible;
+        hintUntil = Now + 1150;
+    }
+
+    private void ChromeTick(long now)
+    {
+        if (now > chromeUntil && !hovering && !dragging && !editingSearch && (!paused || hasOverlay) &&
+            !failed && Chrome.Visibility == Visibility.Visible)
+        {
+            Chrome.Visibility = OverlayTools.Visibility = Preview.Visibility = PhotoBadge.Visibility = PhotoBar.Visibility = Visibility.Collapsed;
+            if (clean) SearchVisibilityChanged?.Invoke();
+            ThinProgress.Visibility = Visible(!LiveNow);
+        }
+        if (hintUntil != 0 && now >= hintUntil)
+        {
+            Feedback.Visibility = Visibility.Collapsed;
+            hintUntil = 0;
+        }
+        if (saveAt != 0 && now >= saveAt) SavePreferences();
+        if (tapAt != 0 && now >= tapAt) { tapAt = 0; Handle("toggle"); }
+        if (spaceAt != 0 && now >= spaceAt) { spaceAt = 0; if (toggleOnTimeout) Handle("toggle"); }
+        if (boostAt != 0 && now >= boostAt && !fast)
+        {
+            fast = true;
+            ApplyRate();
+            Hint("2× 快进中");
+        }
+    }
+
+    private void PointerActive(object sender, PointerRoutedEventArgs args) => ShowChrome();
+    private void HoverChrome(object sender, PointerRoutedEventArgs args)
+    {
+        hovering = true;
+        ShowChrome();
+    }
+    private void LeaveChrome(object sender, PointerRoutedEventArgs args)
+    {
+        hovering = false;
+        chromeUntil = Now + 2500;
+    }
+
+    private void Tap(object sender, TappedRoutedEventArgs e)
+    {
+        if (editingSearch)
+        {
+            Focus(FocusState.Programmatic);
+            e.Handled = true;
+            return;
+        }
+        tapAt = Now + 280;
+        e.Handled = true;
+    }
+
+    internal string DoubleTapAction { get; set; } = "点赞";
+
+    private void DoubleTap(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        tapAt = 0;
+        e.Handled = true;
+        switch(DoubleTapAction)
+        {
+            case "全屏": Command?.Invoke("fullscreen"); break;
+            case "窗口全屏": Command?.Invoke("clean"); break;
+            default: Like(e.GetPosition(Gestures)); break;
+        }
+    }
+
+    private void Like(Point? at = null)
+    {
+        if (current == null || current.Local || LiveNow) return;
+        Heart.RenderTransform = at is Point p ? new TranslateTransform
+        {
+            X = p.X - Gestures.ActualWidth / 2,
+            Y = p.Y - Gestures.ActualHeight / 2
+        } : null;
+        var visual = ElementCompositionPreview.GetElementVisual(Heart);
+        var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(0, 0);
+        fade.InsertKeyFrame(.16f, 1);
+        fade.InsertKeyFrame(.66f, 1);
+        fade.InsertKeyFrame(1, 0);
+        fade.Duration = TimeSpan.FromMilliseconds(700);
+        visual.StartAnimation("Opacity", fade);
+        if (!current.Liked) Command?.Invoke("like");
+    }
+
+    private void Swiped(object sender, ManipulationCompletedRoutedEventArgs e)
+    {
+        var move = e.Cumulative.Translation;
+        if (Math.Abs(move.Y) > Math.Max(60, Math.Abs(move.X)))
+            Command?.Invoke(move.Y < 0 ? "next" : "prev");
+        else if (Album && Math.Abs(move.X) > 55) Handle(move.X < 0 ? "forward" : "back");
+    }
+
+    private void Wheel(object sender, PointerRoutedEventArgs e)
+    {
+        var wheel = e.GetCurrentPoint(Stage).Properties;
+        e.Handled = true;
+        if (wheel.IsHorizontalMouseWheel || Now - lastWheel < 270) return;
+        if (Math.Sign(wheelDelta) != Math.Sign(wheel.MouseWheelDelta)) wheelDelta = 0;
+        wheelDelta += wheel.MouseWheelDelta;
+        if (Math.Abs(wheelDelta) < 90) return;
+        var action = wheelDelta < 0 ? "next" : "prev";
+        wheelDelta = 0;
+        lastWheel = Now;
+        Command?.Invoke(action);
+    }
+
+    private void CancelGestures()
+    {
+        if (saveAt != 0) SavePreferences();
+        tapAt = spaceAt = hintUntil = boostAt = 0;
+        hovering = dragging = fast = false;
+        Track.ReleasePointerCaptures();
+    }
+
+    private static MenuFlyoutItem Entry(string text, Action action, bool selected = false)
+    {
+        var item = new MenuFlyoutItem { Text = text };
+        if (selected) item.Icon = new SymbolIcon(Symbol.Accept);
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    private static void Menu(object sender, IEnumerable<MenuFlyoutItemBase> entries)
+    {
+        var menu = new MenuFlyout { Placement = FlyoutPlacementMode.Top };
+        foreach (var item in entries) menu.Items.Add(item);
+        menu.ShowAt((FrameworkElement)sender);
+    }
+
+    private static MenuFlyoutSubItem Sub(string label, IEnumerable<MenuFlyoutItemBase> entries)
+    {
+        var menu = new MenuFlyoutSubItem { Text = label };
+        foreach (var item in entries) menu.Items.Add(item);
+        return menu;
+    }
+
+    private IEnumerable<MenuFlyoutItem> ChapterItems() =>
+        (current?.Chapters ?? []).Select(c => Entry($"{Time(c.At / Nanoseconds)}   {c.Title}",
+            () => Seek(c.At / Nanoseconds)));
+    private IEnumerable<MenuFlyoutItem> QualityItems()
+    {
+        var labels=definitions.Select(d=>d.Name).ToArray();
+        foreach (var choice in new[] { "智能", "最高" }.Concat(labels.Skip(1)).Distinct())
+        {
+            var index=Resolution.Resolve(choice,labels);
+            var actual=index==0 ? smartLabel ?? labels[0] : labels[index];
+            var name=actual==choice ? choice : $"{choice}（{actual}）";
+            yield return Entry(name,()=>SelectResolution(choice),selectedResolution==choice);
+        }
+    }
+    private IEnumerable<MenuFlyoutItem> RateItems() =>
+        Rates.Select(value => Entry($"{value:0.##}x", () =>
+        {
+            speed = value;
+            UpdateButtons();
+            ApplyRate();
+            saveAt = Now + 300;
+        }, value == speed));
+
+    private void ChapterMenu(object sender, RoutedEventArgs e) => Menu(sender, ChapterItems());
+    private void QualityMenu(object sender, RoutedEventArgs e) => Menu(sender, QualityItems());
+    private void SpeedMenu(object sender, RoutedEventArgs e) => Menu(sender, RateItems());
+    private IEnumerable<MenuFlyoutItem> ModeItems() =>
+        Modes.Select((name, i) => Entry(name, () => { mode = i; ApplyScale(); saveAt = Now + 300; }, mode == i));
+    private void ModeMenu(object sender, RoutedEventArgs e) => Menu(sender, ModeItems());
+
+    private void Options(object sender, RoutedEventArgs e)
+    {
+        var options = new List<MenuFlyoutItemBase>();
+        if (Chapters.Visibility == Visibility.Collapsed && current?.Chapters.Length > 0)
+            options.Add(Sub("章节", ChapterItems()));
+        if (Rate.Visibility == Visibility.Collapsed && !LiveNow)
+            options.Add(Sub("播放速度", RateItems()));
+        if (Definition.Visibility == Visibility.Collapsed && definitions.Count > 1)
+            options.Add(Sub("清晰度", QualityItems()));
+        if (ModeButton.Visibility == Visibility.Collapsed)
+            options.Add(Sub("画面比例", ModeItems()));
+        if (AudioButton.Visibility == Visibility.Collapsed)
+            options.Add(Entry("听抖音", () => Handle("audio"), listening));
+        if (Loop.Visibility == Visibility.Collapsed && !LiveNow)
+            options.Add(canReverse ? Sub("播放顺序", OrderItems()) : Entry("自动连播", () => Handle("auto"), AutoNext));
+        if (Bullets.Visibility == Visibility.Collapsed && current?.Local != true)
+            options.Add(Entry("弹幕", () => Handle("danmaku"), DanmakuEnabled));
+        if (TransportPrev.Visibility == Visibility.Collapsed && hasPrevious)
+            options.Add(Entry("上一条", () => Dispatch("prev")));
+        if (TransportNext.Visibility == Visibility.Collapsed && hasNext)
+            options.Add(Entry("下一条", () => Dispatch("next")));
+        if (Sound.Visibility == Visibility.Collapsed)
+            options.Add(Sub("音量", new[] { Entry("静音", () => Handle("mute"), muted),
+                Entry("增加音量", () => Volume.Value = Math.Min(100,Volume.Value+10)),
+                Entry("降低音量", () => Volume.Value = Math.Max(0,Volume.Value-10)) }));
+        if (options.Count > 0) Menu(sender, options);
+    }
+}

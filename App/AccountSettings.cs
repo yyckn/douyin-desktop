@@ -1,0 +1,352 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
+
+namespace MyDouyin;
+public sealed partial class MainWindow
+{
+    void AccountClicked(object sender, RoutedEventArgs args)
+    {
+        if (!signedIn && !KnownAccounts().Any()) { ShowLogin(false); return; }
+        BuildAccountMenu().ShowAt(AccountButton);
+    }
+    IEnumerable<KeyValuePair<string,string>> KnownAccounts() =>
+        prefs.Accounts.Where(kv=>kv.Key==Api.Profile ? signedIn :
+            kv.Value is not ("未登录账号" or "默认账号") && (kv.Key=="" || Guid.TryParseExact(kv.Key,"N",out _)));
+
+    MenuFlyout BuildAccountMenu()
+    {
+        var menu=new MenuFlyout { Placement=FlyoutPlacementMode.BottomEdgeAlignedRight };
+        void Add(string name,Action action,string icon)
+        {
+            var item=new MenuFlyoutItem {Text=name, Icon=new FontIcon{Glyph=icon}};
+            item.Click+=(_,_)=>action();
+            menu.Items.Add(item);
+        }
+        if (signedIn)
+        {
+            Add("个人主页",()=>Run(async () =>
+            {
+                var revision=accountRevision;
+                var user=self ?? await Api.Call<Profile>("Self");
+                if(revision==accountRevision && signedIn) GoUser(user.ID);
+            }),"\uE77B");
+            Add("我的喜欢",()=>Navigate(new("Liked","我的喜欢")),"\uEB51");
+            Add("我的收藏",()=>Navigate(new("Collected","我的收藏")),"\uE728");
+            Add("观看历史",()=>Navigate(new("History","观看历史")),"\uE81C");
+            Add("稍后再看",()=>Navigate(new("WatchLater","稍后再看")),"\uE823");
+            Add("我的作品",()=>Navigate(new("MyPosts","我的作品")),"\uE8B2");
+        }
+        else Add("登录抖音",()=>ShowLogin(false),"\uE8D7");
+        menu.Items.Add(new MenuFlyoutSeparator());
+        Add("管理账号",()=>Run(ManageAccounts),"\uE716");
+        var otherAccounts=KnownAccounts().ToArray();
+        if (otherAccounts.Length>0)
+        {
+            var switchMenu=new MenuFlyoutSubItem{Text="切换到",Icon=new FontIcon{Glyph="\uE748"}};
+            foreach(var kv in otherAccounts)
+            {
+                bool active=kv.Key==Api.Profile;
+                var item=new MenuFlyoutItem{Text=kv.Value,IsEnabled=!active,Icon=new FontIcon{Glyph=active?"\uE73E":"\uE77B"}};
+                item.Click+=(_,_)=>Run(()=>SwitchAccount(kv.Key));
+                switchMenu.Items.Add(item);
+            }
+            menu.Items.Add(switchMenu);
+        }
+        if (signedIn) Add(otherAccounts.Length>1?"退出登录当前账号":"退出登录",()=>Run(()=>LogoutAccount(Api.Profile)),"\uF3B1");
+        return menu;
+    }
+    async Task ManageAccounts()
+    {
+        string? operation=null;
+        var rows=new StackPanel{Spacing=8};
+        var manager=new ContentDialog{XamlRoot=Root.XamlRoot,Title="管理账号",Content=new ScrollViewer{Content=rows,MaxHeight=Math.Max(160,Root.ActualHeight-240)},CloseButtonText="关闭"};
+        foreach(var (key,name) in KnownAccounts().OrderByDescending(kv=>kv.Key==Api.Profile))
+        {
+            var row=new Grid{ColumnSpacing=10,Padding=new(8,6,4,6)};
+            row.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+            row.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
+            row.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+            row.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+            var face=new PersonPicture{Width=42,Height=42,DisplayName=name,ProfilePicture=Card.Image(prefs.AccountAvatars.GetValueOrDefault(key),64),VerticalAlignment=VerticalAlignment.Center};
+            var label=new TextBlock{Text=name,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=225};
+            var swap=new Button{Content="切换到此账号",IsEnabled=key!=Api.Profile,Padding=new(10,5,10,5)};
+            var logout=new Button{Content="退出登录",Padding=new(10,5,10,5)};
+            Grid.SetColumn(label,1);Grid.SetColumn(swap,2);Grid.SetColumn(logout,3);
+            row.Children.Add(face);row.Children.Add(label);row.Children.Add(swap);row.Children.Add(logout);
+            rows.Children.Add(new Border{Child=row,CornerRadius=new(8),Background=(Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"]});
+            swap.Click+=(_,_)=>{operation="switch:"+key;manager.Hide();};
+            logout.Click+=(_,_)=>{operation="logout:"+key;manager.Hide();};
+        }
+        if(rows.Children.Count==0) rows.Children.Add(new TextBlock{Text="当前没有已登录账号。",Margin=new(8)});
+        var add=new Button{Content="添加账号",HorizontalAlignment=HorizontalAlignment.Left,Margin=new(8,8,0,0)};
+        add.Click+=(_,_)=>{operation="add";manager.Hide();};
+        rows.Children.Add(add);
+        var verify=ActionButton("账号验证",()=>{operation="verify";manager.Hide();});
+        rows.Children.Add(verify);
+        await manager.ShowAsync();
+        if(operation=="verify") { ShowLogin(true);return; }
+        if(operation=="add") {await SwitchAccount(Guid.NewGuid().ToString("N"),true);return;}
+        if(operation is null) return;
+        var split=operation.Split(':',2);
+        if(split[0]=="switch") await SwitchAccount(split[1]);
+        else if(split[0]=="logout") await LogoutAccount(split[1]);
+    }
+
+    async Task SwitchAccount(string key,bool add=false)
+    {
+        if(!add && key==Api.Profile) return;
+        if (authActive || writing.Count!=0 || sending || gifting) {Toast("请等当前操作完成后切换账号。");return;}
+        {
+            string name=prefs.Accounts.GetValueOrDefault(key,"此账号");
+            var confirm=new ContentDialog{XamlRoot=Root.XamlRoot,Title="切换账号？",Content=add?"要切换到新账号并打开登录页面吗？":$"要切换到“{name}”吗？当前页面将返回该账号的首页。",CloseButtonText="取消",PrimaryButtonText="切换",DefaultButton=ContentDialogButton.Close};
+            if(await confirm.ShowAsync()!=ContentDialogResult.Primary) return;
+        }
+        LeavePlayer();
+        pageToken.Cancel();
+        inbox?.Stop();
+        await account.Retire();
+        Api.Switch(key);
+        account=new(BrowserHost,AccountOverlay);
+        Api.Browser=account.Invoke;
+        prefs.Active=key;
+        prefs.Positions.Clear();
+
+        prefs.Save();
+        savedFeed = null; origins.Clear(); history.Clear();
+        signedIn=await Api.Call<bool>("SignedIn");
+        UpdateAccount();
+        Navigate(new("Picks","精选"),false);
+        if (add || !signedIn) ShowLogin(false);
+    }
+
+    void EmptyAuth(object sender, RoutedEventArgs args) => ShowLogin(EmptyLogin.Tag is true);
+    int authGeneration;
+    bool syncingAccount;
+    long nextAutomaticVerification;
+    void RequireVerification()
+    {
+        if (closing || authActive || Environment.TickCount64 < nextAutomaticVerification) return;
+        ShowLogin(true);
+    }
+
+    void ShowLogin(bool verify)
+    {
+        if (authActive || closing) return;
+        authActive=true;
+        verifying=verify;
+        authResume=player?.IsPlaying==true;
+        if (authResume) player?.Handle("pause");
+        SearchBox.IsSuggestionListOpen=false;
+        Notice.IsOpen=false;
+        AccountOverlay.Opacity=1;
+        AccountOverlay.IsHitTestVisible=true;
+        AccountOverlay.Visibility=Visibility.Visible;
+        Nav.IsEnabled=SearchBox.IsEnabled=AccountButton.IsEnabled=TitleBack.IsEnabled=false;
+        LoginDone.Content=verify?"完成验证":"完成登录";
+        CancelAccount.Focus(FocusState.Programmatic);
+        LoadLogin();
+    }
+    async void LoadLogin()
+    {
+        int generation=++authGeneration;
+        LoginDone.IsEnabled=ReloadAccount.IsEnabled=false;
+        AccountHint.Text=verifying?"请在抖音官方页面完成验证，通过后将尝试自动返回。":"正在连接抖音官方账号服务…";
+        try
+        {
+            var passed=await account.Show(verifying);
+            if (generation!=authGeneration || closing) return;
+            if (passed && verifying) { await FinishLogin(); return; }
+            AccountHint.Text=verifying?"请在下方完成验证。若未自动返回，请点击「完成验证」。":"请扫码或使用抖音提供的登录方式，成功后点击「完成登录」。";
+        }
+        catch(Exception e)
+        {
+            if (generation==authGeneration && !closing)
+                AccountHint.Text=e is TimeoutException && verifying ? "请在官方页面完成验证后，点击「完成验证」。" : e.Message;
+        }
+        finally { if (generation==authGeneration && !closing) LoginDone.IsEnabled=ReloadAccount.IsEnabled=true; }
+    }
+    void ReloadLogin(object sender,RoutedEventArgs args) { if(LoginDone.IsEnabled) {account.Close();LoadLogin();} }
+    void CancelLogin(object sender,RoutedEventArgs args) => EndLogin();
+    void EndLogin()
+    {
+        if (!authActive || syncingAccount) return;
+        authGeneration++;
+        if (verifying) nextAutomaticVerification=Environment.TickCount64+10000;
+        authActive=false;
+        account.Hide();
+        AccountOverlay.Visibility=Visibility.Collapsed;
+        Nav.IsEnabled=SearchBox.IsEnabled=AccountButton.IsEnabled=true;
+        TitleBack.IsEnabled=current!=null || history.Count>0;
+        if (current!=null) player?.Focus(FocusState.Programmatic);
+        else AccountButton.Focus(FocusState.Programmatic);
+        if (authResume) player?.Handle("play");
+    }
+    async void CompleteLogin(object sender,RoutedEventArgs args) => await FinishLogin();
+    async Task FinishLogin()
+    {
+        if (syncingAccount || closing || !authActive) return;
+        syncingAccount=true;
+        LoginDone.IsEnabled=ReloadAccount.IsEnabled=CancelAccount.IsEnabled=false;
+        try
+        {
+            bool online=await Api.Call<bool>("SyncCookies", new{verified=verifying});
+            if (closing) return;
+            if (!verifying && !online) { AccountHint.Text="尚未检测到登录，请在抖音页面完成登录后重试。"; return; }
+            if (signedIn != online) savedFeed = null;
+            signedIn=online;
+            UpdateAccount();
+            syncingAccount=false;
+            EndLogin();
+            if (current==null && (!verifying || !page.IsInbox)) Navigate(page,false);
+            else if (discussion!=null && Input.Text.Length==0 && picturePath==null && pictureBytes==null) { EndThread(); ShowThread(); }
+            Toast(verifying?"已更新验证状态，请重试刚才的操作。":"登录成功",InfoBarSeverity.Success);
+        }
+        catch(Exception e) { if (!closing) AccountHint.Text=e.Message; }
+        finally
+        {
+            syncingAccount=false;
+            if (!closing) LoginDone.IsEnabled=ReloadAccount.IsEnabled=CancelAccount.IsEnabled=true;
+        }
+    }
+    async Task LogoutAccount(string key)
+    {
+        if(!KnownAccounts().Any(kv=>kv.Key==key)) return;
+        bool active=key==Api.Profile;
+        if(active && (authActive || writing.Count!=0 || sending || gifting)) {Toast("请等当前操作完成后退出登录。");return;}
+        var name=prefs.Accounts.GetValueOrDefault(key,"当前账号");
+        var dialog=new ContentDialog {
+            XamlRoot=Root.XamlRoot, Title="退出登录？",
+            Content=$"将退出“{name}”并清除这个账号在本机保存的登录状态。其他账号不受影响。",
+            CloseButtonText="取消",PrimaryButtonText="退出登录", DefaultButton=ContentDialogButton.Close
+        };
+        if (await dialog.ShowAsync()!=ContentDialogResult.Primary) return;
+        if(active)
+        {
+            LeavePlayer();inbox?.Stop();pageToken.Cancel();
+            await Api.Call<bool>("Logout");
+            await account.Forget();
+            prefs.Accounts.Remove(key);prefs.AccountAvatars.Remove(key);
+            prefs.Positions.Clear();prefs.Save();savedFeed = null; origins.Clear(); history.Clear();signedIn=false;UpdateAccount();
+            Navigate(new("Feed","推荐"),false);
+            Toast("已退出登录");
+            return;
+        }
+        // Use a separate worker and WebView profile. Never redirect active requests.
+        await Api.LogoutInactive(key);
+        var hiddenHost=new Grid{Visibility=Visibility.Collapsed};
+        Root.Children.Add(hiddenHost);
+        var inactive=new OfficialAccount(hiddenHost,hiddenHost,key);
+        try { await inactive.Forget(); }
+        finally { inactive.Close();Root.Children.Remove(hiddenHost); }
+        prefs.Accounts.Remove(key);
+        prefs.AccountAvatars.Remove(key);
+        prefs.Save();
+        Toast("已退出该账号");
+    }
+
+    void Settings()
+    {
+        var list=SettingsList.Children;
+        list.Clear();
+        void Heading(string title,bool first=false) => list.Add(new TextBlock
+        {
+            Text=title, Style=(Style)Application.Current.Resources[first?"TitleTextBlockStyle":"BodyStrongTextBlockStyle"],
+            Margin=new(0,first?0:16,0,5)
+        });
+        void Row(string icon,string label,string hint,FrameworkElement control)
+        {
+            var layout = new Grid {ColumnSpacing=15,Padding=new(16,12,16,12),MinHeight=64};
+            layout.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+            layout.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
+            layout.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+            var copy=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Spacing=3};
+            copy.Children.Add(new TextBlock{ Text=label,TextWrapping=TextWrapping.Wrap });
+            if (hint!="") copy.Children.Add(new TextBlock{ Text=hint, FontSize=12,Opacity=.7,TextWrapping=TextWrapping.Wrap });
+            layout.Children.Add(new FontIcon{Glyph=icon,FontSize=19});
+            Grid.SetColumn(copy,1);
+            Grid.SetColumn(control,2);
+            control.VerticalAlignment=VerticalAlignment.Center;
+            layout.Children.Add(copy);
+            layout.Children.Add(control);
+            list.Add(new Border{Child=layout,CornerRadius=new(6),BorderThickness=new(1),
+                BorderBrush=(Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                Background=(Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"]});
+        }
+        ToggleSwitch Toggle(bool value,Action<bool> setter)
+        {
+            var toggle=new ToggleSwitch{ MinWidth=0, IsOn=value,OnContent="开",OffContent="关" };
+            toggle.Toggled+=(_,_)=>{setter(toggle.IsOn);prefs.Save();};
+            return toggle;
+        }
+        Heading("设置",true);
+        Heading("界面");
+        startPageBox = new ComboBox { MinWidth=144 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(startPageBox,"启动页");
+        FillStartPages();
+        startPageBox.SelectionChanged += (_,_) =>
+        {
+            if (startPageBox.SelectedItem is ComboBoxItem { Tag: string key } && !updatingStartPages)
+            {
+                prefs.StartPage=key;
+                prefs.Save();
+            }
+        };
+        Row("\uE80F","启动页","打开应用时默认进入的页面",startPageBox);
+        var theme=new ComboBox{ItemsSource=new[]{"跟随系统","浅色","深色"},SelectedIndex=prefs.Theme,MinWidth=144};
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(theme,"应用主题");
+        theme.SelectionChanged+=(_,_)=>{prefs.Theme=theme.SelectedIndex;Root.RequestedTheme=(ElementTheme)prefs.Theme;imagePreview?.ApplyTheme(Root.RequestedTheme);prefs.Save();};
+        Row("\uE790","应用主题","",theme);
+        var edit=new Button { Content=new StackPanel
+        {
+            Orientation=Orientation.Horizontal, Spacing=8,
+            Children={ new FontIcon{Glyph="\uE70F",FontSize=14}, new TextBlock{Text="编辑"} }
+        }};
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(edit,"编辑导航栏显示的内容");
+        edit.Click+=(_,_)=>Run(Customize);
+        Row("\uE700","导航栏显示的内容","",edit);
+        Heading("播放");
+        var doubleTap=new ComboBox { ItemsSource=new[]{"点赞","全屏","窗口全屏"}, SelectedItem=prefs.DoubleTapAction, MinWidth=144 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(doubleTap,"双击视频操作");
+        doubleTap.SelectionChanged+=(_,_)=>{
+            if(doubleTap.SelectedItem is not string value) return;
+            prefs.DoubleTapAction=value;
+            if(player!=null) player.DoubleTapAction=value;
+            prefs.Save();
+        };
+        Row("\uE8B0","双击视频操作","",doubleTap);
+        var quality=new ComboBox { ItemsSource=Resolution.Choices, SelectedItem=prefs.DefaultQuality, MinWidth=144 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(quality,"默认分辨率");
+        quality.SelectionChanged+=(_,_)=>{if(quality.SelectedItem is string value){prefs.DefaultQuality=value;prefs.Save();}};
+        Row("\uE7F4","默认分辨率","没有所选分辨率时，自动选择较低的可用分辨率。",quality);
+        Row("\uE714","跳过直播","推荐、精选和关注中只显示非直播作品。",Toggle(prefs.SkipLive,x=>prefs.SkipLive=x));
+        Row("\uE823","记住播放进度","仅在这台电脑上保留最近 200 条进度。",Toggle(prefs.Resume,x=>{prefs.Resume=x;if(!x)prefs.Positions.Clear();}));
+        Row("\uE81C","同步观看历史","已登录时，观看满两秒后更新抖音账号的历史。",Toggle(prefs.Record,x=>prefs.Record=x));
+        Row("\uE92E","播放快捷键","",ActionButton("编辑快捷键",()=>Run(Shortcuts)));
+        Heading("关于");
+        Row("\uE946","抖音 Desktop","独立第三方抖音客户端，基于 margbug01/MyDouyin 的原生服务。",ActionButton("开源许可",()=>Run(async ()=>
+        {
+            var txt = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"NOTICE"));
+            await new ContentDialog{XamlRoot=Root.XamlRoot,Title="开源许可",Content=new ScrollViewer{MaxHeight=460,Content=new TextBlock{Text=txt,TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true}},CloseButtonText="关闭"}.ShowAsync();
+        })));
+    }
+    async Task Customize()
+    {
+        var stack=new StackPanel{Spacing=4};
+        foreach (var (id,item) in menus.Where(pair=>CanUsePage(pair.Key)))
+            stack.Children.Add(new CheckBox{Content=item.Content.ToString(), IsChecked=!prefs.Hidden.Contains(id), IsEnabled=id!="Picks",Tag=id});
+        var dialog=new ContentDialog{Title="自定义导航栏", XamlRoot=Root.XamlRoot, Content=new ScrollViewer{MaxHeight=450,Content=stack},
+            CloseButtonText="取消",PrimaryButtonText="保存",DefaultButton=ContentDialogButton.Primary};
+        if (await dialog.ShowAsync()!=ContentDialogResult.Primary) return;
+        foreach(var c in stack.Children.OfType<CheckBox>())
+        {
+            var id=(string)c.Tag;
+            if (c.IsChecked!=true) { if(!prefs.Hidden.Contains(id)) prefs.Hidden.Add(id); }
+            else prefs.Hidden.Remove(id);
+        }
+        RefreshNavigation();
+        FillStartPages();
+        prefs.Save();
+    }
+}

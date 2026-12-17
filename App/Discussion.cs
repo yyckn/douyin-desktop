@@ -1,0 +1,977 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using System.Text;
+using System.Text.RegularExpressions;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Graphics.Imaging;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
+using Windows.System;
+using TextRun = Microsoft.UI.Xaml.Documents.Run;
+
+namespace MyDouyin;
+
+public sealed record CommentLink(int Start, int End, int Kind, string Target);
+public sealed partial class Comment
+{
+    public CommentLink[] Links { get; set => field = value ?? []; } = [];
+}
+
+public sealed partial class CommentPic
+{
+    public string StickerID { get; set; } = "";
+    public string StickerURI { get; set; } = "";
+    public int StickerType { get; set; }
+}
+
+public sealed partial class MainWindow
+{
+    private sealed record RoomGift(long ID, string Name, int Price);
+    private sealed record UserBullet(string ID, string Text, long At);
+    private CancellationTokenSource? discussion, bulletSession;
+    private DyEmoji[]? emojis;
+    private readonly Dictionary<string, string> emojiUrls = new();
+    private readonly HashSet<string> commentIds = [];
+    private readonly HashSet<ulong> liveIds = [];
+    private Comment? replying;
+    private string? picturePath;
+    private byte[]? pictureBytes;
+    private bool sending, gifting;
+    private int commentPage;
+    private ImagePreviewWindow? imagePreview;
+
+    static void DiscussionHint(Button button, string label)
+    {
+        AutomationProperties.SetName(button, label);
+        ToolTipService.SetToolTip(button, label);
+    }
+
+    Button DiscussionActionButton(string glyph, string label, Action? onClick = null, string? caption = null)
+    {
+        var button = new Button { Style = (Style)Aside.Resources["DiscussionButton"] };
+        SetDiscussionIcon(button, glyph, label, caption);
+        if (onClick != null) button.Click += (_, _) => onClick();
+        return button;
+    }
+
+    static void SetDiscussionIcon(Button button, string glyph, string label, string? caption = null, bool liked = false)
+    {
+        DiscussionHint(button, label);
+        var icon = new FontIcon { Glyph = glyph, FontSize = 15 };
+        if (liked) icon.Foreground = new SolidColorBrush(Microsoft.UI.Colors.Crimson);
+        if (string.IsNullOrEmpty(caption))
+        {
+            button.Content = icon;
+            return;
+        }
+        var content = new Grid { ColumnSpacing = 5 };
+        content.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        var text = new TextBlock
+        {
+            Text = caption, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(text, 1);
+        content.Children.Add(icon);
+        content.Children.Add(text);
+        button.Content = content;
+    }
+
+    Button CommentPager(Video video, CancellationToken ct, bool retry = false)
+    {
+        var button = DiscussionActionButton(retry ? "\uE72C" : "\uE712", retry ? "重新加载评论" : "加载更多评论",
+            () => Run(() => MoreComments(video, ct)));
+        button.HorizontalAlignment = HorizontalAlignment.Center;
+        button.Width = 56;
+        return button;
+    }
+
+    private Storyboard? panelMotion;
+    private ScrollViewer? commentScroll;
+    private bool commentLoading, commentHasMore = true;
+
+    private void FinishPanelMotion()
+    {
+        if (panelMotion == null) return;
+        var motion = panelMotion;
+        panelMotion = null;
+        motion.Stop();
+        if (discussion == null) ClearThread();
+    }
+
+    // A single animated column drives both the video viewport and the left
+    // edge of the panel. Its contents keep their final width while sliding.
+    private void SlidePanel(double from, double to)
+    {
+        if (bottomDrawer)
+        {
+            var slide = new Storyboard();
+            panelMotion=slide;
+            var offset=new DoubleAnimation {
+                From=to==0 ? 0 : Aside.Height, To=to==0 ? Aside.Height : 0,
+                Duration=new Duration(TimeSpan.FromMilliseconds(240)),
+                EasingFunction=new CubicEase { EasingMode=to==0 ? EasingMode.EaseIn : EasingMode.EaseOut }
+            };
+            Storyboard.SetTarget(offset,DrawerOffset);
+            Storyboard.SetTargetProperty(offset,"Y");
+            slide.Children.Add(offset);
+            if (player != null)
+            {
+                var inset=new DoubleAnimation {
+                    From=to==0 ? Aside.Height : 0, To=to==0 ? 0 : Aside.Height,
+                    Duration=offset.Duration, EnableDependentAnimation=true,
+                    EasingFunction=new CubicEase { EasingMode=to==0 ? EasingMode.EaseIn : EasingMode.EaseOut }
+                };
+                Storyboard.SetTarget(inset,player.DrawerInset);
+                Storyboard.SetTargetProperty(inset,"Y");
+                slide.Children.Add(inset);
+            }
+            slide.Completed+=(_,_)=>{if(panelMotion==slide) FinishPanelMotion();};
+            slide.Begin();
+            return;
+        }
+        var motion = panelMotion = new Storyboard();
+        var width = new DoubleAnimation
+        {
+            From=from, To=to, Duration=TimeSpan.FromMilliseconds(210),
+            EnableDependentAnimation=true,
+            EasingFunction=new CubicEase { EasingMode=EasingMode.EaseOut }
+        };
+        Storyboard.SetTarget(width,Aside);
+        Storyboard.SetTargetProperty(width,"Width");
+        motion.Children.Add(width);
+        motion.Completed += (_,_) => { if (panelMotion==motion) FinishPanelMotion(); };
+        motion.Begin();
+    }
+
+    void EndThread(bool animate=false)
+    {
+        var from = Aside.ActualWidth;
+        discussion?.Cancel();
+        discussion?.Dispose();
+        discussion = null;
+        if (Aside.Visibility == Visibility.Collapsed) return;
+        Aside.IsHitTestVisible=false;
+        panelMotion?.Stop();
+        panelMotion=null;
+        if (animate && from>0 && player?.AnimationsEnabled==true && !closing)
+        {
+            SlidePanel(from,0);
+            return;
+        }
+        ClearThread();
+    }
+
+    private void ClearThread()
+    {
+        Aside.Visibility = Visibility.Collapsed;
+        ClearSideLists();
+        Thread.Items.Clear();
+        Thread.Header = Thread.Footer = null;
+        commentIds.Clear();
+        liveIds.Clear();
+        commentPage = 0;
+        commentLoading = false;
+        commentHasMore = true;
+        ResetInput();
+        if (!closing) LayoutPlayer();
+    }
+
+    void ShowThread(bool animate=false, int tab=0)
+    {
+        if (current is not { Local: false } v || discussion != null) return;
+        var from = Aside.Visibility==Visibility.Visible ? Aside.ActualWidth : 0;
+        FinishPanelMotion();
+        discussion = CancellationTokenSource.CreateLinkedTokenSource(videoToken.Token);
+        Thread.Loaded -= ThreadLoaded;
+        Thread.Loaded += ThreadLoaded;
+        commentScroll = null;
+        bool live = v.Live != null;
+        Aside.Visibility = Visibility.Visible;
+        Aside.IsHitTestVisible=true;
+        AsideTitle.Text = live ? "直播互动" : $"评论  {Card.Count(v.Comments)}";
+        SideTabs.Visibility = Show(!live);
+        AsideTitle.Visibility = Show(live);
+        SelectSideTab(live ? 0 : tab);
+        Gift.Visibility = Show(live);
+        Bullet.Visibility = Show(!live && v.Album == null);
+        Picture.Visibility = Show(!live);
+        Input.PlaceholderText = live ? "和主播聊一聊" : "写下你的评论";
+        Input.MaxLength = live ? 50 : 1000;
+        Input.IsEnabled = Send.IsEnabled = Smiles.IsEnabled = Bullet.IsEnabled = Attachment.IsEnabled = ReplyTo.IsEnabled = !sending;
+        LayoutPlayer();
+        if (animate && player?.AnimationsEnabled==true) SlidePanel(from,Aside.Width);
+        if (live)
+        {
+            Thread.Footer = new TextBlock { Text = "正在接收直播消息…", Opacity = .7 };
+            if (bulletSession == null || player?.DanmakuEnabled!=true) BeginBullets();
+        }
+    }
+
+    void ThreadLoaded(object sender, RoutedEventArgs args)
+    {
+        commentScroll = FindScrollViewer(Thread);
+        if (commentScroll is { } viewer)
+        {
+            viewer.ViewChanged -= CommentsViewChanged;
+            viewer.ViewChanged += CommentsViewChanged;
+            EnsureCommentsFill();
+        }
+    }
+
+    static ScrollViewer? FindScrollViewer(DependencyObject node)
+    {
+        if (node is ScrollViewer scroll) return scroll;
+        for (int i=0;i<Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node);i++)
+            if (FindScrollViewer(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(node,i)) is { } found) return found;
+        return null;
+    }
+
+    void CommentsViewChanged(object? sender, ScrollViewerViewChangedEventArgs args)
+    {
+        if (commentScroll is { } viewer &&
+            viewer.ScrollableHeight-viewer.VerticalOffset < Math.Max(100,viewer.ViewportHeight*.25))
+            LoadNextCommentPage();
+    }
+
+    void EnsureCommentsFill()
+    {
+        if (commentScroll is not { ViewportHeight: > 1 } viewer || commentLoading ||
+            !commentHasMore || SideTabs.SelectedIndex!=0) return;
+        if (viewer.ScrollableHeight<=1 ||
+            viewer.ScrollableHeight-viewer.VerticalOffset < Math.Max(100,viewer.ViewportHeight*.25))
+            LoadNextCommentPage();
+    }
+
+    void LoadNextCommentPage()
+    {
+        if (commentLoading || !commentHasMore || discussion is not { } request ||
+            current is not { Live:null } video) return;
+        Run(()=>MoreComments(video,request.Token));
+    }
+
+    async Task MoreComments(Video v, CancellationToken ct)
+    {
+        if (commentLoading || !commentHasMore) return;
+        commentLoading=true;
+        ct.ThrowIfCancellationRequested();
+        Thread.Footer = new ProgressRing { IsActive = true, Width = 24, Height = 24 };
+        try
+        {
+            if (commentPage == 0) _ = LoadSmiles(CancellationToken.None);
+            var list = await ReadSidePage<Comment[]>("Comments", new { v.ID, page = commentPage }, ct);
+            ct.ThrowIfCancellationRequested();
+            commentPage++;
+            int added = 0;
+            foreach (var c in list)
+            {
+                if (!commentIds.Add(c.ID)) continue;
+                Thread.Items.Add(CommentSlot(c, ct));
+                added++;
+            }
+            commentHasMore = added > 0 && list.Length > 0;
+            Thread.Footer = commentHasMore ? null :
+                new TextBlock { Text = Thread.Items.Count == 0 ? "还没有评论" : "已显示全部评论", Opacity = .68, Margin = new(6) };
+            DispatcherQueue.TryEnqueue(EnsureCommentsFill);
+        }
+        catch
+        {
+            if (!ct.IsCancellationRequested)
+                Thread.Footer = CommentPager(v, ct, retry: true);
+            throw;
+        }
+        finally { commentLoading=false; }
+    }
+
+    // Delay avatar decoding and rich text layout until the ListView realizes a row.
+    ContentControl CommentSlot(Comment c, CancellationToken ct)
+    {
+        var slot = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var replies = new List<Comment>();
+        var expanded = false;
+        int nextPage = 0;
+        slot.Loaded += (_, _) =>
+        {
+            if (ct.IsCancellationRequested) return;
+            var body = new StackPanel { Spacing = 1 };
+            slot.Content = body;
+            body.Children.Add(CommentLine(c, ct));
+            if (c.Replies <= 0) return;
+            var nested = new StackPanel { Spacing = 6, Margin = new(28, 5, 0, 0) };
+            var bar = new StackPanel { Spacing = 3, Margin = new(34, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+            var toggle = new Button { Style = (Style)Aside.Resources["DiscussionButton"] };
+            var more = new Button { Style = (Style)Aside.Resources["DiscussionButton"] };
+            bar.Children.Add(more);
+            bar.Children.Add(toggle);
+            body.Children.Add(nested);
+            body.Children.Add(bar);
+
+            void RefreshReplies()
+            {
+                var label = expanded ? "收起回复" : $"展开{c.Replies}条回复";
+                SetDiscussionIcon(toggle, expanded ? "\uE70E" : "\uE70D", label, label);
+                more.Visibility = Show(expanded && nextPage >= 0 && replies.Count < c.Replies);
+                if (more.Visibility == Visibility.Visible)
+                {
+                    var moreLabel = $"展开{c.Replies - replies.Count}条回复";
+                    SetDiscussionIcon(more, "\uE70D", moreLabel, moreLabel);
+                }
+                bar.Visibility = Show(nextPage >= 0 || replies.Count > 0);
+                nested.Visibility = Show(expanded);
+                if (!expanded) nested.Children.Clear();
+                else for (int i = nested.Children.Count; i < replies.Count; i++)
+                    nested.Children.Add(CommentLine(replies[i], ct));
+            }
+
+            async Task LoadReplies()
+            {
+                if (current == null || ct.IsCancellationRequested || nextPage < 0) return;
+                toggle.IsEnabled = more.IsEnabled = false;
+                try
+                {
+                    var batch = await ReadSidePage<Comment[]>("Replies",
+                        new { current.ID, commentID = c.ID, page = nextPage }, ct);
+                    ct.ThrowIfCancellationRequested();
+                    int old = replies.Count;
+                    foreach (var r in batch)
+                    {
+                        if (replies.Any(x => x.ID == r.ID)) continue;
+                        r.ParentID = c.ID;
+                        replies.Add(r);
+                    }
+                    if (old == replies.Count) Toast("暂无更多回复");
+                    nextPage = old == replies.Count || replies.Count >= c.Replies ? -1 : nextPage + 1;
+                    expanded = replies.Count > 0;
+                    RefreshReplies();
+                }
+                finally { toggle.IsEnabled = more.IsEnabled = true; }
+            }
+
+            toggle.Click += (_, _) =>
+            {
+                if (replies.Count == 0) Run(LoadReplies);
+                else { expanded = !expanded; RefreshReplies(); }
+            };
+            more.Click += (_, _) => Run(LoadReplies);
+            RefreshReplies();
+        };
+        slot.Unloaded += (_, _) => slot.Content = null;
+        return slot;
+    }
+
+    Grid CommentLine(Comment c, CancellationToken ct)
+    {
+        bool reply = c.ParentID.Length != 0;
+        var grid = new Grid { ColumnSpacing = 8 };
+        grid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        double size = reply ? 24 : 32;
+        var avatar = new PersonPicture
+        {
+            DisplayName = c.Author, ProfilePicture = Card.Image(c.Avatar, 64),
+            VerticalAlignment = VerticalAlignment.Top, Width = size, Height = size
+        };
+        avatar.Tapped += (_, _) => OpenCommentUser(c.AuthorID);
+        grid.Children.Add(avatar);
+        var body = new StackPanel { Spacing = 3 };
+        Grid.SetColumn(body, 1);
+        grid.Children.Add(body);
+
+        var name = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        void Person(string label, string id)
+        {
+            var user = AccentLink();
+            user.Inlines.Add(new TextRun { Text = label });
+            user.Click += (_, _) => OpenCommentUser(id);
+            name.Inlines.Add(user);
+            if (id.Length != 0 && id == current?.AuthorID)
+                name.Inlines.Add(new TextRun { Text = "  作者", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        }
+        Person(c.Author, c.AuthorID);
+        if (c.ReplyTo.Length > 0)
+        {
+            name.Inlines.Add(new TextRun { Text = " 回复 " });
+            Person(c.ReplyTo, c.ReplyToID);
+        }
+        body.Children.Add(name);
+        if (c.Text.Length > 0) body.Children.Add(CommentText(c));
+        for (int i = 0; i < c.Pics.Length; i++)
+        {
+            var pic = c.Pics[i];
+            var index = i;
+            var img = new Image
+            {
+                Source = Card.Image(pic.Thumb, 360), Stretch = Stretch.Uniform,
+                MaxWidth = pic.Sticker ? 80 : 180, MaxHeight = pic.Sticker ? 80 : 160,
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+            img.Tapped += (_, _) => Run(() => ViewCommentImage(c.Pics, index));
+            if (pic.Sticker && pic.StickerID != "")
+            {
+                var context = new MenuFlyout();
+                var save = new MenuFlyoutItem { Text = "收藏表情", Icon = new SymbolIcon(Symbol.Favorite) };
+                save.Click += (_, _) => Run(async () =>
+                {
+                    if (!signedIn) { ShowLogin(false); return; }
+                    await Api.Call<bool>("CollectCommentSticker", new { pic }, ct);
+                    Toast("已收藏表情");
+                });
+                context.Items.Add(save);
+                img.ContextFlyout = context;
+            }
+            body.Children.Add(new Border
+            {
+                Child = img, CornerRadius = new(8),
+                HorizontalAlignment = HorizontalAlignment.Left
+            });
+        }
+        var row = new Grid { ColumnSpacing = 2 };
+        row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        string date = c.Time.Year <= 1 ? "" : c.Time.ToLocalTime().ToString("MM-dd");
+        row.Children.Add(new TextBlock
+        {
+            Text = $"{date} {c.Place}".Trim(), FontSize = 11, Opacity = .68,
+            TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
+        });
+        var respond = DiscussionActionButton("\uE97A", $"回复 @{c.Author}", caption: "回复");
+        Grid.SetColumn(respond, 1);
+        respond.Click += (_, _) =>
+        {
+            if (sending) return;
+            Bullet.IsChecked = false;
+            ComposerMode();
+            replying = c;
+            ReplyAuthor.Text = $"@{c.Author}";
+            DiscussionHint(ReplyTo, $"取消回复 @{c.Author}");
+            ReplyTo.Visibility = Visibility.Visible;
+            Input.Focus(FocusState.Programmatic);
+        };
+        var like = new Button { Style = (Style)Aside.Resources["DiscussionButton"] };
+        Grid.SetColumn(like, 2);
+        void RefreshLike() => SetDiscussionIcon(like, c.Liked ? "\uEB52" : "\uEB51",
+            $"{(c.Liked ? "取消点赞" : "点赞")}，{c.Likes} 个赞", c.Likes > 0 ? Card.Count(c.Likes) : null, c.Liked);
+        RefreshLike();
+        like.Click += (_, _) => Run(async () =>
+        {
+            if (!signedIn) { ShowLogin(false); return; }
+            if (current == null) return;
+            like.IsEnabled = false;
+            try
+            {
+                await Api.Call<bool>("SetCommentLiked", new { current.ID, commentID = c.ID, reply, on = !c.Liked }, ct);
+                c.Liked = !c.Liked;
+                c.Likes = Math.Max(0, c.Likes + (c.Liked ? 1 : -1));
+                RefreshLike();
+            }
+            finally { like.IsEnabled = true; }
+        });
+        row.Children.Add(respond);
+        row.Children.Add(like);
+        body.Children.Add(row);
+        return grid;
+    }
+
+    RichTextBlock CommentText(Comment c)
+    {
+        var text = new RichTextBlock { IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap };
+        var paragraph = new Paragraph();
+        text.Blocks.Add(paragraph);
+        // The Go client supplies UTF-8 byte offsets, including text before supplementary characters.
+        var raw = Encoding.UTF8.GetBytes(c.Text);
+        int cursor = 0;
+        void Plain(int end)
+        {
+            var part = Encoding.UTF8.GetString(raw, cursor, end - cursor);
+            foreach (var word in Regex.Split(part, @"(\[[^\[\]\r\n]{1,20}\])"))
+            {
+                if (word.StartsWith('[') && word.EndsWith(']'))
+                {
+                    var slot = new InlineUIContainer();
+                    paragraph.Inlines.Add(slot);
+                    RenderSmile(slot, word);
+                }
+                else if (word.Length > 0) paragraph.Inlines.Add(new TextRun { Text = word });
+            }
+        }
+        foreach (var link in c.Links)
+        {
+            if (link.Start < cursor || link.End > raw.Length || link.Start >= link.End ||
+                link.Kind is not (1 or 2 or 4)) continue;
+            if (link.Kind == 2 && (!Uri.TryCreate(link.Target, UriKind.Absolute, out var uri) ||
+                uri.Scheme is not ("https" or "http") ||
+                !(uri.Host == "douyin.com" || uri.Host.EndsWith(".douyin.com", StringComparison.OrdinalIgnoreCase)))) continue;
+            Plain(link.Start);
+            var item = AccentLink();
+            item.Inlines.Add(new TextRun { Text = Encoding.UTF8.GetString(raw, link.Start, link.End - link.Start) });
+            item.Click += (_, _) =>
+            {
+                if (link.Kind == 1) GoUser(link.Target);
+                else Run(() => Search(link.Target));
+            };
+            paragraph.Inlines.Add(item);
+            cursor = link.End;
+        }
+        Plain(raw.Length);
+        return text;
+    }
+
+    Task ViewCommentImage(CommentPic[] pics, int index)
+    {
+        if (pics.Length == 0) return Task.CompletedTask;
+        if (imagePreview == null)
+        {
+            imagePreview = new ImagePreviewWindow(Root.RequestedTheme);
+            Closed += ClosePreview;
+            imagePreview.Closed += (_, _) =>
+            {
+                Closed -= ClosePreview;
+                imagePreview = null;
+            };
+        }
+        imagePreview.Replace(pics, index);
+        return Task.CompletedTask;
+    }
+
+    private void ClosePreview(object sender, WindowEventArgs args) => imagePreview?.Close();
+    void CancelReply(object sender, RoutedEventArgs args)
+    {
+        replying = null;
+        ReplyTo.Visibility = Visibility.Collapsed;
+    }
+
+    void RemovePicture(object sender, RoutedEventArgs args)
+    {
+        picturePath = null;
+        pictureBytes = null;
+        Attachment.Visibility = Visibility.Collapsed;
+    }
+
+    void ResetInput()
+    {
+        Input.Text = "";
+        CancelReply(ReplyTo, new());
+        RemovePicture(Attachment, new());
+        Bullet.IsChecked = false;
+        Picture.IsEnabled = true;
+    }
+
+    void ComposerMode()
+    {
+        var bullet = Bullet.IsChecked == true;
+        Picture.IsEnabled = !bullet;
+        Input.MaxLength = bullet ? 40 : 1000;
+        Input.PlaceholderText = bullet ? "发送到当前播放位置" : "写下你的评论";
+        if (bullet) CancelReply(ReplyTo, new());
+    }
+
+    void BulletChanged(object sender, RoutedEventArgs args)
+    {
+        if (Attachment.Visibility == Visibility.Visible && Bullet.IsChecked == true)
+        {
+            Bullet.IsChecked = false;
+            Toast("弹幕不支持图片，请先移除图片。");
+        }
+        ComposerMode();
+    }
+
+    void DiscussionAction(string action)
+    {
+        if (discussion == null) return;
+        var ct = discussion.Token;
+        switch (action)
+        {
+            case "picture": Run(() => PickImage(ct)); break;
+            case "emoji": Run(() => InsertSmile(ct)); break;
+            case "gift": Run(() => ChooseGift(ct)); break;
+        }
+    }
+
+    async Task PickImage(CancellationToken ct)
+    {
+        var picker = new FileOpenPicker();
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+        foreach (var ext in new[] { ".png", ".jpg", ".jpeg", ".gif" }) picker.FileTypeFilter.Add(ext);
+        if (await picker.PickSingleFileAsync() is { } file) AttachComment(file, null, ct);
+    }
+
+    void AttachComment(StorageFile? file, byte[]? bytes, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested || sending || current?.Live != null || Bullet.IsChecked == true) return;
+        if (file != null && file.FileType.ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg" or ".gif"))
+        {
+            Toast("请选择 JPG、PNG 或 GIF 图片");
+            return;
+        }
+        picturePath = file?.Path;
+        pictureBytes = bytes;
+        Attachment.Visibility = Visibility.Visible;
+        DiscussionHint(Attachment, $"移除图片 · {file?.Name ?? "粘贴的截图"}");
+        Input.Focus(FocusState.Programmatic);
+    }
+
+    bool AcceptPicture(DataPackageView data) => discussion != null && current?.Live == null
+        && Bullet.IsChecked != true && (data.Contains(StandardDataFormats.StorageItems) || data.Contains(StandardDataFormats.Bitmap));
+
+    void DragPicture(object sender, DragEventArgs args)
+    {
+        if (AcceptPicture(args.DataView)) args.AcceptedOperation = DataPackageOperation.Copy;
+    }
+
+    async void DropPicture(object sender, DragEventArgs args)
+    {
+        if (!AcceptPicture(args.DataView)) return;
+        args.Handled = true;
+        var deferral = args.GetDeferral();
+        try { await ReadPicture(args.DataView, discussion!.Token); }
+        catch (Exception e) { Error(e); }
+        finally { deferral.Complete(); }
+    }
+
+    void PastePicture(object sender, TextControlPasteEventArgs args)
+    {
+        try
+        {
+            var data = Clipboard.GetContent();
+            if (!AcceptPicture(data)) return;
+            args.Handled = true;
+            Run(() => ReadPicture(data, discussion!.Token));
+        }
+        catch (Exception e) { Error(e); }
+    }
+
+    async Task ReadPicture(DataPackageView data, CancellationToken ct)
+    {
+        if (data.Contains(StandardDataFormats.StorageItems))
+        {
+            var files = await data.GetStorageItemsAsync();
+            if (files.FirstOrDefault() is StorageFile file) AttachComment(file, null, ct);
+            return;
+        }
+        var reference = await data.GetBitmapAsync();
+        using var input = await reference.OpenReadAsync();
+        var decoder = await BitmapDecoder.CreateAsync(input);
+        if ((long)decoder.PixelHeight * decoder.PixelWidth > 36_000_000)
+            throw new ApiException("图片分辨率过高，请先缩小图片。");
+        using var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+        using var output = new InMemoryRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, output);
+        encoder.SetSoftwareBitmap(bitmap);
+        await encoder.FlushAsync();
+        if (output.Size > 10 * 1024 * 1024) throw new ApiException("图片不能超过 10 MB");
+        output.Seek(0);
+        using var reader = new DataReader(output);
+        var bytes = new byte[await reader.LoadAsync((uint)output.Size)];
+        reader.ReadBytes(bytes);
+        AttachComment(null, bytes, ct);
+    }
+
+    private Task? smileLoad;
+
+    Task LoadSmiles(CancellationToken ct)
+    {
+        if (emojis != null) return Task.CompletedTask;
+        if (smileLoad == null || smileLoad.IsCompleted) smileLoad = FetchSmiles();
+        return smileLoad.WaitAsync(ct);
+    }
+
+    async Task FetchSmiles()
+    {
+        try
+        {
+            var results = await Api.Call<DyEmoji[]>("EmojiList");
+            foreach (var emoji in results)
+            {
+                emoji.Name = "[" + emoji.Name.Trim().Trim('[', ']') + "]";
+                emojiUrls[emoji.Name] = emoji.URL;
+            }
+            if (results.Length > 0) emojis = results;
+        }
+        catch (Exception) { /* Comments can still use Unicode emoji offline. */ }
+    }
+
+    async void RenderSmile(InlineUIContainer slot, string word)
+    {
+        var fallback = new TextBlock { Text = word switch
+        {
+            "[微笑]" => "🙂", "[捂脸]" => "🤦", "[笑哭]" => "😂", "[大笑]" => "😄",
+            "[呲牙]" => "😁", "[流泪]" => "😢", "[大哭]" => "😭", "[爱心]" => "❤️",
+            "[赞]" or "[强]" => "👍", "[比心]" => "🫶", "[玫瑰]" => "🌹", "[鼓掌]" => "👏",
+            "[偷笑]" => "🤭", "[发怒]" => "😡", "[色]" => "😍", "[惊讶]" => "😮",
+            "[害羞]" => "☺️", "[抱抱你]" => "🤗", "[思考]" => "🤔", "[祈祷]" => "🙏",
+            "[捂嘴笑]" => "🤭", "[调皮]" => "😜", "[酷]" => "😎", _ => word
+        }};
+        slot.Child = fallback;
+        if (smileLoad != null) await smileLoad;
+        if (!emojiUrls.TryGetValue(word, out var url) || Card.Image(url, 42) is not { } source) return;
+        var icon = new Image { Width = 19, Height = 19 };
+        icon.ImageFailed += (_, _) => slot.Child = fallback;
+        AutomationProperties.SetName(icon, word);
+        slot.Child = icon;
+        icon.Source = source;
+    }
+
+    async Task InsertSmile(CancellationToken ct)
+    {
+        await LoadSmiles(ct);
+        ct.ThrowIfCancellationRequested();
+        if (emojis is not { Length: > 0 }) { Toast("暂时无法获取表情"); return; }
+        var panel = new GridView
+        {
+            Width = 256, Height = 232, IsItemClickEnabled = true, SelectionMode = ListViewSelectionMode.None
+        };
+        var popup = new Flyout { Content = panel };
+        foreach (var emoji in emojis)
+        {
+            var icon = new Image { Width = 28, Height = 28, Source = Card.Image(emoji.URL, 56), Tag = emoji.Name, Margin = new(4) };
+            ToolTipService.SetToolTip(icon, emoji.Name);
+            panel.Items.Add(icon);
+        }
+        panel.ItemClick += (_, e) =>
+        {
+            if (ct.IsCancellationRequested || e.ClickedItem is not Image { Tag: string token }) return;
+            if (Input.Text.Length - Input.SelectionLength + token.Length > Input.MaxLength) return;
+            var pos = Input.SelectionStart;
+            Input.SelectedText = token;
+            Input.Select(pos + token.Length, 0);
+            popup.Hide();
+            Input.Focus(FocusState.Programmatic);
+        };
+        popup.ShowAt(Smiles);
+    }
+
+    void InputKey(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key != VirtualKey.Enter || args.Handled) return;
+        args.Handled = true;
+        if (!args.KeyStatus.WasKeyDown) Run(Publish);
+    }
+    void SendClicked(object sender, RoutedEventArgs args) => Run(Publish);
+
+    async Task Publish()
+    {
+        if (sending || discussion == null || current is not { } v) return;
+        string text = Input.Text.Trim();
+        if (text == "" && picturePath == null && pictureBytes == null) return;
+        if (!signedIn) { ShowLogin(false); return; }
+        var ct = discussion.Token;
+        sending = true;
+        Input.IsEnabled = Send.IsEnabled = Smiles.IsEnabled = Bullet.IsEnabled = Attachment.IsEnabled = ReplyTo.IsEnabled = false;
+        try
+        {
+            if (v.Live != null)
+            {
+                var message = await Api.Call<LiveMessage>("SendLiveComment", new { room = v.Live, text }, ct);
+                ct.ThrowIfCancellationRequested();
+                if (message != null) AppendLive(message);
+            }
+            else if (Bullet.IsChecked == true)
+            {
+                var at = (long)((player?.PositionSeconds ?? 0) * 1e9);
+                await Api.Call<bool>("SendDanmaku", new { v.ID, text, at, uid = self?.UID ?? "" }, ct);
+                ct.ThrowIfCancellationRequested();
+                player?.ShowDanmaku(text);
+            }
+            else
+            {
+                var target = replying;
+                var replyID = target == null ? "" : target.ParentID.Length > 0 ? target.ParentID : target.ID;
+                var replyToReplyID = target?.ParentID.Length > 0 ? target.ID : "";
+                var sent = await Api.Call<Comment>("PublishComment",
+                    new { v.ID, text, replyID, replyToReplyID, path = picturePath ?? "", data = pictureBytes }, ct);
+                ct.ThrowIfCancellationRequested();
+                if (sent != null)
+                {
+                    sent.ParentID = replyID;
+                    if (target != null) { sent.ReplyTo = target.Author; sent.ReplyToID = target.AuthorID; }
+                    commentIds.Add(sent.ID);
+                    Thread.Items.Insert(0, CommentSlot(sent, ct));
+                    Thread.ScrollIntoView(Thread.Items[0]);
+                    AsideTitle.Text = $"评论  {Card.Count(++v.Comments)}";
+                    DiscussText.Text = Card.Count(v.Comments);
+                    if (Thread.Footer is TextBlock) Thread.Footer = null;
+                }
+            }
+            Input.Text = "";
+            CancelReply(ReplyTo, new());
+            RemovePicture(Attachment, new());
+            Toast("已发送");
+        }
+        finally { sending = false; Input.IsEnabled = Send.IsEnabled = Smiles.IsEnabled = Bullet.IsEnabled = Attachment.IsEnabled = ReplyTo.IsEnabled = true; }
+    }
+
+    async Task ChooseGift(CancellationToken ct)
+    {
+        if (gifting || current is not { Live: { } room } v) return;
+        if (!signedIn) { ShowLogin(false); return; }
+        gifting = true;
+        Gift.IsEnabled = false;
+        try
+        {
+            var list = await Api.Call<RoomGift[]>("ReadLiveGifts", new { room }, ct);
+            ct.ThrowIfCancellationRequested();
+            var pick = new ComboBox { PlaceholderText = "请选择礼物", HorizontalAlignment = HorizontalAlignment.Stretch };
+            foreach (var item in list.Where(x => x.ID > 0 && x.Price > 0).OrderBy(x => x.Price))
+                pick.Items.Add(new ComboBoxItem { Tag = item, Content = $"{item.Name}   ·   {item.Price} 钻" });
+            if (pick.Items.Count == 0) { Toast("当前直播间没有可赠送的普通礼物"); return; }
+            var dialog = new ContentDialog
+            {
+                XamlRoot = Root.XamlRoot, Title = $"向 {v.Author} 赠送礼物", Content = pick,
+                CloseButtonText = "取消", PrimaryButtonText = "核对礼物", IsPrimaryButtonEnabled = false
+            };
+            pick.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = pick.SelectedIndex >= 0;
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary ||
+                pick.SelectedItem is not ComboBoxItem { Tag: RoomGift gift }) return;
+            ct.ThrowIfCancellationRequested();
+            var confirm = new ContentDialog
+            {
+                XamlRoot = Root.XamlRoot, Title = $"确认支付 {gift.Price} 钻？",
+                Content = $"主播　{v.Author}\n直播间　{room.WebRID}\n礼物　{gift.Name} × 1\n\n将从当前抖音账号扣除 {gift.Price} 钻。赠送后无法撤销。",
+                PrimaryButtonText = $"支付 {gift.Price} 钻并赠送", CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+            ct.ThrowIfCancellationRequested();
+            if (current != v || !signedIn) return;
+            // Do not retry or suppress the receipt after a paid request has been dispatched.
+            await Api.Call<bool>("SendLiveGift", new { room, gift, confirm = true });
+            Toast($"已向 {v.Author} 赠送 {gift.Name} × 1，支付 {gift.Price} 钻。");
+        }
+        finally { gifting = false; Gift.IsEnabled = true; }
+    }
+
+    sealed record Draw(ulong ID,DateTimeOffset DrawAt,string Prize);
+    async Task Lottery(Video v)
+    {
+        if(v.Live==null) return;
+        var draw=await Api.Call<Draw>("LiveLottery",new {room=v.Live},videoToken.Token);
+        Toast(draw.ID==0 || draw.DrawAt<=DateTimeOffset.Now ? "暂时没有福袋" : $"{draw.Prize}   {draw.DrawAt.LocalDateTime:HH:mm:ss} 开奖");
+    }
+    async Task MyBullets(Video v)
+    {
+        if(!signedIn){ShowLogin(false);return;}
+        var ct=videoToken.Token;
+        var owner=self??await Api.Call<Profile>("Self",null,ct);
+        var bullets=await Api.Call<UserBullet[]>("MyDanmaku",new {v.ID,uid=owner.UID,length=v.Duration},ct);
+        if (bullets.Length==0) { Toast("你还没有发送弹幕");return; }
+        var list=new ListView{MaxHeight=400,ItemsSource=bullets.Select(x=>Card.FormatTime(x.At)+"   "+x.Text).ToArray()};
+        var dialog=new ContentDialog{XamlRoot=Root.XamlRoot,Title="我的弹幕",Content=list,CloseButtonText="关闭",PrimaryButtonText="跳转到此处",SecondaryButtonText="删除",IsPrimaryButtonEnabled=false,IsSecondaryButtonEnabled=false};
+        list.SelectionChanged+=(_,_)=>dialog.IsPrimaryButtonEnabled=dialog.IsSecondaryButtonEnabled=list.SelectedIndex>=0;
+        var result=await dialog.ShowAsync();
+        if(result==ContentDialogResult.None || list.SelectedIndex<0 || ct.IsCancellationRequested) return;
+        var selectedLine=bullets[list.SelectedIndex];
+        if (result==ContentDialogResult.Primary){player?.Seek(selectedLine.At/1e9);return;}
+        var ask=new ContentDialog{XamlRoot=Root.XamlRoot,Title="删除这条弹幕？",Content=selectedLine.Text,CloseButtonText="取消",PrimaryButtonText="删除",DefaultButton=ContentDialogButton.Close};
+        if(await ask.ShowAsync()!=ContentDialogResult.Primary || ct.IsCancellationRequested)return;
+        await Api.Call<bool>("DeleteDanmaku",new{selectedLine.ID},ct);
+        BeginBullets();
+        Toast("弹幕已删除");
+    }
+
+    void BeginBullets()
+    {
+        bulletSession?.Cancel();
+        bulletSession?.Dispose();
+        bulletSession = null;
+        if (current is not { Local: false, Album: null } v || player == null || videoToken.IsCancellationRequested) return;
+        if (!player.DanmakuEnabled && (v.Live == null || discussion == null)) return;
+        bulletSession = CancellationTokenSource.CreateLinkedTokenSource(videoToken.Token);
+        var ct = bulletSession.Token;
+        Run(() => v.Live != null ? LiveLoop(v.Live, ct) : BulletLoop(v, player, ct));
+    }
+
+    async Task BulletLoop(Video video, PlayerView view, CancellationToken ct)
+    {
+        const long interval = 32_000_000_000L;
+        long previous = -1, loaded = -1;
+        Danmaku[] lines = [];
+        int next = 0;
+        while (!ct.IsCancellationRequested && view.DanmakuEnabled)
+        {
+            long at = (long)(view.PositionSeconds * 1e9);
+            long start = at / interval * interval;
+            if (loaded != start)
+            {
+                var list = await Api.Call<Danmaku[]>("Danmaku",
+                    new { video.ID, length = video.Duration, from = start, to = start + interval }, ct);
+                ct.ThrowIfCancellationRequested();
+                loaded = start;
+                lines = list.OrderBy(x => x.At).ToArray();
+                previous = -1;
+            }
+            if (previous == -1 || at < previous || at - previous > 1_500_000_000)
+            {
+                next = 0;
+                while (next < lines.Length && lines[next].At < at - 350_000_000) next++;
+            }
+            if (view.IsPlaying)
+                while (next < lines.Length && lines[next].At <= at) view.ShowDanmaku(lines[next++].Text);
+            previous = at;
+            await Task.Delay(view.IsPlaying ? 165 : 500, ct);
+        }
+    }
+
+    async Task LiveLoop(Live room, CancellationToken ct)
+    {
+        // Live cards can retain the ID of an earlier broadcast. Refresh chat
+        // metadata independently, leaving the native video stream running.
+        if (room.WebRID.Length>0)
+        {
+            try
+            {
+                var fresh=await Api.Call<Video>("LiveRoom",new{id=room.WebRID},ct);
+                ct.ThrowIfCancellationRequested();
+                if(fresh.Live is {RoomID.Length:>0} updated)
+                {
+                    room=updated;
+                    if(current?.Live!=null)current.Live=room;
+                }
+            }
+            catch(ApiException ex) when (!ex.Verify && room.RoomID.Length>0) { }
+        }
+        int failures = 0;
+        while (!ct.IsCancellationRequested && (discussion != null || player?.DanmakuEnabled == true))
+        {
+            try
+            {
+                var messages = await Api.Call<LiveMessage[]>("LivePoll", new { room=new {room.RoomID,room.WebRID} }, ct);
+                ct.ThrowIfCancellationRequested();
+                failures = 0;
+                if(discussion!=null && Thread.Items.Count==0) Thread.Footer=new TextBlock{Text="等待直播间新消息…",Opacity=.7};
+                foreach (var msg in messages)
+                {
+                    if (msg.Text == "" || msg.ID != 0 && !liveIds.Add(msg.ID)) continue;
+                    if (liveIds.Count > 3000) liveIds.Clear();
+                    player?.ShowDanmaku(msg.Text);
+                    if (discussion != null) AppendLive(msg);
+                }
+                if (discussion != null && messages.Length > 0 && Thread.Items.Count > 0)
+                    Thread.ScrollIntoView(Thread.Items[Thread.Items.Count - 1]);
+            }
+            catch (ApiException ex) when (!ex.Verify && failures++ < 3)
+            {
+                if (discussion != null) Thread.Footer = new TextBlock { Text = "正在重连直播消息…" };
+            }
+            await Task.Delay(1200 * (failures + 1), ct);
+        }
+        if (!ct.IsCancellationRequested) { bulletSession?.Dispose(); bulletSession = null; }
+    }
+
+    void AppendLive(LiveMessage msg)
+    {
+        Thread.Footer = null;
+        var block = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        if (msg.User != "") block.Inlines.Add(new TextRun { Text = msg.User + "  ", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        block.Inlines.Add(new TextRun { Text = msg.Text + (msg.GiftCount > 1 ? $" × {msg.GiftCount}" : "") });
+        Thread.Items.Add(block);
+        if (Thread.Items.Count > 200) Thread.Items.RemoveAt(0);
+    }
+}

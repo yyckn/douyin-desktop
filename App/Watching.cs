@@ -1,0 +1,661 @@
+using Microsoft.UI;
+using Microsoft.UI.Input;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.System;
+using Windows.UI.Core;
+using System.Text.RegularExpressions;
+
+namespace MyDouyin;
+
+public sealed partial class MainWindow
+{
+    Video? current;
+    PlayerView? player;
+    int selected = -1;
+    bool clean, stepping, paneWasOpen;
+    bool mini, wasMaximized;
+    Windows.Graphics.RectInt32 previousBounds;
+    sealed record TitleStyle(TitleBarHeightOption Height, Windows.UI.Color? Foreground,
+        Windows.UI.Color? Background, Windows.UI.Color? InactiveForeground, Windows.UI.Color? InactiveBackground,
+        Windows.UI.Color? HoverForeground, Windows.UI.Color? HoverBackground);
+    TitleStyle? normalTitle;
+    CancellationTokenSource videoToken = new();
+    readonly HashSet<string> writing = [];
+
+    void OpenOne(string id, bool live, bool comments = false)
+    {
+        var token = pageToken.Token;
+        Run(async () =>
+        {
+            var v = await Api.Call<Video>(live ? "LiveRoom" : "Video", new { id }, token);
+            if (token.IsCancellationRequested) return;
+            OpenVideo(v,-1);
+            if (comments) ShowThread();
+        });
+    }
+
+    // Live chat belongs to a different stream and never overwrites video comments.
+    bool videoCommentsOpen;
+    bool ShouldOpenThread(Video target)
+    {
+        if (target.Local || current == null || mini) return false;
+        if (target.Live != null) return current.Live != null && discussion != null;
+        return current.Live == null ? discussion != null : videoCommentsOpen;
+    }
+
+    void OpenVideo(Video v, int index, BitmapImage? preview = null, int sideTab = 0, PlaybackPoint? resumePoint = null)
+    {
+        bool entering = current == null;
+        if (entering) videoCommentsOpen = false;
+        else if (current is { Live:null, Local:false }) videoCommentsOpen = discussion != null;
+        bool reopen = resumePoint == null ? ShouldOpenThread(v) : resumePoint.Tab >= 0 && !mini;
+        StopWatching();
+        videoToken = new();
+        var ct = videoToken.Token;
+        current = v;
+        selected = index;
+        if (entering && page.IsInbox) inbox?.SetPlaybackActive(true);
+        if (player == null)
+        {
+            player = new PlayerView();
+            player.Command += Command;
+            player.SearchVisibilityChanged += QueueHeaderHitTest;
+            player.RailSpaceChanged += FitRail;
+            PlayerSlot.SizeChanged += (_, _) => SizePlaybackTitle();
+            PlayerSlot.Content = player;
+        }
+        player.DoubleTapAction=prefs.DoubleTapAction;
+        player.SetOrderContext(CanReverse);
+        TitleBack.IsEnabled = true;
+        Watch.Visibility = Visibility.Visible;
+        Browse.Visibility = Inbox.Visibility = SettingsScroll.Visibility = Visibility.Collapsed;
+        if (entering && Nav.DisplayMode != NavigationViewDisplayMode.Expanded) Nav.IsPaneOpen = false;
+        LayoutPlayer();
+        RenderInfo(v);
+        player.Focus(FocusState.Programmatic);
+        Run(async () =>
+        {
+            if (v.Live is { WebRID.Length: > 0, HLS.Length: 0, H264HLS.Length: 0, Streams.Length: 0 } live)
+            {
+                v = await Api.Call<Video>("LiveRoom", new { id=live.WebRID },ct);
+                ct.ThrowIfCancellationRequested();
+                current = v;
+                RenderInfo(v);
+            }
+            player.SetFullViewportWidth(SwipeViewport.ActualWidth);
+            player.Play(v, preview, clips.GetValueOrDefault(Resolution.Source(v,prefs.DefaultQuality))?.Local, feed: true, preference: prefs.DefaultQuality);
+            if (authActive) { authResume=true; player.Handle("pause"); }
+            WarmNeighbors();
+            if (resumePoint != null && v.Live == null) player.Seek(resumePoint.Position);
+            else if (prefs.Resume && v.Live==null && prefs.Positions.TryGetValue(v.ID, out double position)) player.Seek(position);
+            BeginBullets();
+            if (reopen) ShowThread(tab:sideTab);
+        });
+        if (index>=0 && index>=PlaybackCount-3 && PlaybackMore)
+        {
+            if (inner is { } list) Run(() => ExtendList(list));
+            else Run(Fetch);
+        }
+    }
+
+    void WarmNeighbors()
+    {
+        PrepareFeed();
+        if (current == null || player == null || selected < 0) return;
+        var before = selected > 0 ? VideoAt(selected-1) : null;
+        var after = selected + 1 < PlaybackCount ? VideoAt(selected+1) : null;
+        player.PrepareNeighbors(player.Reverse ? after : before, player.Reverse ? before : after);
+    }
+
+    void StopWatching()
+    {
+        if (current is {Live:null} v && player != null && prefs.Resume)
+        {
+            double pos=player.PositionSeconds;
+            prefs.Positions.Remove(v.ID);
+            if (pos>4 && (v.Duration==0 || v.Duration/1e9-pos>3)) prefs.Positions[v.ID]=pos;
+            while (prefs.Positions.Count>200) prefs.Positions.Remove(prefs.Positions.Keys.First());
+        }
+        videoToken.Cancel();
+        sideLists.Clear();
+        sidePages.Clear();
+        ResetSwipe();
+        EndThread();
+        player?.Stop();
+        current=null;
+    }
+    void LeavePlayer()
+    {
+        if (current == null) return;
+        if (parents.Count > 0) selected = parents.Last().Index;
+        parents.Clear();
+        inner = null;
+        StopWatching();
+        PrepareFeed();
+        clean = false;
+        RestorePresenter();
+        LayoutPlayer();
+        Watch.Visibility=Visibility.Collapsed;
+        TitleBack.IsEnabled = history.Count>0;
+        Browse.Visibility=Show(!page.IsSpecial);
+        Inbox.Visibility=Show(page.IsInbox);
+        if (page.IsInbox) inbox?.SetPlaybackActive(false);
+        SettingsScroll.Visibility=Show(page.Method=="Settings");
+        if (page.Method != "Feed" && (uint)selected < items.Count)
+        {
+            Tiles.ScrollIntoView(items[selected]);
+        }
+        selected=-1;
+    }
+    double LayoutWindowButtons(bool windowFull)
+    {
+        PlayerDragRegion.Visibility = Show(windowFull);
+        if (!AppWindowTitleBar.IsCustomizationSupported()) return windowFull ? 32 : 0;
+        var title = AppWindow.TitleBar;
+        if (AppWindow.Presenter.Kind != AppWindowPresenterKind.Overlapped || !title.ExtendsContentIntoTitleBar)
+            return 0;
+
+        if (windowFull && normalTitle == null)
+        {
+            normalTitle = new(title.PreferredHeightOption, title.ButtonForegroundColor,
+                title.ButtonBackgroundColor, title.ButtonInactiveForegroundColor, title.ButtonInactiveBackgroundColor,
+                title.ButtonHoverForegroundColor, title.ButtonHoverBackgroundColor);
+            // Retain the native caption controls over the player, even when its own tools fade.
+            SetTitleBar(PlayerDragRegion);
+            title.PreferredHeightOption = TitleBarHeightOption.Standard;
+            title.ButtonForegroundColor = title.ButtonInactiveForegroundColor = title.ButtonHoverForegroundColor = Colors.White;
+            title.ButtonBackgroundColor = title.ButtonInactiveBackgroundColor = Windows.UI.Color.FromArgb(145, 12, 12, 16);
+            title.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(220, 54, 54, 60);
+        }
+        else if (!windowFull && normalTitle is { } original)
+        {
+            normalTitle = null;
+            SetTitleBar(Bar);
+            title.PreferredHeightOption = original.Height;
+            title.ButtonForegroundColor = original.Foreground;
+            title.ButtonBackgroundColor = original.Background;
+            title.ButtonInactiveForegroundColor = original.InactiveForeground;
+            title.ButtonInactiveBackgroundColor = original.InactiveBackground;
+            title.ButtonHoverForegroundColor = original.HoverForeground;
+            title.ButtonHoverBackgroundColor = original.HoverBackground;
+        }
+        if (!windowFull) return 0;
+        var height = Math.Max(32, Math.Ceiling(title.Height / Root.XamlRoot.RasterizationScale));
+        PlayerDragRegion.Height = height;
+        return height;
+    }
+    void SizePlaybackTitle()
+    {
+        var reserved = 24 + (ReturnButton.Visibility == Visibility.Visible ? 52 : 0)
+            + (OpenSearch.Visibility == Visibility.Visible ? 202 : 0);
+        OverlayListTitle.MaxWidth = Math.Max(0, PlayerSlot.ActualWidth - reserved);
+    }
+
+    void LayoutPlayer()
+    {
+        bool full = AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
+        bool fillContent = current != null;
+        bool immersive = mini || full || clean;
+        Workspace.CornerRadius = immersive ? new(0) : new(12,0,0,0);
+        bool overlay = !mini && (fillContent || full || clean);
+        if (immersive && Nav.IsPaneVisible)
+        {
+            paneWasOpen = Nav.IsPaneOpen;
+            Nav.CompactPaneLength = 0;
+            Nav.IsPaneToggleButtonVisible = false;
+            Nav.IsPaneVisible = false;
+        }
+        else if (!immersive && !Nav.IsPaneVisible)
+        {
+            Nav.IsPaneVisible = true;
+            Nav.IsPaneToggleButtonVisible = true;
+            Nav.CompactPaneLength = 50;
+            Nav.IsPaneOpen = paneWasOpen && Nav.DisplayMode == NavigationViewDisplayMode.Expanded;
+        }
+        Bar.Visibility = Show(!immersive);
+        bool windowFull = clean && !full && !mini;
+        double topInset = LayoutWindowButtons(windowFull || mini);
+        if (!immersive) LayoutHeader();
+        AsideContent.Padding = new(12, 3 + topInset, 12, 14);
+        Rail.Visibility = Show(!mini);
+        Caption.Visibility = Show(!mini);
+        var listTitle = PlaybackTitle;
+        PlaybackHeader.Visibility = Show(!mini && (immersive || listTitle.Length > 0));
+        ReturnButton.Visibility = Show(!mini && immersive);
+        OpenSearch.Visibility = Show(windowFull);
+        OverlayListTitle.Text = listTitle;
+        SizePlaybackTitle();
+        var returnLabel = PlaybackTitle.Length > 0 ? "退出当前列表" : full ? "退出全屏" : windowFull ? "退出窗口全屏" : "返回列表";
+        ToolTipService.SetToolTip(ReturnButton, returnLabel);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ReturnButton, returnLabel);
+        if (player != null)
+        {
+            MoveSearch(windowFull ? player.SearchHost : TitleSearchHost);
+            player.SetPresentation(windowFull, full, overlay, topInset, mini);
+            var actions = overlay ? player.RailHost : Watch;
+            if (!actions.Children.Contains(Rail))
+            {
+                if (Rail.Parent is Panel oldActions) oldActions.Children.Remove(Rail);
+                Grid.SetColumn(Rail, overlay ? 0 : 1);
+                Rail.Margin = overlay ? new(0) : new(6,0,6,0);
+                Rail.RequestedTheme = overlay ? ElementTheme.Dark : ElementTheme.Default;
+                actions.Children.Add(Rail);
+                SetRailAppearance(overlay);
+            }
+            var backHost = overlay ? player.BackHost : Stage;
+            if (!backHost.Children.Contains(PlaybackHeader))
+            {
+                if (PlaybackHeader.Parent is Panel oldBack) oldBack.Children.Remove(PlaybackHeader);
+                backHost.Children.Add(PlaybackHeader);
+            }
+            LayoutRail(overlay, immersive, topInset);
+            // Use one live caption so author, follow and details still work in both layouts.
+            var host = overlay ? player.CaptionHost : VideoArea;
+            if (!host.Children.Contains(Caption))
+            {
+                if (Caption.Parent is Panel panel) panel.Children.Remove(Caption);
+                Grid.SetRow(Caption, overlay ? 0 : 1);
+                Caption.RequestedTheme = overlay ? ElementTheme.Dark : ElementTheme.Default;
+                if (overlay) AuthorButton.Foreground = new SolidColorBrush(Colors.White);
+                else AuthorButton.ClearValue(Control.ForegroundProperty);
+                host.Children.Add(Caption);
+            }
+        }
+        Stage.CornerRadius = new(immersive || fillContent ? 0 : 9);
+        VideoArea.Margin = immersive || fillContent ? new(0) : new(12,12,0,12);
+        var viewport = Watch.ActualWidth > 0 ? Watch.ActualWidth : Root.ActualWidth;
+        bool drawer = viewport < 680;
+        if (drawer != bottomDrawer && panelMotion != null) FinishPanelMotion();
+        bottomDrawer = drawer;
+        Grid.SetColumn(Aside,drawer ? 0 : 2);
+        Grid.SetColumnSpan(Aside,drawer ? 3 : 1);
+        Aside.Style=(Style)Aside.Resources[drawer ? "DrawerStyle" : "SideStyle"];
+        Aside.VerticalAlignment=drawer ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
+        Aside.Height=drawer ? Watch.ActualHeight*.8 : double.NaN;
+        player?.SetDrawerInset(drawer && Aside.Visibility==Visibility.Visible ? Aside.Height : 0);
+        Aside.CornerRadius=drawer ? new(14,14,0,0) : new(0);
+        Aside.BorderThickness=drawer ? new(0,1,0,0) : new(1,0,0,0);
+        if(drawer) AsideContent.Padding=new(12,6,12,14);
+        var panelWidth = drawer ? viewport : Math.Min(Math.Clamp(Root.ActualWidth * .29, 278, 380), Root.ActualWidth * .52);
+        Aside.Width = panelWidth;
+        AsideContent.Width = Math.Max(0, panelWidth-1);
+        Aside.HorizontalAlignment = HorizontalAlignment.Right;
+        if (current!=null)
+        {
+            var pane = immersive ? 0 : Nav.DisplayMode==NavigationViewDisplayMode.Expanded && Nav.IsPaneOpen ? Nav.OpenPaneLength : Nav.CompactPaneLength;
+            var available = Root.ActualWidth - (discussion != null && !drawer ? panelWidth : 0) - pane - (overlay ? 0 : 85);
+            captionWidth = available;
+            UpdateRailAuthor(current);
+            Created.Visibility = Show(available >= 420);
+            AuthorButton.MaxWidth = Math.Clamp(available-150, 72, 208);
+        }
+    }
+    bool bottomDrawer;
+    void WatchLayoutChanged(object sender, SizeChangedEventArgs args)
+    {
+        if(current!=null && !closing && args.NewSize.Width>0)
+        {
+            FinishPanelMotion();
+            LayoutPlayer();
+        }
+    }
+    void RestorePresenter()
+    {
+        if (mini)
+        {
+            mini = false;
+            AppWindow.SetPresenter(AppWindowPresenterKind.Default);
+            AppWindow.MoveAndResize(previousBounds);
+            if (wasMaximized) ((OverlappedPresenter)AppWindow.Presenter).Maximize();
+        }
+        else if (AppWindow.Presenter.Kind != AppWindowPresenterKind.Overlapped)
+            AppWindow.SetPresenter(AppWindowPresenterKind.Default);
+    }
+
+    void Present(AppWindowPresenterKind kind)
+    {
+        var entering = kind != AppWindowPresenterKind.Default &&
+            (mini ? kind != AppWindowPresenterKind.CompactOverlay : AppWindow.Presenter.Kind != kind);
+        RestorePresenter();
+        if (entering)
+        {
+            EndThread();
+            if (kind == AppWindowPresenterKind.CompactOverlay)
+            {
+                var normal = (OverlappedPresenter)AppWindow.Presenter;
+                wasMaximized = normal.State == OverlappedPresenterState.Maximized;
+                if (wasMaximized) normal.Restore();
+                var pos = AppWindow.Position;
+                var size = AppWindow.Size;
+                previousBounds = new(pos.X,pos.Y,size.Width,size.Height);
+                var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+                var scale = Root.XamlRoot.RasterizationScale;
+                var small = OverlappedPresenter.Create();
+                small.IsAlwaysOnTop = true;
+                small.IsResizable = true;
+                small.IsMaximizable = false;
+                small.PreferredMinimumWidth = (int)(280*scale);
+                small.PreferredMinimumHeight = (int)(172*scale);
+                AppWindow.SetPresenter(small);
+                mini = true;
+                var w = Math.Min(area.Width,(int)(440*scale));
+                var h = Math.Min(area.Height,(int)(270*scale));
+                AppWindow.MoveAndResize(new(area.X+Math.Max(0,area.Width-w-20),area.Y+Math.Max(0,area.Height-h-20),w,h));
+            }
+            else AppWindow.SetPresenter(kind);
+        }
+        LayoutPlayer();
+    }
+    void RenderInfo(Video v)
+    {
+        var live = v.Live != null;
+        RailPicture.ProfilePicture=Card.Image(v.Avatar,96);
+        RailPicture.DisplayName=v.Author;
+        UpdateRailAuthor(v);
+        AuthorButton.Content = v.Local ? "本地视频" : "@" + v.Author.TrimStart('@');
+        AuthorButton.IsEnabled = !v.Local && v.AuthorID!="";
+        Follow.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+        Options.Visibility = Show(!live && !v.Local);
+        Created.Text = live ? "直播中  " + v.Live!.Viewers : v.Created.Year>1971 ? v.Created.LocalDateTime.ToString("yyyy-MM-dd HH:mm") : "";
+        CaptionMix.Visibility=Show(v.Mix.ID.Length>0 && !live);
+        CaptionMixText.Text="查看合集：" + v.Mix.Name;
+        FormatCaption(v);
+        Like.Visibility=Save.Visibility=Show(!live && !v.Local);
+        Discuss.Visibility=Share.Visibility=Show(!v.Local);
+        RefreshVideoLike(v);
+        DiscussText.Text=live?"聊天":Card.Count(v.Comments);
+        SaveText.Text=Card.Count(v.Collects);
+        ShareText.Text=live?"分享":Card.Count(v.Shares);
+        if (v.Saved) SaveIcon.Foreground=new SolidColorBrush(Windows.UI.Color.FromArgb(255,255,192,31));
+        else SaveIcon.ClearValue(PathIcon.ForegroundProperty);
+        UpdateNavigationButtons();
+    }
+    void RefreshVideoLike(Video v)
+    {
+        if(current!=v) return;
+        LikeText.Text=Card.Count(v.Likes);
+        if (v.Liked) LikeIcon.Foreground=new SolidColorBrush(Windows.UI.Color.FromArgb(255,254,44,85));
+        else LikeIcon.ClearValue(PathIcon.ForegroundProperty);
+    }
+    void UpdateNavigationButtons()
+    {
+        bool before = selected > 0;
+        bool after = selected >= 0 && (selected + 1 < PlaybackCount || PlaybackMore);
+        Prev.IsEnabled = player?.Reverse == true ? after : before;
+        Next.IsEnabled = player?.Reverse == true ? before : after;
+        player?.SetNavigation(Prev.IsEnabled, Next.IsEnabled);
+    }
+    async Task Step(int delta)
+    {
+        if (stepping || player == null || current == null || authActive) return;
+        stepping = true;
+        try { await MoveToNeighbor(delta); }
+        finally { stepping = false; }
+    }
+    async Task MoveToNeighbor(int delta)
+    {
+        FinishPanelMotion();
+        var direction = delta;
+        if (player?.Reverse == true) delta = -delta;
+        var v=current;
+        var token = videoToken.Token;
+        if (selected<0 || selected+delta<0) { Toast("没有更多作品"); return; }
+        if (selected+delta>=PlaybackCount)
+        {
+            if (inner != null) await ExtendList(inner);
+            else if (busy) { while (busy && current==v) await Task.Delay(70, token); }
+            else await Fetch();
+        }
+        if (current!=v || token.IsCancellationRequested || authActive) return;
+        int i=selected+delta;
+        if (i>=PlaybackCount || VideoAt(i) is not Video next)
+        {
+            if (!Notice.IsOpen) Toast(inner == null && page.Method=="Feed" ? "暂时没有新作品，向下再试一次" : "已经是最后一条了");
+            return;
+        }
+        var preview = await SlideTo(next, direction, token);
+        if (token.IsCancellationRequested || current!=v || authActive) return;
+        OpenVideo(next,selected+delta,preview, inner == null ? 0 : Math.Max(0, SideTabs.SelectedIndex));
+    }
+
+    void Act(object sender, RoutedEventArgs e) => Command((string)((FrameworkElement)sender).Tag);
+    void OpenCaptionMix(object sender, RoutedEventArgs args)
+    {
+        if (current?.Mix.ID.Length > 0)
+        {
+            if (discussion == null) ShowThread(true,2);
+            else SelectSideTab(2);
+        }
+    }
+
+    private bool captionQueued;
+    void CaptionResized(object sender, SizeChangedEventArgs e)
+    {
+        if (captionQueued || Math.Abs(e.NewSize.Width - e.PreviousSize.Width) < .5) return;
+        captionQueued = true;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            captionQueued = false;
+            if (current != null && !closing) FormatCaption(current);
+        });
+    }
+
+    void FormatCaption(Video v)
+    {
+        var width = Description.ActualWidth;
+        var probe = new RichTextBlock
+        {
+            FontSize = Description.FontSize, FontFamily = Description.FontFamily,
+            TextWrapping = TextWrapping.Wrap, LineHeight = Description.LineHeight,
+            LineStackingStrategy = Description.LineStackingStrategy
+        };
+        Microsoft.UI.Xaml.Documents.Paragraph Build(int limit, bool expand)
+        {
+            var p = new Microsoft.UI.Xaml.Documents.Paragraph();
+            WriteCaption(v, p.Inlines, action => action(), limit);
+            if (expand)
+            {
+                var link = AccentLink();
+                link.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = string.Join("\u2060", "查看全部简介".ToCharArray()) });
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(link, "查看全部简介");
+                link.Click += (_, _) => Run(() => Detail(v));
+                p.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "…\u00A0" });
+                p.Inlines.Add(link);
+            }
+            return p;
+        }
+        bool Fits(int limit, bool expand)
+        {
+            probe.Blocks.Clear();
+            probe.Blocks.Add(Build(limit, expand));
+            probe.Measure(new(width, double.PositiveInfinity));
+            return probe.DesiredSize.Height <= 3 * Description.LineHeight + 1;
+        }
+
+        int cut = v.Desc.Length;
+        bool trimmed = width > 0 && !Fits(cut, false);
+        if (trimmed)
+        {
+            // Break only at grapheme boundaries, including emoji sequences.
+            var starts = System.Globalization.StringInfo.ParseCombiningCharacters(v.Desc);
+            int lo = 0, hi = starts.Length;
+            while (lo + 1 < hi)
+            {
+                int mid = (lo + hi) / 2;
+                if (Fits(starts[mid], true)) lo = mid;
+                else hi = mid;
+            }
+            cut = starts.Length == 0 ? 0 : v.Desc[..starts[lo]].TrimEnd().Length;
+        }
+        Description.Blocks.Clear();
+        Description.Blocks.Add(Build(cut, trimmed));
+    }
+    void ContextClick(object sender,RoutedEventArgs args) { if (profile!=null) Run(()=>ShowProfile(profile)); }
+    void Command(string action)
+    {
+        try
+        {
+            switch(action)
+            {
+                case "folder": LocalAction(action); return;
+                case "hot": SearchBox.Focus(FocusState.Programmatic); SearchBox.ItemsSource=hot; SearchBox.IsSuggestionListOpen = true; return;
+                case "refresh": Navigate(page,false,refresh:true); return;
+                case "back": GoBack(); return;
+            }
+            if (current is not { } v || authActive) return;
+            switch(action)
+            {
+                case "orderChanged": UpdateNavigationButtons(); WarmNeighbors(); break;
+                case "prev": Run(()=>Step(-1)); break;
+                case "next": Run(()=>Step(1)); break;
+                case "watched":
+                    if (prefs.Record && signedIn && !v.Local && v.Live==null && !v.ID.StartsWith("replay:"))
+                        Run(async ()=> {try {await Api.Call<bool>("Watched",new {v.ID,v.AuthorUID,v.AwemeType}); personal.Remove("History"); if(page.Method=="History") listExpires=0;}catch(ApiException){}});
+                    break;
+                case "comments":
+                    if (discussion == null) ShowThread(true);
+                    else if (SideTabs.SelectedIndex > 0) SelectSideTab(0);
+                    else EndThread(true);
+                    break;
+                case "close": EndThread(true); break;
+                case "picture": case "emoji": case "gift": DiscussionAction(action); break;
+                case "danmaku": BeginBullets(); break;
+                case "compact": Present(AppWindowPresenterKind.CompactOverlay); break;
+                case "fullscreen": Present(AppWindowPresenterKind.FullScreen); break;
+                case "clean": case "restore":
+                    clean=action=="clean";
+                    RestorePresenter();
+                    LayoutPlayer();
+                    break;
+                case "exit":
+                    if (parents.Count > 0 || PlaybackTitle.Length > 0) GoBack();
+                    else if (discussion!=null) EndThread(true);
+                    else GoBack();
+                    break;
+                case "retry":
+                    if (v.Local) OpenVideo(v,selected);
+                    else Run(async ()=>
+                    {
+                        var fresh=await Api.Call<Video>(v.Live==null?"Video":"LiveRoom",new{id=v.Live?.WebRID??v.ID, refresh=true},videoToken.Token);
+                        if (current==v) OpenVideo(fresh,selected);
+                    });
+                    break;
+                case "options": OptionsMenu(v); break;
+                case "lottery": Run(()=>Lottery(v)); break;
+                case "mybullets": Run(()=>MyBullets(v)); break;
+                case "author":
+                    if (v.Live != null) GoUser(v.AuthorID);
+                    else if (discussion == null) ShowThread(true,1);
+                    else SelectSideTab(1);
+                    break;
+                case "followAdd":
+                    if (v.AuthorFollow == 0 && CanFollow(v)) Run(()=>Interact(v,"follow"));
+                    break;
+                case "details": Run(()=>Detail(v)); break;
+                case "share": if(!v.Local) ShareMenu(v); break;
+                case "download": case "delete": case "category": LocalAction(action); break;
+                case "audio": player?.Handle(action); break;
+                case "related":
+                    const int relatedTab = 3;
+                    if (discussion == null) ShowThread(true,relatedTab);
+                    else SelectSideTab(relatedTab);
+                    break;
+                case "mix": Navigate(new("MixVideos",v.Mix.Name,ID:v.Mix.ID)); break;
+                case "favorites": if (signedIn) Run(()=>FolderMenu(v)); else ShowLogin(false); break;
+                case "like": case "save": case "later": case "recommend": case "follow": case "ignore":
+                    if (!v.Local) Run(()=>Interact(v,action));
+                    break;
+            }
+        }
+        catch (Exception ex) { Error(ex); }
+    }
+    void OptionsMenu(Video v)
+    {
+        var menu = new MenuFlyout();
+        void Add(string title, string action,string icon)
+        {
+            var item = new MenuFlyoutItem { Text=title, Icon=new FontIcon {Glyph=icon} };
+            item.Click+=(_,_)=>Command(action);
+            menu.Items.Add(item);
+        }
+        if (v.Local || v.Live != null) return;
+        Add(v.Later?"移出稍后再看":"稍后再看","later","\uE823");
+        Add("加入收藏夹","favorites","\uE8B7");
+        Add(v.Recommended?"取消推荐":"推荐给朋友","recommend","\uE8E1");
+        Add("不感兴趣","ignore","\uE711");
+        Add("下载","download","\uE896");
+        if (v.Album == null) Add("我的弹幕","mybullets","\uE90A");
+        menu.Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedRight;
+        menu.ShowAt(Options);
+    }
+    async Task Interact(Video v,string action)
+    {
+        if (action=="follow" && !CanFollow(v)) return;
+        if (!signedIn) { ShowLogin(false); return; }
+        if (v.Live!=null && action!="follow") return;
+        string key=(action=="follow" ? v.AuthorUID : v.ID)+":"+action;
+        if (!writing.Add(key)) return;
+        try
+        {
+            switch(action)
+            {
+                case "like":
+                    var previousLiked=v.Liked;
+                    var previousCount=v.Likes;
+                    v.Liked=!v.Liked;
+                    v.Likes=Math.Max(0,v.Likes+(v.Liked?1:-1));
+                    RefreshVideoLike(v);
+                    try
+                    {
+                        await Api.Call<bool>("SetLiked",new{v.ID,on=v.Liked});
+                    }
+                    catch
+                    {
+                        v.Liked=previousLiked;
+                        v.Likes=previousCount;
+                        RefreshVideoLike(v);
+                        throw;
+                    }
+                    break;
+                case "save":
+                    await Api.Call<bool>("SetSaved",new{v.ID,v.AwemeType,on=!v.Saved});
+                    v.Saved=!v.Saved;
+                    v.Collects=Math.Max(0,v.Collects+(v.Saved?1:-1));
+                    break;
+                case "later":
+                    await Api.Call<bool>("SetWatchLater",new{v.ID,on=!v.Later});
+                    v.Later=!v.Later;
+                    Toast(v.Later?"已加入稍后再看":"已从稍后再看移除");
+                    break;
+                case "recommend":
+                    await Api.Call<bool>("SetRecommended",new{v.ID,on=!v.Recommended});
+                    v.Recommended=!v.Recommended;
+                    Toast(v.Recommended?"已推荐给朋友":"已取消推荐");
+                    break;
+                case "follow":
+                    v.AuthorFollow=await Api.Call<int>("SetFollowed",new{uid=v.AuthorUID,secUID=v.AuthorID,on=v.AuthorFollow==0});
+                    foreach (var card in items)
+                        if (card.Video?.AuthorUID==v.AuthorUID) card.Video.AuthorFollow=v.AuthorFollow;
+                    if (current!=v && current?.AuthorUID==v.AuthorUID)
+                    {
+                        current.AuthorFollow=v.AuthorFollow;
+                        RenderInfo(current);
+                    }
+                    break;
+                case "ignore":
+                    await Api.Call<bool>("MarkNotInterested",new{v.ID});
+                    if (current==v) await Step(1);
+                    break;
+            }
+            InvalidateLists();
+            if (current==v) RenderInfo(v);
+        }
+        finally {writing.Remove(key);}
+    }
+    static bool Down(VirtualKey key) => (InputKeyboardSource.GetKeyStateForCurrentThread(key)&CoreVirtualKeyStates.Down)!=0;
+}

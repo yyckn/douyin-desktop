@@ -1,0 +1,599 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Media.Core;
+using Windows.Media.Playback;
+using Windows.Media.Streaming.Adaptive;
+
+namespace MyDouyin;
+
+public sealed partial class PlayerView : UserControl
+{
+    private const double Nanoseconds = 1_000_000_000.0;
+    private const double PhotoSeconds = 4;
+    private readonly DispatcherTimer pulse = new() { Interval = TimeSpan.FromMilliseconds(160) };
+    private readonly Queue<string> remaining = new();
+    private readonly List<(string Name, string[] Urls)> definitions = [];
+    private Video? current;
+    private MediaPlayer? player, audio;
+    private MediaSource? source, soundSource;
+    private Windows.Web.Http.HttpClient? liveClient;
+    private Uri? direct;
+    private CancellationTokenSource? retry;
+    private int quality, photo = -1, replayTrack;
+    private double duration, position, resumeAt, watchTime, speed = 1, volume = .65;
+    private long previousTick, bufferStart;
+    private bool paused, ready, watched, listening, muted, fast, failed;
+    private bool Album => current?.Album?.Photos.Length is > 0;
+    private bool LiveNow => current?.Live != null;
+    private double EffectiveRate => LiveNow ? 1 : fast ? 2 : speed;
+    private static long Now => Environment.TickCount64;
+    public event Action<string>? Command;
+    private bool autoNext;
+    public bool AutoNext { get => Reverse || autoNext; private set => autoNext = value; }
+    public bool DanmakuEnabled { get; private set; }
+    public bool IsPlaying => current != null && !paused && !failed;
+    public double PositionSeconds => position;
+
+    public PlayerView()
+    {
+        InitializeComponent();
+        InitializeDrawerInset();
+        pulse.Tick += Tick;
+        Unloaded += (_, _) => Stop();
+        RestorePreferences();
+        ApplyVolume();
+        UpdateButtons();
+    }
+
+    public void Play(Video video, BitmapImage? preview = null, string? prefetched = null, bool feed = false, string preference = "智能")
+    {
+        Stop();
+        current = video;
+        stableScreen = feed && video.Live == null && video.Album == null;
+        videoAspect = stableScreen && video.W > 0 && video.H > 0 ? (double)video.W / video.H : 0;
+        duration = video.Duration / Nanoseconds;
+        if (Album)
+        {
+            var album = video.Album!;
+            duration = album.Photos.Length * PhotoSeconds;
+            ShowPhoto(0);
+            if (!string.IsNullOrEmpty(album.MusicURL))
+                remaining.Enqueue(album.MusicURL);
+            resumeAt = album.MusicStart / Nanoseconds;
+            OpenNext();
+        }
+        else
+        {
+            Still.Source = preview ?? Bitmap(string.IsNullOrEmpty(video.Poster) ? video.Cover : video.Poster);
+            var main = new List<string> { video.PlayURL };
+            main.AddRange(video.PlayBackupURLs);
+            if (video.Live is { } live)
+            {
+                main.AddRange((string[])[live.H264HLS, live.HLS]);
+                foreach (var stream in live.Streams.OrderByDescending(s => s.H264))
+                {
+                    main.AddRange((string[])[stream.URL, stream.BackupURL]);
+                    if (!string.IsNullOrEmpty(stream.URL))
+                        definitions.Add((stream.Name, [stream.URL, stream.BackupURL]));
+                }
+            }
+            else
+            {
+                foreach (var q in video.Qualities)
+                {
+                    if (string.IsNullOrWhiteSpace(q.URL)) continue;
+                    definitions.Add((q.Name, [q.URL, .. q.BackupURLs]));
+                    main.AddRange((string[])[q.URL, .. q.BackupURLs]);
+                }
+
+            }
+            smartLabel = video.Qualities.FirstOrDefault(q => q.URL == video.PlayURL && q.URL.Length > 0)?.Name
+                ?? Resolution.FromSize(video.W,video.H);
+            definitions.Insert(0, ("智能", main.ToArray()));
+            int initial=Resolution.Resolve(preference, definitions.Select(d=>d.Name).ToArray());
+            if (prefetched!=null)
+            {
+                var stream=definitions[initial];
+                definitions[initial]=(stream.Name,[prefetched,..stream.Urls]);
+            }
+            SelectResolution(preference);
+        }
+
+        ApplyListening();
+        ApplyScale();
+        ShowChrome();
+        RedrawChapters();
+        UpdateButtons();
+        Progress();
+        previousTick = Now;
+        pulse.Start();
+    }
+
+    public void Stop()
+    {
+        pulse.Stop();
+        PrepareNeighbors(null, null);
+        CancelGestures();
+        CloseMotion();
+        current = null;
+        ReleasePlayer();
+        definitions.Clear();
+        smartLabel = null;
+        remaining.Clear();
+        photo = -1;
+        replayTrack = quality = 0;
+        duration = position = watchTime = resumeAt = 0;
+        bufferStart = 0;
+        paused = ready = failed = watched = false;
+        Spinner.IsActive = false;
+        Failure.Visibility = Preview.Visibility = Feedback.Visibility =
+            PhotoBadge.Visibility = PhotoBar.Visibility = Listening.Visibility = Visibility.Collapsed;
+        Still.Source = CoverArt.ImageSource = Sheet.Source = null;
+        ClearBullets();
+    }
+
+    private string? smartLabel;
+    private string selectedResolution="智能";
+    private void SelectResolution(string preference)
+    {
+        int index=Resolution.Resolve(preference,definitions.Select(d=>d.Name).ToArray());
+        selectedResolution = preference is "智能" or "最高" ? preference : definitions[index].Name;
+        DefinitionText.Text = selectedResolution;
+        if (index==quality && player!=null && !failed) return;
+        SetDefinition(index);
+    }
+
+    private void SetDefinition(int index)
+    {
+        if ((uint)index >= definitions.Count) return;
+        quality = index;
+        failed = false;
+        Failure.Visibility = Visibility.Collapsed;
+        resumeAt = LiveNow ? 0 : position;
+        remaining.Clear();
+        foreach (var url in definitions[index].Urls.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct())
+            remaining.Enqueue(url);
+        OpenNext();
+    }
+
+    private static BitmapImage? Bitmap(string? value, int width = 0)
+    {
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)) return null;
+        return new BitmapImage { DecodePixelWidth = width, UriSource = uri };
+    }
+
+    // Keep only one decoder active. Events queued by the previous source are
+    // ignored even when a rapid wheel gesture selects another item mid-open.
+    private void ReleasePlayer()
+    {
+        retry?.Cancel();
+        retry?.Dispose();
+        retry = null;
+        direct = null;
+        Screen.SizeChanged -= StartAfterLayout;
+        if (player is { } old)
+        {
+            player = null;
+            old.MediaOpened -= Opened;
+            old.MediaFailed -= Failed;
+            old.MediaEnded -= Ended;
+            old.PlaybackSession.NaturalVideoSizeChanged -= ScreenSizeChanged;
+            // Album music has no surface and can fail independently of a live photo.
+            if (Screen.MediaPlayer == old) Screen.SetMediaPlayer(null);
+            old.Dispose();
+        }
+        source?.Dispose();
+        source = null;
+        liveClient?.Dispose();
+        liveClient = null;
+        ReleaseAudio();
+    }
+
+    private void ReleaseAudio()
+    {
+        if (audio != null)
+        {
+            audio.MediaFailed -= AudioFailed;
+            audio.Dispose();
+            audio = null;
+        }
+        soundSource?.Dispose();
+        soundSource = null;
+    }
+
+    private void StartSource(MediaSource media)
+    {
+        source = media;
+        player = new MediaPlayer { AutoPlay = false, RealTimePlayback = LiveNow };
+        player.MediaOpened += Opened;
+        player.MediaFailed += Failed;
+        player.MediaEnded += Ended;
+        if (stableScreen) player.PlaybackSession.NaturalVideoSizeChanged += ScreenSizeChanged;
+        ApplyVolume();
+        if (!Album) Screen.SetMediaPlayer(player);
+        player.Source = new MediaPlaybackItem(media);
+        // MediaOpened applies the initial seek and track selection before the clock starts.
+    }
+
+    private void OpenNext()
+    {
+        ReleasePlayer();
+        ready = false;
+        bufferStart = Now;
+        while (remaining.TryDequeue(out var address))
+        {
+            if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
+                !(uri.Scheme is "https" or "http" || uri.IsFile && current?.Local == true)) continue;
+            try
+            {
+                if (!LiveNow && !Album && uri.Host == "www.douyin.com" &&
+                    uri.AbsolutePath.StartsWith("/aweme/", StringComparison.Ordinal))
+                {
+                    _ = WithReferrer(uri);
+                    return;
+                }
+                if (!uri.IsFile && !uri.IsLoopback && !Album) direct = uri;
+                StartSource(MediaSource.CreateFromUri(uri));
+                return;
+            }
+            catch (Exception) { ReleasePlayer(); }
+        }
+        if (FallbackFromUhd()) return;
+        if (Album) return; // A silent photo carousel is still usable.
+        failed = true;
+        Spinner.IsActive = false;
+        Still.Source = null;
+        FailureText.Text = LiveNow ? "直播已结束或暂无可用线路" : "播放失败，请检查网络或刷新播放地址。";
+        Failure.Visibility = Visibility.Visible;
+        ShowChrome();
+    }
+
+    private void Opened(MediaPlayer sender, object args) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (player != sender || current == null) return;
+        ready = true;
+        failed = false;
+        bufferStart = 0;
+        Spinner.IsActive = false;
+        if (!Album)
+        {
+            RefreshVideoAspect(sender.PlaybackSession);
+            Still.Source = null;
+            if (!LiveNow && sender.PlaybackSession.NaturalDuration.TotalSeconds is > 0 and var length)
+                duration = length;
+            RedrawChapters();
+        }
+        bool prime = stableScreen && !listening && resumeAt <= 0;
+        if (resumeAt > 0 && sender.PlaybackSession.CanSeek)
+            sender.PlaybackSession.Position = TimeSpan.FromSeconds(resumeAt);
+        resumeAt = 0;
+        ApplyRate();
+        ApplyListening();
+        if (current.ReplayAudioURLs.Length > 0) OpenReplayTrack();
+        if (paused) return;
+        if (prime)
+        {
+            Screen.UpdateLayout();
+            if (player != sender || !ready || paused) return;
+        }
+        // MediaOpened may run before the first layout of the video element.
+        // A delayed size event must never start a replaced or paused source.
+        if (!Album && !listening && (Screen.ActualWidth <= 0 || Screen.ActualHeight <= 0))
+            Screen.SizeChanged += StartAfterLayout;
+        else if (prime) StartVideo(sender);
+        else sender.Play();
+    });
+
+    private async void StartVideo(MediaPlayer sender)
+    {
+        var session = sender.PlaybackSession;
+        // Prime the paused decoder before the audio clock starts. Bound the
+        // wait for streams that do not report a position change on frame step.
+        if (session.CanSeek && session.Position == TimeSpan.Zero &&
+            session.PlaybackState == MediaPlaybackState.Paused)
+        {
+            try
+            {
+                sender.StepForwardOneFrame();
+                for (int i = 0; i < 5 && session.Position == TimeSpan.Zero; i++)
+                {
+                    await Task.Delay(16);
+                    if (player != sender || paused || !ready) return;
+                }
+            }
+            catch (Exception) { /* Frame stepping is optional for some sources. */ }
+        }
+        if (player == sender && ready && !paused) sender.Play();
+    }
+
+    private void StartAfterLayout(object sender, SizeChangedEventArgs args)
+    {
+        if (args.NewSize.Width <= 0 || args.NewSize.Height <= 0) return;
+        Screen.SizeChanged -= StartAfterLayout;
+        if (ready && !paused) player?.Play();
+    }
+
+    private bool FallbackFromUhd()
+    {
+        if (LiveNow || Album || quality <= 0 || quality >= definitions.Count ||
+            definitions[quality].Name is not ("4K" or "2K")) return false;
+        string target = definitions[quality].Name == "4K" ? "2K" : "1080P";
+        int next = Resolution.Resolve(target, definitions.Select(d => d.Name).ToArray());
+        if (next == 0 && string.IsNullOrEmpty(current?.PlayURL)) return false;
+        selectedResolution = definitions[next].Name;
+        DefinitionText.Text = selectedResolution;
+        Hint($"当前清晰度播放失败，已切换到{selectedResolution}");
+        SetDefinition(next);
+        return true;
+    }
+
+    private void Failed(MediaPlayer sender, MediaPlayerFailedEventArgs args) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (player != sender) return;
+        if (!LiveNow && !Album) resumeAt = position;
+        if (args.ExtendedErrorCode?.HResult == unchecked((int)0xC00D5212) && FallbackFromUhd()) return;
+        if (direct != null) _ = WithReferrer(direct);
+        else OpenNext();
+    });
+
+    // The www.douyin.com/aweme redirector requires a Referer. Other CDNs
+    // can generally play directly, with this path used on failure only.
+    private async Task WithReferrer(Uri uri)
+    {
+        ReleasePlayer();
+        ready = false;
+        bufferStart = Now;
+        retry = new CancellationTokenSource(TimeSpan.FromSeconds(7));
+        var attempt = retry;
+        try
+        {
+            if (LiveNow)
+            {
+                liveClient = new Windows.Web.Http.HttpClient();
+                liveClient.DefaultRequestHeaders.Referer = new Uri("https://live.douyin.com/");
+                var result = await AdaptiveMediaSource.CreateFromUriAsync(uri, liveClient).AsTask(attempt.Token);
+                if (retry != attempt) return;
+                if (result.Status == AdaptiveMediaSourceCreationStatus.Success)
+                {
+                    StartSource(MediaSource.CreateFromAdaptiveMediaSource(result.MediaSource));
+                    return;
+                }
+            }
+            else
+            {
+                var proxy = await Api.Call<string>("MediaProxy", new { url = uri.AbsoluteUri }, attempt.Token);
+                if (retry != attempt) return;
+                if (Uri.TryCreate(proxy, UriKind.Absolute, out var local) && local.IsLoopback && local.Scheme == "http")
+                {
+                    StartSource(MediaSource.CreateFromUri(local));
+                    return;
+                }
+            }
+        }
+        catch (Exception) { if (retry != attempt) return; }
+        OpenNext();
+    }
+
+    private void Ended(MediaPlayer sender, object args) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (player != sender) return;
+        if (Album) RestartMusic();
+        else if (LiveNow) OpenNext();
+        else Finish();
+    });
+
+    private void Finish()
+    {
+        if (AutoNext)
+        {
+            Pause(true);
+            Command?.Invoke("next");
+        }
+        else
+        {
+            Seek(0);
+            Pause(false);
+        }
+    }
+
+    private void OpenReplayTrack()
+    {
+        ReleaseAudio();
+        while (current != null && replayTrack < current.ReplayAudioURLs.Length)
+        {
+            if (!Uri.TryCreate(current.ReplayAudioURLs[replayTrack], UriKind.Absolute, out var uri)
+                || uri.Scheme is not ("https" or "http")) { replayTrack++; continue; }
+            try
+            {
+                audio = new MediaPlayer { AutoPlay = false };
+                audio.MediaFailed += AudioFailed;
+                audio.MediaOpened += (sender, _) => DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (sender != audio) return;
+                    SyncAudio(true);
+                    ApplyRate();
+                    ApplyVolume();
+                });
+                soundSource = MediaSource.CreateFromUri(uri);
+                audio.Source = soundSource;
+                return;
+            }
+            catch (Exception) { ReleaseAudio(); replayTrack++; }
+        }
+    }
+
+    private void AudioFailed(MediaPlayer sender, MediaPlayerFailedEventArgs args) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (sender != audio) return;
+        replayTrack++;
+        OpenReplayTrack();
+    });
+
+    private void SyncAudio(bool force = false)
+    {
+        if (audio == null || player == null) return;
+        var session = audio.PlaybackSession;
+        if (session.PlaybackState is MediaPlaybackState.Opening or MediaPlaybackState.None) return;
+        var playing = !paused && player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
+        if (session.CanSeek && (force || Math.Abs(session.Position.TotalSeconds - position) > .35))
+            session.Position = TimeSpan.FromSeconds(position);
+        if (!playing && session.PlaybackState == MediaPlaybackState.Playing) audio.Pause();
+        if (playing && session.PlaybackState == MediaPlaybackState.Paused) audio.Play();
+    }
+
+    private void Tick(object? sender, object e)
+    {
+        if (current == null) return;
+        var now = Now;
+        var delta = Math.Clamp((now - previousTick) / 1000d, 0, 1);
+        previousTick = now;
+        ChromeTick(now);
+        TickMotion(delta);
+        if (failed || paused) return;
+        if (retry != null && player == null)
+        {
+            Spinner.IsActive = now - bufferStart > 300;
+            return;
+        }
+
+        if (Album)
+        {
+            var next = position + delta * EffectiveRate;
+            // Keep the current slide until its single motion clip finishes.
+            position = motionAttempt == null ? next : Math.Min(next, (photo + 1) * PhotoSeconds - .001);
+            if (position >= duration) { Finish(); return; }
+            ShowPhoto((int)(position / PhotoSeconds));
+            if (ready && player != null && current.Album!.MusicEnd > current.Album.MusicStart &&
+                player.PlaybackSession.Position.TotalSeconds >= current.Album.MusicEnd / Nanoseconds)
+                RestartMusic();
+        }
+        else if (player != null)
+        {
+            var state = player.PlaybackSession.PlaybackState;
+            SyncAudio();
+            if (!ready || state == MediaPlaybackState.Buffering)
+            {
+                if (bufferStart == 0) bufferStart = now;
+                Spinner.IsActive = now - bufferStart > 300;
+                if (now - bufferStart > (remaining.Count > 0 ? 12_000 : 24_000))
+                {
+                    if (!LiveNow) resumeAt = position;
+                    OpenNext();
+                }
+                return;
+            }
+            Spinner.IsActive = false;
+            bufferStart = 0;
+            if (state != MediaPlaybackState.Playing) return;
+            position = player.PlaybackSession.Position.TotalSeconds;
+        }
+        if (!dragging) Progress();
+        watchTime += delta;
+        if (!watched && watchTime >= 2)
+        {
+            watched = true;
+            Command?.Invoke("watched");
+        }
+    }
+
+    private void ShowPhoto(int index)
+    {
+        if (current?.Album is not { } album || photo == index || (uint)index >= album.Photos.Length) return;
+        photo = index;
+        var image = album.Photos[index];
+        var bitmap = Bitmap(image.URL);
+        if (bitmap != null && !string.IsNullOrEmpty(image.FallbackURL))
+            bitmap.ImageFailed += (_, _) =>
+            {
+                if (Still.Source == bitmap) Still.Source = Bitmap(image.FallbackURL);
+            };
+        Still.Source = bitmap ?? Bitmap(image.FallbackURL);
+        PhotoIndex.Text = $"{index + 1} / {album.Photos.Length}";
+        SetMotionPhoto(image);
+    }
+
+    private void RestartMusic()
+    {
+        if (player == null || current?.Album == null) return;
+        player.PlaybackSession.Position = TimeSpan.FromSeconds(current.Album.MusicStart / Nanoseconds);
+        if (!paused) player.Play();
+    }
+
+    private void Pause(bool pause)
+    {
+        paused = pause;
+        FreezeBullets(pause);
+        previousTick = Now;
+        if (pause) { player?.Pause(); audio?.Pause(); Spinner.IsActive = false; }
+        else if (ready) player?.Play();
+        SyncMotionPlayback();
+        UpdateButtons();
+        ShowChrome();
+    }
+
+    public void Seek(double seconds)
+    {
+        if (LiveNow || current == null || !double.IsFinite(seconds)) return;
+        position = Math.Clamp(seconds, 0, Math.Max(0, duration - .001));
+        if (Album) ShowPhoto((int)(position / PhotoSeconds));
+        else if (ready && player?.PlaybackSession.CanSeek == true)
+        {
+            player.PlaybackSession.Position = TimeSpan.FromSeconds(position);
+            SyncAudio(true);
+        }
+        else resumeAt = position;
+        ClearBullets();
+        Progress();
+    }
+
+    private void ApplyRate()
+    {
+        SetMotionRate();
+        if (!ready || LiveNow) return;
+        try
+        {
+            if (player != null && player.PlaybackSession.PlaybackRate != EffectiveRate)
+                player.PlaybackSession.PlaybackRate = EffectiveRate;
+            if (audio != null) audio.PlaybackSession.PlaybackRate = EffectiveRate;
+        }
+        catch (Exception) { Hint("此视频暂不支持该倍速"); }
+    }
+
+    private void ApplyVolume()
+    {
+        var gain = current?.Album?.MusicVolume is > 0 and < 100 and var percent ? percent / 100d : 1d;
+        if (player != null) { player.Volume = volume * gain; player.IsMuted = muted; }
+        if (audio != null) { audio.Volume = volume; audio.IsMuted = muted; }
+        var icon = muted || volume <= 0 ? "\uE74F" : "\uE767";
+        Speaker.Glyph = MuteIcon.Glyph = icon;
+    }
+
+    private void ApplyListening()
+    {
+        if (current == null) return;
+        if (ready && player?.Source is MediaPlaybackItem item && item.VideoTracks.Count > 0)
+        {
+            try
+            {
+                // Keep the decoder's automatically selected track. Re-selecting it
+                // while starting playback can force an unnecessary decoder flush.
+                int active = item.VideoTracks.SelectedIndex;
+                if (listening && active >= 0) item.VideoTracks.SelectedIndex = -1;
+                else if (!listening && active < 0) item.VideoTracks.SelectedIndex = 0;
+            }
+            catch (Exception) { /* Some adaptive media forces a video track. */ }
+        }
+        Surface.Visibility = Visible(!listening);
+        Listening.Visibility = Visible(listening);
+        if (listening) CloseMotion();
+        else if (Album && photo >= 0 && !motionForSlide) SetMotionPhoto(current.Album!.Photos[photo]);
+        if (listening)
+        {
+            Song.Text = current.Desc;
+            Artist.Text = current.Author;
+            CoverArt.ImageSource = Bitmap(current.Cover, 256);
+        }
+        else CoverArt.ImageSource = null;
+    }
+}

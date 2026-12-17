@@ -1,0 +1,395 @@
+<Window x:Class="MyDouyin.MainWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="using:MyDouyin" Title="抖音 Desktop">
+ <Grid x:Name="Root" Background="Transparent" Loaded="Ready" SizeChanged="Resize">
+  <Grid.Resources>
+   <Style TargetType="TextBlock" x:Key="Secondary" BasedOn="{StaticResource CaptionTextBlockStyle}">
+    <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+   </Style>
+   <DataTemplate x:Key="Tile" x:DataType="local:Card">
+    <Grid RowDefinitions="*,Auto" Padding="4,4,4,10" RowSpacing="9" ToolTipService.ToolTip="{x:Bind Title}">
+     <Grid CornerRadius="8" Background="{ThemeResource ControlFillColorSecondaryBrush}">
+      <FontIcon Glyph="{x:Bind Glyph}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" FontSize="30"/>
+      <Image Source="{x:Bind Poster}" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw"/>
+      <Border VerticalAlignment="Bottom" HorizontalAlignment="Right" Background="#AF141414" Padding="6,2" Margin="8" CornerRadius="4" Visibility="{x:Bind BadgeVisibility}">
+       <TextBlock Text="{x:Bind Badge}" Foreground="White" FontSize="12"/>
+      </Border>
+     </Grid>
+     <Grid Grid.Row="1" ColumnDefinitions="Auto,*" RowDefinitions="42,20" ColumnSpacing="9">
+      <PersonPicture Width="32" Height="32" Margin="0,4,0,0" VerticalAlignment="Top" ProfilePicture="{x:Bind Portrait}" DisplayName="{x:Bind Subtitle}" Visibility="{x:Bind FaceVisibility}"/>
+      <TextBlock Grid.Column="1" Text="{x:Bind Title}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2" FontWeight="SemiBold"/>
+      <TextBlock Grid.Column="1" Grid.Row="1" Text="{x:Bind Subtitle}" Style="{StaticResource Secondary}"/>
+     </Grid>
+    </Grid>
+   </DataTemplate>
+  </Grid.Resources>
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+  <Grid x:Name="Bar" Height="48" Background="Transparent">
+   <Grid.ColumnDefinitions>
+    <ColumnDefinition x:Name="BrandColumn" Width="244"/>
+    <ColumnDefinition Width="*"/>
+    <ColumnDefinition x:Name="AccountColumn" Width="244"/>
+   </Grid.ColumnDefinitions>
+   <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="10" Margin="6,0,0,0">
+    <Button x:Name="TitleBack" IsEnabled="False" Style="{StaticResource ToolButton}" Width="36" Height="34" Padding="0"
+            Tag="back" Click="Act" ToolTipService.ToolTip="返回" AutomationProperties.Name="返回">
+     <FontIcon Glyph="&#xE72B;" FontSize="16"/>
+    </Button>
+    <Image x:Name="TitleLogo" Source="ms-appx:///Assets/Logo.png" Width="20" Height="20"/>
+    <TextBlock x:Name="TitleName" Text="抖音 Desktop" FontWeight="SemiBold" VerticalAlignment="Center"/>
+   </StackPanel>
+   <Grid x:Name="TitleSearchHost" Grid.Column="1" Margin="10,0">
+    <Border x:Name="SearchSurface" MaxWidth="500" CornerRadius="5" VerticalAlignment="Center" SizeChanged="HeaderControlSizeChanged">
+     <AutoSuggestBox x:Name="SearchBox" PlaceholderText="搜索视频、用户、直播或粘贴分享链接" QueryIcon="Find"
+         AutomationProperties.Name="搜索抖音" QuerySubmitted="SubmitSearch" TextChanged="Suggest" GotFocus="SearchFocused" LostFocus="SearchBlurred" Tapped="SearchTapped"/>
+    </Border>
+   </Grid>
+   <Button x:Name="AccountButton" Grid.Column="2" Click="AccountClicked" HorizontalAlignment="Right" VerticalAlignment="Center"
+           Height="34" Padding="8,3" CornerRadius="6" SizeChanged="HeaderControlSizeChanged">
+    <StackPanel Orientation="Horizontal" Spacing="7">
+     <PersonPicture x:Name="AccountFace" Width="24" Height="24"/>
+     <FontIcon x:Name="SignInIcon" Glyph="&#xE77B;" FontSize="16"/>
+     <TextBlock x:Name="AccountName" MaxWidth="96" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="登录"/>
+    </StackPanel>
+   </Button>
+  </Grid>
+  <NavigationView x:Name="Nav" Background="Transparent" Grid.Row="1" IsBackButtonVisible="Collapsed" IsTitleBarAutoPaddingEnabled="False" IsSettingsVisible="True"
+    IsPaneToggleButtonVisible="True" PaneDisplayMode="Auto" OpenPaneLength="190" CompactPaneLength="50" ExpandedModeThresholdWidth="1080" CompactModeThresholdWidth="640" ItemInvoked="NavInvoked">
+   <NavigationView.Resources>
+    <Thickness x:Key="NavigationViewContentGridBorderThickness">0</Thickness>
+    <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent"/>
+    <SolidColorBrush x:Key="NavigationViewBackground" Color="Transparent"/>
+    <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent"/>
+   </NavigationView.Resources>
+   <NavigationView.MenuItems>
+    <NavigationViewItem Content="精选" Tag="Picks"><NavigationViewItem.Icon><FontIcon Glyph="&#xE734;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="推荐" Tag="Feed"><NavigationViewItem.Icon><FontIcon Glyph="&#xE768;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="关注" Tag="FollowFeed"><NavigationViewItem.Icon><FontIcon Glyph="&#xE716;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="朋友" Tag="FriendFeed"><NavigationViewItem.Icon><FontIcon Glyph="&#xE902;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="短剧" Tag="Drama"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8B2;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="直播" Tag="LiveRooms"><NavigationViewItem.Icon><FontIcon Glyph="&#xE714;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItemSeparator/>
+    <NavigationViewItem Content="私信" Tag="Messages"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8BD;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="通知" Tag="Notices"><NavigationViewItem.Icon><FontIcon Glyph="&#xEA8F;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItemSeparator/>
+    <NavigationViewItem Content="我的作品" Tag="MyPosts"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8B2;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="我的喜欢" Tag="Liked"><NavigationViewItem.Icon><FontIcon Glyph="&#xEB51;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="我的收藏" Tag="Collected"><NavigationViewItem.Icon><FontIcon Glyph="&#xE728;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="稍后再看" Tag="WatchLater"><NavigationViewItem.Icon><FontIcon Glyph="&#xE823;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="观看历史" Tag="History"><NavigationViewItem.Icon><FontIcon Glyph="&#xE81C;"/></NavigationViewItem.Icon></NavigationViewItem>
+   </NavigationView.MenuItems>
+   <Grid x:Name="Workspace" CornerRadius="12,0,0,0" Background="{ThemeResource LayerFillColorDefaultBrush}">
+    <Border x:Name="FeedSurface" Background="#08090B" Visibility="Collapsed"/>
+    <Grid x:Name="Browse" Visibility="Collapsed" RowDefinitions="Auto,Auto,*,Auto" Padding="24,18,18,12" RowSpacing="10">
+     <Grid x:Name="PageHeader" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
+      <TextBlock x:Name="PageHeading" Text="精选" Style="{ThemeResource TitleTextBlockStyle}" VerticalAlignment="Center" MaxWidth="240" TextTrimming="CharacterEllipsis"/>
+      <TextBlock x:Name="SearchHeading" Grid.ColumnSpan="2" Style="{ThemeResource TitleTextBlockStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"><Run x:Name="SearchTerm" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/><Run Text="的搜索结果"/></TextBlock>
+      <TextBlock x:Name="PageNote" Grid.Column="1" Style="{StaticResource Secondary}" VerticalAlignment="Center" Margin="4,5,0,0"/>
+      <Button Grid.Column="2" x:Name="ContextAction" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed" Click="ContextClick"/>
+      <Button Grid.Column="3" x:Name="ChooseFolder" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed" Click="BrowseLocal" Content="打开文件夹"/>
+      <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6">
+       <Button x:Name="Trending" Style="{StaticResource ToolButton}" ToolTipService.ToolTip="抖音热搜" AutomationProperties.Name="抖音热搜" Tag="hot" Click="Act"><FontIcon Glyph="&#xE8E5;" FontSize="17"/></Button><Button x:Name="Refresh" Style="{StaticResource ToolButton}" ToolTipService.ToolTip="刷新" AutomationProperties.Name="刷新" Tag="refresh" Click="Act"><FontIcon Glyph="&#xE72C;" FontSize="17"/></Button>
+      </StackPanel>
+     </Grid>
+     <ScrollViewer x:Name="Chips" Grid.Row="1" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden" PointerWheelChanged="ScrollChips">
+      <StackPanel x:Name="Filters" Orientation="Horizontal" Spacing="8" Margin="0,1,0,5"/>
+     </ScrollViewer>
+     <Grid Grid.Row="2">
+      <GridView x:Name="Tiles" Margin="-5,0,0,0" ItemTemplate="{StaticResource Tile}" IsItemClickEnabled="True" SelectionMode="None"
+        ItemClick="TileSelected" SizeChanged="TileSize" ContainerContentChanging="TileRealized" IsMultiSelectCheckBoxEnabled="False">
+       <GridView.Footer>
+        <Button HorizontalAlignment="Center" x:Name="More" Visibility="Collapsed" Click="MoreClick" Style="{StaticResource SubtleButtonStyle}" Content="加载更多"/>
+       </GridView.Footer>
+       <GridView.ItemContainerStyle>
+        <Style TargetType="GridViewItem">
+         <Setter Property="Margin" Value="0,0,8,8"/><Setter Property="Padding" Value="0"/>
+         <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Stretch"/>
+        </Style>
+       </GridView.ItemContainerStyle>
+       <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal" ItemWidth="236" ItemHeight="228"/></ItemsPanelTemplate></GridView.ItemsPanel>
+      </GridView>
+      <StackPanel x:Name="Empty" Visibility="Collapsed" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440">
+       <FontIcon x:Name="EmptyIcon" FontSize="38" Glyph="&#xE8B2;" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+       <TextBlock x:Name="EmptyTitle" TextAlignment="Center" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+       <TextBlock x:Name="EmptyReason" TextAlignment="Center" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+       <StackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="10" Margin="0,8">
+        <Button x:Name="TryAgain" Tag="refresh" Click="Act" Content="重新加载"/>
+        <Button x:Name="EmptyLogin" Style="{StaticResource AccentButtonStyle}" Click="EmptyAuth" Content="登录抖音"/>
+       </StackPanel>
+      </StackPanel>
+     </Grid>
+
+     <ProgressBar x:Name="Progress" Grid.Row="1" VerticalAlignment="Bottom" IsIndeterminate="True" Visibility="Collapsed"/>
+    </Grid>
+    <ContentControl x:Name="Inbox" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="Collapsed"/>
+    <ScrollViewer x:Name="SettingsScroll" Visibility="Collapsed" HorizontalContentAlignment="Stretch"
+                  HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+     <Grid Padding="24,20,24,32">
+      <StackPanel x:Name="SettingsList" Spacing="9" MaxWidth="960" HorizontalAlignment="Stretch"/>
+     </Grid>
+    </ScrollViewer>
+    <Grid x:Name="SwipeViewport" SizeChanged="ViewportChanged">
+     <Grid.Clip><RectangleGeometry x:Name="ViewportClip"/></Grid.Clip>
+    <Grid x:Name="Watch" SizeChanged="WatchLayoutChanged" Visibility="Collapsed" ColumnDefinitions="*,Auto,Auto">
+     <Grid x:Name="VideoArea" RowDefinitions="*,Auto" Margin="12,12,0,12">
+      <Grid CornerRadius="9" Background="Black" x:Name="Stage">
+       <ContentControl x:Name="PlayerSlot" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+       <StackPanel x:Name="PlaybackHeader" Orientation="Horizontal" Spacing="6" Margin="12" VerticalAlignment="Top" HorizontalAlignment="Left">
+       <Button x:Name="ReturnButton" Tag="back" Click="Act" ToolTipService.ToolTip="返回列表" VerticalAlignment="Top" HorizontalAlignment="Left" Style="{StaticResource ToolButton}" Background="#99000000" Foreground="White"><FontIcon Glyph="&#xE72B;" FontSize="16"/></Button>
+       <Button x:Name="OpenSearch" Click="ExpandSearch" ToolTipService.ToolTip="搜索" AutomationProperties.Name="搜索" Style="{StaticResource ToolButton}" Background="#99000000" Foreground="White" Visibility="Collapsed"><FontIcon Glyph="&#xE721;" FontSize="16"/></Button>
+       <TextBlock x:Name="OverlayListTitle" VerticalAlignment="Center" Foreground="White" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+       </StackPanel>
+      </Grid>
+      <Grid Grid.Row="1" x:Name="Caption" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" Margin="2,12,2,0" ColumnSpacing="10" RowSpacing="1">
+       <StackPanel Spacing="2">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+         <HyperlinkButton x:Name="AuthorButton" Tag="author" Click="Act" FontWeight="SemiBold" Padding="0" MaxWidth="208"/>
+         <TextBlock x:Name="Created" Style="{StaticResource Secondary}" VerticalAlignment="Center"/>
+        </StackPanel>
+         <RichTextBlock x:Name="Description" MaxLines="3" LineHeight="21" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" SizeChanged="CaptionResized"/>
+       </StackPanel>
+       <Button x:Name="CaptionMix" Grid.Row="1" HorizontalAlignment="Left" Style="{StaticResource DefaultButtonStyle}" Margin="0,4,0,0" Visibility="Collapsed" Click="OpenCaptionMix">
+        <TextBlock x:Name="CaptionMixText" TextTrimming="CharacterEllipsis"/>
+       </Button>
+       <StackPanel Grid.Column="1" Grid.Row="0" Spacing="4" Orientation="Horizontal">
+        <Button x:Name="Follow" Tag="follow" Click="Act" Content="关注"/>
+       </StackPanel>
+      </Grid>
+     </Grid>
+     <StackPanel Grid.Column="1" Spacing="0" VerticalAlignment="Bottom" Margin="6,0" x:Name="Rail">
+      <StackPanel.Resources>
+       <SolidColorBrush x:Key="SubtleButtonBackgroundPointerOver" Color="Transparent"/>
+       <SolidColorBrush x:Key="SubtleButtonBackgroundPressed" Color="Transparent"/>
+       <Style x:Key="RailStep" TargetType="Button" BasedOn="{StaticResource ToolButton}">
+        <Setter Property="Width" Value="36"/>
+        <Setter Property="Height" Value="40"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Background" Value="Transparent"/>
+       </Style>
+       <Style x:Key="RailAction" TargetType="Button" BasedOn="{StaticResource ToolButton}">
+        <Setter Property="Width" Value="62"/>
+        <Setter Property="Padding" Value="2,7"/>
+        <Setter Property="CornerRadius" Value="24"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Background" Value="Transparent"/>
+       </Style>
+       <Style x:Key="RailCount" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="TextWrapping" Value="NoWrap"/>
+       </Style>
+      </StackPanel.Resources>
+      <StackPanel x:Name="StepGroup" HorizontalAlignment="Center" AutomationProperties.Name="切换作品"
+                  BorderThickness="1" CornerRadius="19" BorderBrush="{ThemeResource TextFillColorTertiaryBrush}" Margin="0,0,0,40">
+       <Button x:Name="Prev" Style="{StaticResource RailStep}" CornerRadius="18,18,0,0" ToolTipService.ToolTip="上一条" AutomationProperties.Name="上一条" Tag="prev" Click="Act">
+        <PathIcon Width="13" Height="8" Opacity=".72" Data="M0.6,5.5 L5.4,0.7 Q6.5,-0.4 7.6,0.7 L12.4,5.5 C13.9,7.1 11.8,9 10.3,7.6 L6.5,3.8 L2.7,7.6 C1.1,9 -0.8,7 0.6,5.5 Z"/>
+       </Button>
+       <Button x:Name="Next" Style="{StaticResource RailStep}" CornerRadius="0,0,18,18" ToolTipService.ToolTip="下一条" AutomationProperties.Name="下一条" Tag="next" Click="Act">
+        <PathIcon Width="13" Height="8" Opacity=".72" Data="M0.6,2.5 L5.4,7.3 Q6.5,8.4 7.6,7.3 L12.4,2.5 C13.9,0.9 11.8,-1 10.3,0.4 L6.5,4.2 L2.7,0.4 C1.1,-1 -0.8,1 0.6,2.5 Z"/>
+       </Button>
+      </StackPanel>
+      <Grid x:Name="RailAuthor" Width="50" Height="50" Margin="0,0,0,20" HorizontalAlignment="Center">
+       <Button x:Name="AvatarButton" Tag="author" Click="Act" Style="{StaticResource RailAction}" VerticalAlignment="Top"
+               HorizontalAlignment="Center" Width="42" Height="42" CornerRadius="21" BorderThickness="1" BorderBrush="#77FFFFFF" Padding="0"
+               ToolTipService.ToolTip="查看作者" AutomationProperties.Name="查看作者">
+        <PersonPicture x:Name="RailPicture" Width="40" Height="40"/>
+       </Button>
+       <Button x:Name="FollowPlus" Tag="followAdd" Click="Act" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+               Width="18" Height="18" MinWidth="18" MinHeight="18" Padding="0" CornerRadius="9" BorderThickness="0"
+               Background="#FE2C55" Foreground="White" ToolTipService.ToolTip="关注作者" AutomationProperties.Name="关注作者">
+        <Button.Resources>
+         <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FF496C"/>
+         <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#D82046"/>
+        </Button.Resources>
+        <PathIcon Width="8" Height="8" Foreground="White" Data="M3,1 C3,-.3 5,-.3 5,1 L5,3 L7,3 C8.3,3 8.3,5 7,5 L5,5 L5,7 C5,8.3 3,8.3 3,7 L3,5 L1,5 C-.3,5 -.3,3 1,3 L3,3 Z"/>
+       </Button>
+      </Grid>
+      <StackPanel x:Name="ActionGroup" Spacing="8" HorizontalAlignment="Center" AutomationProperties.Name="作品互动">
+       <Button x:Name="Like" Tag="like" Style="{StaticResource RailAction}" Click="Act" ToolTipService.ToolTip="点赞" AutomationProperties.Name="点赞">
+        <Grid SizeChanged="RailFaceSized" IsHitTestVisible="False">
+         <Grid x:Name="LikeShadow"/>
+         <StackPanel Spacing="7">
+          <Grid Height="23">
+           <PathIcon x:Name="LikeIcon" Width="23" Height="21" HorizontalAlignment="Center" VerticalAlignment="Center"
+                     Data="M11.5,2.6 C7.4,-2.3 0,0.1 0,6.6 C0,11.1 5.9,16.5 10.2,20.1 Q11.5,21.2 12.8,20.1 C17.1,16.5 23,11.1 23,6.6 C23,0.1 15.6,-2.3 11.5,2.6 Z"/>
+          </Grid>
+          <TextBlock x:Name="LikeText" Text="0" Style="{StaticResource RailCount}"/>
+         </StackPanel>
+        </Grid>
+       </Button>
+       <Button x:Name="Discuss" Tag="comments" Style="{StaticResource RailAction}" Click="Act" ToolTipService.ToolTip="评论" AutomationProperties.Name="评论">
+        <Grid SizeChanged="RailFaceSized" IsHitTestVisible="False">
+         <Grid x:Name="DiscussShadow"/>
+         <StackPanel Spacing="7">
+          <Grid Height="23">
+           <PathIcon x:Name="DiscussIcon" Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center"
+                     Data="F0 M11,0 C17.1,0 22,4.1 22,9.4 C22,14.8 16.9,20.1 11.8,21.8 Q10.3,22.3 10.9,20.7 L11.8,18.5 C5.7,19 0,15.2 0,9.4 C0,4.1 4.9,0 11,0 Z M4,9.7 A1.5,1.5 0 1 0 7,9.7 A1.5,1.5 0 1 0 4,9.7 Z M9.5,9.7 A1.5,1.5 0 1 0 12.5,9.7 A1.5,1.5 0 1 0 9.5,9.7 Z M15,9.7 A1.5,1.5 0 1 0 18,9.7 A1.5,1.5 0 1 0 15,9.7 Z"/>
+          </Grid>
+          <TextBlock x:Name="DiscussText" Text="0" Style="{StaticResource RailCount}"/>
+         </StackPanel>
+        </Grid>
+       </Button>
+       <Button x:Name="Save" Tag="save" Style="{StaticResource RailAction}" Click="Act" ToolTipService.ToolTip="收藏" AutomationProperties.Name="收藏">
+        <Grid SizeChanged="RailFaceSized" IsHitTestVisible="False">
+         <Grid x:Name="SaveShadow"/>
+         <StackPanel Spacing="7">
+          <Grid Height="23">
+           <PathIcon x:Name="SaveIcon" Width="23" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center"
+                     Data="M10.1,1.2 Q11.5,-1.2 12.9,1.2 L15.5,6.8 L21.8,7.5 Q24.3,7.9 22.4,9.9 L17.8,14.4 L19,20.1 Q19.4,22.8 17.1,21.6 L11.5,18.5 L5.9,21.6 Q3.6,22.8 4,20.1 L5.2,14.4 L0.6,9.9 Q-1.3,7.9 1.2,7.5 L7.5,6.8 Z"/>
+          </Grid>
+          <TextBlock x:Name="SaveText" Text="0" Style="{StaticResource RailCount}"/>
+         </StackPanel>
+        </Grid>
+       </Button>
+       <Button x:Name="Share" Tag="share" Style="{StaticResource RailAction}" Click="Act" ToolTipService.ToolTip="分享" AutomationProperties.Name="分享">
+        <Grid SizeChanged="RailFaceSized" IsHitTestVisible="False">
+         <Grid x:Name="ShareShadow"/>
+         <StackPanel Spacing="7">
+          <Grid Height="23">
+           <PathIcon x:Name="ShareIcon" Width="25" Height="19" HorizontalAlignment="Center" VerticalAlignment="Center"
+                     Data="M14,4.1 L14,1.7 Q14,-1 16.4,0.8 L24.2,7.9 Q25.7,9.3 24.2,10.7 L16.4,17.6 Q14,19.5 14,16.8 L14,14 C8.6,13.6 4.6,14.6 1.8,17.5 Q-.4,20.1 .1,16.2 C1,8.5 5.7,4.4 14,4.1 Z"/>
+          </Grid>
+          <TextBlock x:Name="ShareText" Text="0" Style="{StaticResource RailCount}"/>
+         </StackPanel>
+        </Grid>
+       </Button>
+      </StackPanel>
+      <Button x:Name="Options" Style="{StaticResource RailAction}" Margin="0,6,0,0" Height="40" ToolTipService.ToolTip="更多操作" AutomationProperties.Name="更多操作" Tag="options" Click="Act">
+       <Grid SizeChanged="RailFaceSized" IsHitTestVisible="False">
+        <Grid x:Name="OptionsShadow"/>
+        <PathIcon Width="17" Height="4" Data="M0,2 A2,2 0 1 0 4,2 A2,2 0 1 0 0,2 Z M6.5,2 A2,2 0 1 0 10.5,2 A2,2 0 1 0 6.5,2 Z M13,2 A2,2 0 1 0 17,2 A2,2 0 1 0 13,2 Z"/>
+       </Grid>
+      </Button>
+     </StackPanel>
+     <Border x:Name="Aside" Grid.Column="2" Visibility="Collapsed" Width="340" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0">
+      <Border.RenderTransform><TranslateTransform x:Name="DrawerOffset"/></Border.RenderTransform>
+      <Border.Resources>
+       <Style x:Key="DrawerStyle" TargetType="Border"><Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}"/></Style>
+       <Style x:Key="SideStyle" TargetType="Border"><Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}"/></Style>
+      
+       <DataTemplate x:Key="CommentSearchTemplate">
+        <Grid ColumnDefinitions="Auto,Auto,*">
+         <FontIcon Glyph="&#xE721;" FontSize="15" Margin="0,0,6,0"/>
+         <TextBlock Grid.Column="1" Text="大家都在搜：" VerticalAlignment="Center"/>
+         <TextBlock Grid.Column="2" Text="{Binding}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+        </Grid>
+       </DataTemplate>
+       <Style x:Key="DiscussionButton" TargetType="Button" BasedOn="{StaticResource ToolButton}">
+        <Setter Property="MinWidth" Value="30"/>
+        <Setter Property="MinHeight" Value="30"/>
+        <Setter Property="Padding" Value="6,4"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+       </Style>
+      </Border.Resources>
+      <Grid x:Name="AsideContent" HorizontalAlignment="Left" RowDefinitions="Auto,*,Auto,Auto" Padding="12,3,12,14" RowSpacing="8">
+       <Grid ColumnDefinitions="*,Auto,Auto">
+        <TabView x:Name="SideTabs" IsAddTabButtonVisible="False" CanDragTabs="False" CanReorderTabs="False"
+                 TabWidthMode="SizeToContent" SelectionChanged="SideTabChanged" VerticalAlignment="Center">
+         <TabView.Resources>
+          <x:Double x:Key="TabViewItemMinWidth">48</x:Double>
+          <Thickness x:Key="TabViewItemHeaderPadding">8,0</Thickness>
+         </TabView.Resources>
+         <TabViewItem Header="评论" IsClosable="False"><TabViewItem.IconSource><FontIconSource Glyph="&#xE90A;" FontSize="14"/></TabViewItem.IconSource></TabViewItem>
+         <TabViewItem Header="作者" IsClosable="False"><TabViewItem.IconSource><FontIconSource Glyph="&#xE77B;" FontSize="14"/></TabViewItem.IconSource></TabViewItem>
+         <TabViewItem x:Name="MixTab" Header="合集" IsClosable="False" Visibility="Collapsed"><TabViewItem.IconSource><FontIconSource Glyph="&#xE8FD;" FontSize="14"/></TabViewItem.IconSource></TabViewItem>
+         <TabViewItem Header="相关推荐" IsClosable="False"><TabViewItem.IconSource><FontIconSource Glyph="&#xE8B2;" FontSize="14"/></TabViewItem.IconSource></TabViewItem>
+        </TabView>
+        <TextBlock x:Name="AsideTitle" Visibility="Collapsed" Text="评论" VerticalAlignment="Center" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+        <Button Grid.Column="1" x:Name="Gift" Style="{StaticResource DiscussionButton}" Tag="gift" Click="Act" Visibility="Collapsed" ToolTipService.ToolTip="选择直播礼物" AutomationProperties.Name="选择直播礼物"><FontIcon Glyph="&#xF133;" FontSize="17"/></Button>
+        <Button Grid.Column="2" x:Name="CloseAside" Style="{StaticResource DiscussionButton}" Tag="close" Click="Act" ToolTipService.ToolTip="关闭侧栏" AutomationProperties.Name="关闭侧栏"><FontIcon Glyph="&#xE711;" FontSize="14"/></Button>
+       </Grid>
+       <ListView Grid.Row="1" x:Name="Thread" Margin="0,0,-12,0" Padding="0,0,14,0" SelectionMode="None" IsItemClickEnabled="False">
+        <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="Padding" Value="0,6"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListView.ItemContainerStyle>
+       </ListView>
+       <Grid x:Name="AuthorPanel" Grid.Row="1" Grid.RowSpan="3" RowDefinitions="Auto,*" RowSpacing="10" Visibility="Collapsed">
+        <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" RowSpacing="8">
+         <PersonPicture x:Name="SideAvatar" Width="38" Height="38"/>
+         <TextBlock x:Name="SideName" Grid.Column="1" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+         <Button Grid.Column="2" x:Name="SideProfile" Content="作者主页" Padding="8,4" Click="OpenSideProfile"/>
+         <TextBlock Grid.Row="1" Grid.ColumnSpan="3" x:Name="SideStats" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+        </Grid>
+        <ListView x:Name="SideWorks" Grid.Row="1" SelectionMode="None">
+         <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="Padding" Value="0,3,6,3"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListView.ItemContainerStyle>
+        </ListView>
+       </Grid>
+       <ListView x:Name="SideMix" Grid.Row="1" Grid.RowSpan="3" Visibility="Collapsed" SelectionMode="None">
+        <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="Padding" Value="0,4,6,4"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListView.ItemContainerStyle>
+       </ListView>
+       <ListView x:Name="SideRelated" Grid.Row="1" Grid.RowSpan="3" Visibility="Collapsed" SelectionMode="None">
+        <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="Padding" Value="0,4,6,4"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListView.ItemContainerStyle>
+       </ListView>
+       <Grid x:Name="DraftRow" Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="4">
+        <Button x:Name="ReplyTo" Style="{StaticResource DiscussionButton}" Click="CancelReply" Visibility="Collapsed" HorizontalContentAlignment="Stretch">
+         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+          <FontIcon Glyph="&#xE97A;" FontSize="14"/>
+          <TextBlock Grid.Column="1" x:Name="ReplyAuthor" TextTrimming="CharacterEllipsis" FontSize="12" VerticalAlignment="Center"/>
+          <FontIcon Grid.Column="2" Glyph="&#xE711;" FontSize="10"/>
+         </Grid>
+        </Button>
+        <Button x:Name="Attachment" Grid.Column="1" Style="{StaticResource DiscussionButton}" Click="RemovePicture" Visibility="Collapsed">
+         <StackPanel Orientation="Horizontal" Spacing="6">
+          <FontIcon Glyph="&#xE91B;" FontSize="16"/>
+          <FontIcon Glyph="&#xE711;" FontSize="10"/>
+         </StackPanel>
+        </Button>
+       </Grid>
+       <Grid Grid.Row="3" RowDefinitions="Auto,Auto" RowSpacing="6" x:Name="Composer">
+        <TextBox x:Name="Input" PlaceholderText="写下你的评论" TextWrapping="Wrap" MaxLength="1000" MaxHeight="108" KeyDown="InputKey" AllowDrop="True" DragOver="DragPicture" Drop="DropPicture" Paste="PastePicture"/>
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="4">
+         <Button x:Name="Picture" Style="{StaticResource DiscussionButton}" Width="32" Height="32" ToolTipService.ToolTip="添加图片" AutomationProperties.Name="添加图片" Tag="picture" Click="Act"><FontIcon Glyph="&#xE91B;" FontSize="17"/></Button>
+         <Button x:Name="Smiles" Grid.Column="1" Style="{StaticResource DiscussionButton}" Width="32" Height="32" ToolTipService.ToolTip="抖音表情" AutomationProperties.Name="抖音表情" Tag="emoji" Click="Act"><FontIcon Glyph="&#xE899;" FontSize="17"/></Button>
+         <ToggleButton x:Name="Bullet" Grid.Column="2" Width="32" Height="32" MinWidth="32" Padding="0" CornerRadius="6" Click="BulletChanged" ToolTipService.ToolTip="切换弹幕模式" AutomationProperties.Name="弹幕模式"><FontIcon Glyph="&#xE8BD;" FontSize="17"/></ToggleButton>
+         <Button x:Name="Send" Grid.Column="4" Width="42" Height="32" MinWidth="32" Padding="0" CornerRadius="6" Style="{StaticResource AccentButtonStyle}" Click="SendClicked" ToolTipService.ToolTip="发送 (Enter)" AutomationProperties.Name="发送"><FontIcon Glyph="&#xE724;" FontSize="16"/></Button>
+        </Grid>
+       </Grid>
+      </Grid>
+     </Border>
+    </Grid>
+    <Grid x:Name="Arrival" Visibility="Collapsed" ColumnDefinitions="*,Auto" IsHitTestVisible="False">
+     <Grid x:Name="ArrivalStage" Background="#08090B" SizeChanged="PreviewSized">
+      <Grid.Clip><RectangleGeometry x:Name="PreviewClip"/></Grid.Clip>
+      <Image x:Name="ArrivalCover" Stretch="Uniform" RenderTransformOrigin=".5,.5">
+       <Image.RenderTransform><ScaleTransform x:Name="ArrivalZoom"/></Image.RenderTransform>
+      </Image>
+     </Grid>
+     <Border x:Name="ArrivalAside" Grid.Column="1" Background="{ThemeResource LayerFillColorDefaultBrush}"
+             BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0">
+      <StackPanel x:Name="ArrivalHeader" Spacing="16">
+       <TextBlock x:Name="ArrivalTitle" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+       <ProgressBar IsIndeterminate="True"/>
+      </StackPanel>
+     </Border>
+    </Grid>
+    </Grid>
+    <ProgressBar x:Name="FeedProgress" VerticalAlignment="Top" IsHitTestVisible="False"
+                 IsIndeterminate="True" Visibility="Collapsed"/>
+   </Grid>
+  </NavigationView>
+  <Grid x:Name="PlayerDragRegion" Grid.Row="1" Height="32" VerticalAlignment="Top"
+        Margin="64,0,0,0" IsHitTestVisible="False" Visibility="Collapsed"/>
+  <Grid x:Name="AccountOverlay" Grid.RowSpan="2" Background="#99000000" Visibility="Collapsed" Padding="40" TabFocusNavigation="Cycle">
+   <Border x:Name="AccountDialog" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" CornerRadius="12">
+   <Grid RowDefinitions="Auto,*" Padding="16">
+   <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,12">
+    <TextBlock x:Name="AccountHint" Text="使用抖音官方页面登录" VerticalAlignment="Center" TextWrapping="Wrap"/>
+    <Button x:Name="ReloadAccount" Grid.Column="1" Content="重新加载" Click="ReloadLogin"/>
+    <Button x:Name="CancelAccount" Grid.Column="2" Content="取消" Click="CancelLogin"/>
+    <Button x:Name="LoginDone" Grid.Column="3" Content="完成登录" Click="CompleteLogin" Style="{StaticResource AccentButtonStyle}"/>
+   </Grid>
+   <Grid Grid.Row="1" x:Name="BrowserHost" CornerRadius="8"/>
+   </Grid>
+   </Border>
+  </Grid>
+  <InfoBar x:Name="Notice" IsOpen="False" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,24" MaxWidth="660"/>
+ </Grid>
+</Window>

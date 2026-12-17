@@ -1,0 +1,44 @@
+using System.Text.Json;
+
+namespace MyDouyin;
+
+public sealed partial class MainWindow
+{
+    // Only the current playback owns these requests. Closing the pane
+    // cancels its waiter without cancelling an in-flight page fetch.
+    private CancellationToken sidePageOwner;
+    private readonly Dictionary<int, VideoList> sideLists = new();
+    private VideoList CurrentSideList(Video owner, int tab)
+    {
+        if (!sideLists.TryGetValue(tab, out var list))
+            sideLists[tab] = list = new VideoList(owner, tab);
+        return list;
+    }
+    private readonly Dictionary<(Type,string,string),Task> sidePages = new();
+
+    private async Task<T> ReadSidePage<T>(string method, object? args = null, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var owner = videoToken.Token;
+        owner.ThrowIfCancellationRequested();
+        if (sidePageOwner != owner)
+        {
+            sidePages.Clear();
+            sidePageOwner = owner;
+            owner.Register(() => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (sidePageOwner == owner) sidePages.Clear();
+            }));
+        }
+        var key = (typeof(T), method, JsonSerializer.Serialize(args));
+        if (!sidePages.TryGetValue(key, out var request) || request.IsCanceled || request.IsFaulted)
+        {
+            request = Api.Call<T>(method, args, owner);
+            sidePages[key] = request;
+        }
+        var result = await ((Task<T>)request).WaitAsync(ct);
+        ct.ThrowIfCancellationRequested();
+        owner.ThrowIfCancellationRequested();
+        return result;
+    }
+}

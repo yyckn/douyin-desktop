@@ -1,0 +1,260 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI;
+
+namespace MyDouyin;
+
+public sealed partial class MainWindow
+{
+    void OpenCommentUser(string id)
+    {
+        if (id.Length > 0 && current?.AuthorID == id) Command("author");
+        else GoUser(id);
+    }
+
+    void OpenSideProfile(object sender, RoutedEventArgs args)
+    {
+        if (current is { } v) GoUser(v.AuthorID);
+    }
+
+    void ClearSideLists()
+    {
+        foreach (var list in new[] { SideWorks, SideMix, SideRelated })
+        {
+            list.Items.Clear();
+            list.Footer = null;
+        }
+        SideAvatar.ProfilePicture = null;
+        SideStats.Text = SideName.Text = "";
+    }
+
+    void SideTabChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (discussion != null && SideTabs.SelectedIndex >= 0) SelectSideTab(SideTabs.SelectedIndex);
+    }
+
+    void SelectSideTab(int tab)
+    {
+        if (discussion == null || current is not { } v) return;
+        MixTab.Visibility = Show(v.Mix.ID.Length > 0 && v.Live == null);
+        if (tab == 2 && MixTab.Visibility == Visibility.Collapsed) tab = 3;
+        if (SideTabs.SelectedIndex != tab) SideTabs.SelectedIndex = tab;
+        Composer.Visibility = DraftRow.Visibility = Thread.Visibility = Show(tab == 0);
+        AuthorPanel.Visibility = Show(tab == 1);
+        SideMix.Visibility = Show(tab == 2 && v.Mix.ID.Length > 0 && v.Live == null);
+        const int relatedTab = 3;
+        SideRelated.Visibility = Show(tab == relatedTab);
+        if (tab == 0)
+        {
+            if (v.Live == null && Thread.Footer == null)
+            {
+                if (v.CommentSearch.Word is { Length: > 0 } word)
+                {
+                    var search = new Button
+                    {
+                        Style = (Style)Aside.Resources["DiscussionButton"],
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                        ContentTemplate = (DataTemplate)Aside.Resources["CommentSearchTemplate"],
+                        Content = word
+                    };
+                    DiscussionHint(search, "大家都在搜：" + word);
+                    search.Click += (_, _) => Run(() => Search(word));
+                    Thread.Header = search;
+                }
+                Run(() => MoreComments(v, discussion.Token));
+            }
+            return;
+        }
+        var list = tab == 1 ? SideWorks : tab == 2 && v.Mix.ID.Length > 0 ? SideMix : SideRelated;
+        if (list.Footer != null) return;
+        var ct = discussion.Token;
+        if (tab == 1)
+        {
+            SideAvatar.ProfilePicture = Card.Image(v.Avatar,96);
+            SideName.Text = "@" + v.Author;
+            SideAvatar.DisplayName = v.Author;
+            SideProfile.IsEnabled = v.AuthorID.Length > 0;
+            if (!SideProfile.IsEnabled)
+            {
+                list.Footer = new TextBlock { Text = "暂无作者信息" };
+                return;
+            }
+            SideStats.Text = "正在加载作者资料…";
+            Run(async () =>
+            {
+                try
+                {
+                    var u = await ReadSidePage<Profile>("Profile",new { SecUID=v.AuthorID },ct);
+                    ct.ThrowIfCancellationRequested();
+                    if (u.Avatar.Length > 0) SideAvatar.ProfilePicture = Card.Image(u.Avatar,96);
+                    if (u.Name.Length > 0) SideName.Text = "@" + u.Name;
+                    SideStats.Text = $"{Card.Count(u.Works)} 作品    {Card.Count(u.Followers)} 粉丝    {Card.Count(u.Liked)} 获赞";
+                }
+                catch
+                {
+                    if (!ct.IsCancellationRequested) SideStats.Text = "暂时无法获取作者数据";
+                    throw;
+                }
+            });
+        }
+        LoadSideList(v, list, ct);
+    }
+
+    void LoadSideList(Video owner, ListView list, CancellationToken ct)
+    {
+        bool works = list == SideWorks;
+        int tab = works ? 1 : list == SideMix ? 2 : 3;
+        var source = tab == 3 ? null :
+            inner?.Tab == tab && inner.Key == (works ? owner.AuthorID : owner.Mix.ID) ? inner : CurrentSideList(owner, tab);
+        var seenIds = new HashSet<string>();
+        Grid? row = null;
+        int pageIndex = 0;
+        void Append(Video video)
+        {
+            if (video.ID.Length == 0 || !seenIds.Add(video.ID)) return;
+            if (row == null || row.Children.Count == (works ? 3 : 1))
+            {
+                row = new Grid { ColumnSpacing=6 };
+                for (int i=0; i<(works?3:1); i++)
+                    row.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+                list.Items.Add(row);
+            }
+            var button = SideVideoButton(video, works, owner.ID == video.ID, tab, source);
+            Grid.SetColumn(button,row.Children.Count);
+            row.Children.Add(button);
+        }
+        if (source == null) Append(owner);
+        Button Pager(string label)
+        {
+            var button = new Button { Content=label, HorizontalAlignment=HorizontalAlignment.Center, Margin=new(0,8,0,8) };
+            button.Click += (_,_) => Run(More);
+            return button;
+        }
+        async Task More()
+        {
+            ct.ThrowIfCancellationRequested();
+            list.Footer = new ProgressRing { IsActive=true, Width=24, Height=24 };
+            try
+            {
+                bool more;
+                if (source != null)
+                {
+                    if (source.Videos.Count == seenIds.Count && source.More)
+                        await source.Load(videoToken.Token).WaitAsync(pageToken.Token);
+                    ct.ThrowIfCancellationRequested();
+                    foreach (var video in source.Videos.Skip(seenIds.Count)) Append(video);
+                    more = source.More;
+                    if (inner == source) { UpdateNavigationButtons(); WarmNeighbors(); }
+                }
+                else
+                {
+                    var batch = await ReadSidePage<Video[]>("Related",new {owner.ID,page=pageIndex},ct);
+                    ct.ThrowIfCancellationRequested();
+                    int before = seenIds.Count;
+                    foreach (var video in batch) Append(video);
+                    more = seenIds.Count > before;
+                }
+                pageIndex++;
+                list.Footer = more ? Pager("加载更多") :
+                    new TextBlock { Text=works?"暂时没有更多作品":list==SideMix?"暂无更多合集作品":"暂时没有更多推荐", Opacity=.65, Margin=new(0,10,0,10),
+                                    HorizontalAlignment=HorizontalAlignment.Center };
+            }
+            catch
+            {
+                if (ct.IsCancellationRequested) return;
+                if (works && pageIndex == 0)
+                {
+                    foreach (var item in items)
+                        if (item.Video is { Live:null } known && known.AuthorID == owner.AuthorID)
+                            { source!.Append(known); Append(known); }
+                }
+                list.Footer = Pager(works ? "重新加载作者作品" : list==SideMix ? "重新加载合集" : "重新加载推荐");
+                throw;
+            }
+        }
+        Run(More);
+    }
+
+    Button SideVideoButton(Video video, bool works, bool playing, int tab, VideoList? source)
+    {
+        var card = new Card { Video=video };
+        var button = new Button
+        {
+            Padding=new(0), BorderThickness=new(0), CornerRadius=new(8), MinWidth=0,
+            HorizontalAlignment=HorizontalAlignment.Stretch, HorizontalContentAlignment=HorizontalAlignment.Stretch,
+            Background=new SolidColorBrush(Colors.Transparent)
+        };
+        AutomationProperties.SetName(button, (playing?"播放中 ":"播放 ") + card.Title);
+        ToolTipService.SetToolTip(button,card.Title);
+        var root = new Grid { ColumnSpacing=8 };
+        var cover = new Grid { CornerRadius=new(8), Background=new SolidColorBrush(Windows.UI.Color.FromArgb(75,55,55,55)) };
+        root.Children.Add(cover);
+        button.Content = root;
+        var image = new Image { Stretch=Stretch.UniformToFill };
+        cover.Children.Add(image);
+        image.Loaded += (_,_) => image.Source ??= works && video.Cover.Length>0 ? Card.Image(video.Cover,256) : card.Poster;
+        image.Unloaded += (_,_) => image.Source=null;
+        if (works)
+        {
+            cover.Height=145;
+            button.SizeChanged += (_,e) =>
+            {
+                if (e.NewSize.Width>0) cover.Height=e.NewSize.Width*4/3;
+            };
+        }
+        else
+        {
+            cover.Height=76;
+            root.ColumnDefinitions.Add(new(){Width=new GridLength(92)});
+            root.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+            var info = new Grid { Margin=new(0,3,4,4) };
+            Grid.SetColumn(info,1);
+            root.Children.Add(info);
+            info.Children.Add(new TextBlock { Text=card.Title, TextWrapping=TextWrapping.Wrap, MaxLines=2,
+                TextTrimming=TextTrimming.CharacterEllipsis, VerticalAlignment=VerticalAlignment.Top });
+            var meta = new Grid { VerticalAlignment=VerticalAlignment.Bottom, Opacity=.72, ColumnSpacing=5 };
+            meta.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+            meta.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+            meta.Children.Add(SideLikes(video));
+            var name = new TextBlock { Text=video.Author, FontSize=12, TextTrimming=TextTrimming.CharacterEllipsis,
+                HorizontalAlignment=HorizontalAlignment.Right };
+            Grid.SetColumn(name,1);
+            meta.Children.Add(name);
+            info.Children.Add(meta);
+        }
+        if (playing)
+        {
+            var mark = new StackPanel { Spacing=3, VerticalAlignment=VerticalAlignment.Center, HorizontalAlignment=HorizontalAlignment.Center };
+            mark.Children.Add(new FontIcon { Glyph="\uE768",FontSize=18,Foreground=new SolidColorBrush(Colors.White) });
+            mark.Children.Add(new TextBlock { Text="播放中", FontSize=12, Foreground=new SolidColorBrush(Colors.White) });
+            cover.Children.Add(new Border { Background=new SolidColorBrush(Windows.UI.Color.FromArgb(163,14,17,21)),Child=mark });
+        }
+        else
+        {
+            var badge = new Border { VerticalAlignment=VerticalAlignment.Bottom,
+                HorizontalAlignment=works?HorizontalAlignment.Left:HorizontalAlignment.Right, Margin=new(4), CornerRadius=new(4),
+                Padding=new(4,2,4,2), RequestedTheme=ElementTheme.Dark, Background=new SolidColorBrush(Windows.UI.Color.FromArgb(150,0,0,0)),
+                Child=works ? SideLikes(video) : new TextBlock { Text=card.Badge,FontSize=11,Foreground=new SolidColorBrush(Colors.White) } };
+            if (works || card.Badge.Length>0) cover.Children.Add(badge);
+            button.Click += (_,_) =>
+            {
+                if (source != null) { EnterList(source, video); return; }
+                if (inner != null) { parents.Push(CapturePoint()); inner = null; }
+                var index = items.IndexOf(items.FirstOrDefault(item=>item.Video?.ID == video.ID)!);
+                OpenVideo(video,index >= 0 ? index : -1,sideTab:tab);
+            };
+        }
+        return button;
+    }
+
+    static StackPanel SideLikes(Video video)
+    {
+        var panel = new StackPanel { Orientation=Orientation.Horizontal,Spacing=3 };
+        panel.Children.Add(new FontIcon { Glyph="\uEB51",FontSize=12 });
+        panel.Children.Add(new TextBlock { Text=Card.Count(video.Likes),FontSize=12 });
+        return panel;
+    }
+}

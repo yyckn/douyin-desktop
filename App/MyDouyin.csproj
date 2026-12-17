@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>MyDouyin</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <WindowsAppSdkDeploymentManagerInitialize>false</WindowsAppSdkDeploymentManagerInitialize>
+    <PublishTrimmed>false</PublishTrimmed>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefaultLanguage>zh-CN</DefaultLanguage>
+    <ApplicationIcon Condition="Exists('Assets\MyDouyin.ico')">Assets\MyDouyin.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <AssemblyTitle>抖音 Desktop</AssemblyTitle>
+    <Product>抖音 Desktop</Product>
+    <Description>抖音 Desktop</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.0.12" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.1839" />
+    <Content Include="..\Core\core.exe" Link="core.exe" Condition="Exists('..\Core\core.exe')" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\LICENSE;..\NOTICE" Link="%(Filename)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\*" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+  </ItemGroup>
+  <!-- Unpackaged XAML assets are generated after the SDK gathers publish items. -->
+  <Target Name="PublishXamlAssets" AfterTargets="Publish">
+    <ItemGroup>
+      <NativeXaml Include="$(TargetDir)*.xbf;$(TargetDir)$(AssemblyName).pri" />
+    </ItemGroup>
+    <Copy SourceFiles="@(NativeXaml)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

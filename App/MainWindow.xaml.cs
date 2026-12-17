@@ -1,0 +1,640 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Windowing;
+using System.Collections.ObjectModel;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Windows.System;
+
+namespace MyDouyin;
+public sealed partial class MainWindow : Window
+{
+    OfficialAccount account;
+    readonly Preferences prefs = Preferences.Read();
+    readonly ObservableCollection<Card> items = [];
+    readonly Stack<Route> history = new();
+    readonly HashSet<string> seen = [];
+    readonly Dictionary<string,NavigationViewItem> menus = [];
+    readonly DispatcherTimer hideNotice = new() { Interval = TimeSpan.FromSeconds(5) };
+    CancellationTokenSource pageToken = new(), suggestToken = new();
+    Route page = new("Picks", "精选");
+    Category[]? tabs;
+    JsonElement[]? liveTabs;
+    string[] hot = [];
+    Profile? self, profile;
+    MessagesView? inbox;
+    bool signedIn, busy, hasMore, verifying, authActive, authResume, closing;
+    int pageNo;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetDpiForWindow(nint hwnd);
+    public MainWindow()
+    {
+        InitializeComponent();
+        if (prefs.StartPageVersion < 1)
+        {
+            // Earlier releases used Picks as the implicit default. Upgrade that
+            // implicit value to the new default once, then honor future choices.
+            if (prefs.StartPage=="Picks") prefs.StartPage="Feed";
+            prefs.StartPageVersion=1;
+            prefs.Save();
+        }
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(Bar);
+        if (AppWindowTitleBar.IsCustomizationSupported())
+            AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+        SystemBackdrop = new MicaBackdrop();
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MyDouyin.ico"));
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        double scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96d;
+        var w = Math.Min((int)(1280*scale), (int)(area.Width * .91));
+        var h = Math.Min((int)(840*scale), (int)(area.Height * .92));
+        AppWindow.MoveAndResize(new(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
+        Api.Switch(prefs.Active);
+        account = new(BrowserHost,AccountOverlay);
+        Api.Browser = account.Invoke;
+        Root.RequestedTheme = (ElementTheme)Math.Clamp(prefs.Theme, 0, 2);
+        foreach (var n in Nav.MenuItems.OfType<NavigationViewItem>())
+        {
+            menus[(string)n.Tag] = n;
+        }
+        RefreshNavigation();
+        Tiles.ItemsSource = items;
+        Tiles.Loaded += (_,_) =>
+        {
+            if (Tiles.ItemsPanelRoot is not { } panel) return;
+            DependencyObject? node=panel;
+            while(node!=null && node is not ScrollViewer) node=VisualTreeHelper.GetParent(node);
+            if(node is ScrollViewer viewer) viewer.ViewChanged+=(_,_)=>{
+                if (!busy && current==null && hasMore && items.Count is >0 and <500 && viewer.VerticalOffset>0 &&
+                    viewer.ScrollableHeight-viewer.VerticalOffset<viewer.ViewportHeight*.6)
+                    Run(Fetch);
+            };
+        };
+        hideNotice.Tick += (_, _) => { Notice.IsOpen = false; hideNotice.Stop(); };
+        Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKey), true);
+        Root.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler(OnKeyUp), true);
+        Activated += (_,e) =>
+        {
+            if (e.WindowActivationState != WindowActivationState.Deactivated) return;
+            heldKey = VirtualKey.None;
+            player?.ReleaseBoost(true);
+        };
+        Closed += (_, _) =>
+        {
+            closing = true;
+            pageToken.Cancel();
+            suggestToken.Cancel();
+            StopWatching();
+            inbox?.Stop();
+            account.Close();
+            prefs.Save();
+            Api.Close();
+        };
+    }
+
+    static Visibility Show(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+    void Toast(string text, InfoBarSeverity severity = InfoBarSeverity.Informational, bool verify = false)
+    {
+        if (closing) return;
+        if (verify) RequireVerification();
+        if (authActive) return;
+        Notice.Message = text;
+        Notice.Severity = severity;
+        Notice.ActionButton = verify ? ActionButton("去验证", () => ShowLogin(true)) : null;
+        Notice.IsOpen = true;
+        hideNotice.Stop();
+        hideNotice.Start();
+    }
+    static Button ActionButton(string title, Action action)
+    {
+        var b = new Button { Content = title };
+        b.Click += (_, _) => action();
+        return b;
+    }
+    void Error(Exception e)
+    {
+        if (e is OperationCanceledException || closing) return;
+        Toast(e.Message, InfoBarSeverity.Warning, e is ApiException { Verify: true });
+    }
+    async void Run(Func<Task> action)
+    {
+        try { await action(); }
+        catch (Exception e) { Error(e); }
+    }
+
+    async void Ready(object sender, RoutedEventArgs args)
+    {
+        Root.Loaded -= Ready;
+        LayoutHeader();
+        Root.XamlRoot.Changed += (_,_) => LayoutHeader();
+        var openFeed = Environment.GetCommandLineArgs().Skip(1)
+            .Contains("--feed", StringComparer.OrdinalIgnoreCase);
+        // Local cookies may outlive the server session. Show public pages immediately,
+        // and wait for the profile only if the chosen destination requires it.
+        var waitForProfile = !openFeed && !string.IsNullOrEmpty(prefs.StartPage) &&
+            StartPageKeys.Contains(prefs.StartPage) && menus.ContainsKey(prefs.StartPage) && !CanUsePage(prefs.StartPage) && !prefs.Hidden.Contains(prefs.StartPage);
+        void Start()
+        {
+            var initial = StartupRoute(openFeed);
+            if (initial.Method != "Picks") history.Push(page);
+            Navigate(initial, false);
+        }
+        var revision = accountRevision;
+        if (!waitForProfile) Start();
+        var initialToken = pageToken.Token;
+        Run(async () => hot = (await Api.Call<Hot[]>("HotSearch")).Select(x => x.Word).ToArray());
+        Profile? user = null;
+        bool expired = false;
+        try
+        {
+            if (await Api.Call<bool>("SignedIn")) user = await Api.Call<Profile>("Self");
+        }
+        catch (ApiException e) when (e.NeedLogin) { expired = true; }
+        catch (Exception e) { Error(e); }
+        if (closing || revision!=accountRevision) return;
+        signedIn = user!=null;
+        UpdateAccount(user);
+        if (waitForProfile && !initialToken.IsCancellationRequested) Start();
+        else if (signedIn && page.Method=="Settings") Settings();
+        if (expired) Toast("登录状态已失效，请点击右上角的登录按钮重新登录。",InfoBarSeverity.Warning);
+    }
+
+    int accountRevision;
+    void UpdateAccount(Profile? knownUser=null)
+    {
+        InvalidateLists();
+        var revision = ++accountRevision;
+        RefreshNavigation();
+        if (followLiveChip!=null) followLiveChip.Visibility=Show(signedIn);
+        AccountName.Text = signedIn ? "我的账号" : "登录";
+        AccountFace.Visibility = Show(signedIn);
+        SignInIcon.Visibility = Show(!signedIn);
+        AccountButton.Style = (Style)Application.Current.Resources[signedIn ? "SubtleButtonStyle" : "DefaultButtonStyle"];
+        DescribeAccount();
+        LayoutHeader();
+        AccountFace.ProfilePicture = null;
+        self = null;
+        if (signedIn) Run(async () =>
+        {
+            string profileKey=Api.Profile;
+            Profile user;
+            try { user = knownUser ?? await Api.Call<Profile>("Self"); }
+            catch (ApiException e) when (e.NeedLogin)
+            {
+                if (closing || revision!=accountRevision || Api.Profile!=profileKey) return;
+                signedIn=false;
+                UpdateAccount();
+                if (page.NeedsLogin) { savedFeed = null; origins.Clear(); history.Clear(); Navigate(new("Picks","精选"),false); }
+                else if (page.Method=="Settings") Settings();
+                else if (page.Method is "LiveRooms" or "LivePartitionRooms") Navigate(page,false);
+                Toast("登录状态已失效，请点击右上角的登录按钮重新登录。", InfoBarSeverity.Warning);
+                return;
+            }
+            if (closing || revision!=accountRevision || !signedIn || Api.Profile != profileKey) return;
+            self = user;
+            if (current != null) UpdateRailAuthor(current);
+            AccountFace.ProfilePicture = Card.Image(user.Avatar, 64);
+            if (!string.IsNullOrWhiteSpace(user.Name)) AccountName.Text = user.Name;
+            DescribeAccount();
+            prefs.Accounts[Api.Profile] = user.Name;
+            prefs.AccountAvatars[Api.Profile] = user.Avatar;
+            prefs.Save();
+        });
+    }
+
+    void NavInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (args.IsSettingsInvoked) Navigate(new("Settings", "设置"));
+        else if (args.InvokedItemContainer is NavigationViewItem n)
+        {
+            var method = (string)n.Tag;
+            if (current != null && method != "Feed" && method == page.NavigationKey)
+            {
+                LeavePlayer();
+                return;
+            }
+            Navigate(new(method, (string)n.Content));
+        }
+    }
+    void Navigate(Route target, bool remember = true, bool refresh = false, Origin? restore = null)
+    {
+        if (closing || authActive) return;
+        if (target.Method == "Feed" && refresh) savedFeed = null;
+        else
+        {
+            RememberFeed();
+            if (target.Method == "Feed" && restore == null)
+            {
+                if (page.Method == "Feed" && current != null && parents.Count == 0 && selected >= 0) return;
+                restore = savedFeed;
+            }
+        }
+        RememberList();
+        if (remember && (target != page || current != null && target.Method is ("Posts" or "MixVideos")))
+        {
+            history.Push(page);
+            if (current != null && target.Method is ("Posts" or "MixVideos"))
+                origins.Push(new(page, items.ToArray(), pageNo, hasMore, browseCursor, CapturePoint(), parents.ToArray(), history.Count));
+        }
+        while (origins.TryPeek(out var stale) && stale.Depth > history.Count) origins.Pop();
+        browseCursor = restore?.Cursor ?? (target.Method is "Posts" or "MixVideos" ? Guid.NewGuid().ToString("N") : "");
+        LeavePlayer();
+        pageToken.Cancel();
+        pageToken = new();
+        inbox?.Stop();
+        page = target;
+        TitleBack.IsEnabled = history.Count > 0;
+        busy = false;
+        pageNo = 0;
+        hasMore = true;
+        profile = null;
+        items.Clear();
+        seen.Clear();
+
+        Notice.IsOpen = false;
+        Nav.SelectedItem = target.Method == "Settings" ? Nav.SettingsItem : menus.GetValueOrDefault(target.NavigationKey);
+        FeedProgress.Visibility = FeedSurface.Visibility = Visibility.Collapsed;
+        PageHeader.Visibility = Show(target.Method != "Feed");
+        Inbox.Visibility = Show(target.IsInbox);
+        Browse.Visibility = Show(!target.IsSpecial);
+        SettingsScroll.Visibility = Show(target.Method == "Settings");
+        if (target.IsInbox)
+        {
+            if (inbox == null)
+            {
+                inbox = new();
+                inbox.Navigate += FromMessage;
+                Inbox.Content = inbox;
+            }
+            inbox.Open(target.Method == "Notices");
+            if (restore != null) RestorePoint(restore.Point);
+            return;
+        }
+        if (target.Method == "Settings") { Settings(); return; }
+        Tiles.Visibility=Show(target.Method!="Feed");
+        PageHeading.Visibility = Show(!target.IsSearch);
+        SearchHeading.Visibility = Show(target.IsSearch);
+        SearchTerm.Text = target.IsSearch ? target.Keyword : "";
+        PageHeading.Text = target.Method == "Feed" ? "" : target.Title;
+        PageNote.Text = "";
+        ContextAction.Visibility = Visibility.Collapsed;
+        ChooseFolder.Visibility = Show(target.Method == "Local");
+        Empty.Visibility = Progress.Visibility = More.Visibility = Visibility.Collapsed;
+        followLiveChip=null;
+        Filters.Children.Clear();
+        Chips.Visibility = Visibility.Collapsed;
+        if (restore != null)
+        {
+            foreach (var card in restore.Cards) { items.Add(card); seen.Add(card.Key); }
+            pageNo = restore.Number;
+            hasMore = restore.More;
+            More.Visibility = Show(page.Method != "Feed" && hasMore);
+            foreach (var point in restore.Parents.Reverse()) parents.Push(point);
+            Run(() => SetupFilters(target, pageToken.Token, true));
+            RestorePoint(restore.Point);
+            return;
+        }
+        bool restored = RestoreList(target,refresh);
+        Run(() => SetupFilters(target, pageToken.Token,restored));
+        if (target.NeedsLogin && !signedIn) { NoResults("请登录抖音", $"登录后可查看{target.Title}。"); return; }
+        if (!restored) Run(() => Fetch());
+    }
+
+    void FromMessage(string type, string id)
+    {
+        switch (type)
+        {
+            case "login": case "verify": ShowLogin(type == "verify"); break;
+            case "requireVerification": RequireVerification(); break;
+            case "user": GoUser(id); break;
+            case "video": case "comment": OpenOne(id, false, type == "comment"); break;
+        }
+    }
+    void GoUser(string id) { if (id.Length != 0) Navigate(new("Posts", "作者主页", SecUID:id)); }
+    void GoBack()
+    {
+        if (authActive) { EndLogin(); return; }
+        if (current != null && parents.TryPop(out var point)) { RestorePoint(point); return; }
+        if ((current == null || page.Method is "Posts" or "MixVideos") && RestoreOrigin()) return;
+        if (current != null && (mini || AppWindow.Presenter.Kind != AppWindowPresenterKind.Overlapped))
+        {
+            Present(AppWindowPresenterKind.Default);
+            return;
+        }
+        if (current != null && clean) { Command("restore"); return; }
+        if (page.Method == "Feed")
+        {
+            Navigate(history.TryPop(out var route) ? route : new("Picks", "精选"), false);
+            return;
+        }
+        if (current != null) { LeavePlayer(); return; }
+        if (history.TryPop(out var previous)) Navigate(previous, false);
+    }
+    void NoResults(string title, string detail, bool verify = false)
+    {
+        if (verify) RequireVerification();
+        Empty.Visibility = Visibility.Visible;
+        EmptyTitle.Text = title;
+        EmptyReason.Text = detail;
+        EmptyIcon.Glyph = verify ? "\uE72E" : "\uE8B2";
+        EmptyLogin.Content = verify ? "完成验证" : "登录抖音";
+        EmptyLogin.Tag = verify;
+        EmptyLogin.Visibility = Show(verify || !signedIn);
+        TryAgain.Content = page.Method == "Local" ? "打开文件夹" : "重新加载";
+        TryAgain.Tag = page.Method == "Local" ? "folder" : "refresh";
+        if (page.Method == "Local") EmptyLogin.Visibility = Visibility.Collapsed;
+    }
+
+    Button? followLiveChip;
+    Button Chip(string title, Route target, bool selected)
+    {
+        var button = ActionButton(title, () => Navigate(target, false));
+        button.Style = (Style)Application.Current.Resources[selected ? "AccentButtonStyle" : "SubtleButtonStyle"];
+        button.CornerRadius = new(6);
+        Filters.Children.Add(button);
+        Chips.Visibility = Visibility.Visible;
+        return button;
+    }
+
+    async Task SetupFilters(Route p, CancellationToken ct, bool restored=false)
+    {
+        if (p.Method == "Picks")
+        {
+            tabs ??= await Api.Call<Category[]>("Tabs", null, ct);
+            if (ct.IsCancellationRequested) return;
+            foreach (var t in tabs) Chip(t.Name, p with {Tab=t.ID}, p.Tab == t.ID);
+        }
+        else if (p.IsSearch)
+        {
+            foreach (var (method,label) in new[]{("SearchGeneralElseVideos","综合"),("Search","视频"),("SearchUsers","用户"),("SearchLive","直播")})
+                Chip(label,p with {Method=method},p.Method==method);
+        }
+        else if (p.Method is "LiveRooms" or "LivePartitionRooms" or "FollowLive")
+        {
+            Chip("全部",new("LiveRooms","直播"),p.Method=="LiveRooms");
+            followLiveChip=Chip("我的关注",new("FollowLive","直播"),p.Method=="FollowLive");
+            followLiveChip.Visibility=Show(signedIn);
+            liveTabs ??= await Api.Call<JsonElement[]>("LiveCategories", null, ct);
+            if (ct.IsCancellationRequested) return;
+            foreach (var top in liveTabs)
+            {
+                var part = top.GetProperty("partition");
+                bool active = p.Parent?.GetProperty("id_str").GetString() == part.GetProperty("id_str").GetString();
+                Chip(part.GetProperty("title").GetString()!,new("LivePartitionRooms","直播",Parent:part),active);
+                if (active && top.TryGetProperty("sub_partition",out var children) && children.ValueKind==JsonValueKind.Array)
+                    foreach (var sub in children.EnumerateArray())
+                    {
+                        var s=sub.GetProperty("partition");
+                        Chip(s.GetProperty("title").GetString()!,p with {Sub=s},p.Sub?.GetProperty("id_str").GetString()==s.GetProperty("id_str").GetString());
+                    }
+            }
+        }
+        else if (p.Method is "Collected" or "CollectedMixes")
+        {
+            Chip("视频",new("Collected","我的收藏"),p.Method=="Collected");
+            Chip("合集",new("CollectedMixes","我的收藏"),p.Method=="CollectedMixes");
+        }
+        else if (p.Method == "Local")
+        {
+            Chip("全部",p with {Tab=0},p.Tab==0);
+            for (int i=1;i<=9;i++) Chip($"分类 {i}",p with {Tab=i},p.Tab==i);
+            PageNote.Text = prefs.Folder;
+        }
+        else if (p.Method is "MyPosts" or "Posts" or "Following" or "Followers" or "LiveReplays" || (p.Method=="Liked" && p.SecUID!=""))
+        {
+            bool own=p.SecUID=="";
+            if (own && !signedIn) return;
+            foreach (var (method,label) in new[]{(own?"MyPosts":"Posts","作品"),("Liked","喜欢"),("Following","关注"),("Followers","粉丝"),("LiveReplays","直播回放")})
+                Chip(label,p with {Method=method},p.Method==method);
+            var u = restored && own && self!=null ? self : await Api.Call<Profile>(own?"Self":"Profile", new {p.SecUID},ct);
+            if (ct.IsCancellationRequested) return;
+            profile = u;
+            PageHeading.Text = u.Name;
+            PageNote.Text = $"{u.Works} 作品    {Card.Count(u.Followers)} 粉丝    {Card.Count(u.Liked)} 获赞";
+            ContextAction.Visibility = Visibility.Visible;
+            ContextAction.Content = "个人资料";
+        }
+    }
+
+    async Task Fetch()
+    {
+        if (busy || !hasMore || page.IsSpecial) return;
+        var ct = pageToken.Token;
+        var p = page;
+        busy = true;
+        Empty.Visibility = More.Visibility = Visibility.Collapsed;
+        Progress.Visibility = Show(p.Method != "Feed");
+        FeedProgress.Visibility = Show(p.Method == "Feed");
+        FeedSurface.Visibility = Show(p.Method == "Feed" && current == null);
+        string method = p.Method=="Drama" ? "Picks" : p.Method;
+        var query = new {p.Keyword, p.ID, p.SecUID, target=browseCursor, tab=p.Method=="Drama"?300214:p.Tab, page=pageNo, p.Parent, p.Sub};
+        try
+        {
+            if (p.Method == "Feed")
+            {
+                await FetchRecommendations(ct);
+                return;
+            }
+            Card[] rows = p.Method switch
+            {
+                "SearchUsers" or "Following" or "Followers" => (await Api.Call<Profile[]>(p.Method,query,ct)).Select(u=>new Card{User=u}).ToArray(),
+                "CollectedMixes" => (await Api.Call<Mix[]>(p.Method,query,ct)).Select(m=>new Card{Series=m}).ToArray(),
+                "Local" => await LocalFiles(p.Tab,ct),
+                "Downloads" => RecentDownloads(),
+                _ => (await Api.Call<Video[]>(method,query,ct)).Select(v=>new Card{Video=v}).ToArray()
+            };
+            ct.ThrowIfCancellationRequested();
+            int before = items.Count;
+            foreach (var row in rows)
+            {
+                if (row.Video is {Live:not null} && prefs.SkipLive && p.Method is "Picks" or "Feed" or "FollowFeed" or "FriendFeed") continue;
+                if (row.Key.Length>0 && !seen.Add(row.Key)) continue;
+                if (method == "WatchLater" && row.Video != null) row.Video.Later = true;
+                items.Add(row);
+            }
+            pageNo++;
+            hasMore = rows.Length > 0 && p.Method is not ("Local" or "SearchUsers" or "FollowLive" or "Downloads");
+            if (current is not null && selected>=0)
+            {
+                UpdateNavigationButtons();
+                WarmNeighbors();
+            }
+            if (items.Count == 0)
+                NoResults(p.Method=="Local"?"还没有本地视频":"暂无内容", p.Method=="Local"?"选择一个包含视频的文件夹，或切换分类。":"试试刷新或切换分类。");
+            else if (before==0) Tiles.ScrollIntoView(items[0]);
+            else if (items.Count==before) Toast(hasMore ? "本页没有新作品" : "已经到底了");
+        }
+        catch (Exception e)
+        {
+            if (ct.IsCancellationRequested) return;
+            if (current is not null && selected>=0)
+            {
+                UpdateNavigationButtons();
+                WarmNeighbors();
+            }
+            if (items.Count == 0) NoResults("暂时无法加载",e.Message, e is ApiException { Verify:true });
+            else Error(e);
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested)
+            {
+                busy = false;
+                More.Visibility = Show(p.Method != "Feed" && hasMore && items.Count>0);
+                Progress.Visibility = FeedProgress.Visibility = FeedSurface.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+
+    // Feed is a continuous player. Never show its underlying collection as tiles.
+    async Task FetchRecommendations(CancellationToken ct)
+    {
+        int before = items.Count;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            var batch = await Api.Call<Video[]>("Feed", new { page = pageNo }, ct);
+            ct.ThrowIfCancellationRequested();
+            pageNo++;
+            foreach (var v in batch)
+            {
+                if (v.Live != null && prefs.SkipLive || v.ID.Length != 0 && !seen.Add(v.ID)) continue;
+                items.Add(new Card { Video = v });
+            }
+            if (current == null && items.Count > 0)
+            {
+                OpenVideo(items[0].Video!, 0);
+                if (authActive) player?.Handle("pause");
+            }
+            if (items.Count - before >= 3) break;
+        }
+        if (items.Count == 0)
+            NoResults("暂时没有推荐作品", "点击重新加载，再试一批。");
+        else
+        {
+            // Retain a bounded scrollback while keeping the selected item stable.
+            if (parents.Count == 0 && inner == null && selected > 160)
+            {
+                int trim = selected - 100;
+                for (int i = 0; i < trim; i++)
+                {
+                    seen.Remove(items[0].Key);
+                    items.RemoveAt(0);
+                }
+                selected -= trim;
+            }
+            UpdateNavigationButtons();
+            WarmNeighbors();
+        }
+    }
+
+    void Resize(object sender, SizeChangedEventArgs args)
+    {
+        if (Browse==null) return;
+        bool narrow = args.NewSize.Width < 760;
+        // In Minimal mode WinUI places its menu toggle over the content.
+        SettingsScroll.Margin = new(0,args.NewSize.Width < Nav.CompactModeThresholdWidth ? 44 : 0,0,0);
+        Browse.Padding = narrow ? new(12,12,8,8) : new(24,18,18,12);
+        LayoutHeader();
+        PageNote.Visibility = Show(!narrow);
+        FinishPanelMotion();
+        if (current != null) LayoutPlayer();
+    }
+    void TileSize(object sender, SizeChangedEventArgs e)
+    {
+        if (Tiles.ItemsPanelRoot is not ItemsWrapGrid wrap) return;
+        double width = Math.Max(140,e.NewSize.Width - 16);
+        int count = Math.Max(1, (int)(width / (width < 670 ? 184 : 216)));
+        wrap.ItemWidth = Math.Floor(width/count);
+        wrap.ItemHeight = Math.Floor((wrap.ItemWidth - 16) * .68) + 96;
+    }
+    void TileRealized(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.InRecycleQueue || args.ItemIndex!=items.Count-3 || busy || !hasMore || pageNo==0) return;
+        var ct=pageToken.Token;
+        DispatcherQueue.TryEnqueue(()=>
+        {
+            if (ct.IsCancellationRequested || busy || current!=null || items.Count>=500) return;
+            if (Tiles.ItemsPanelRoot is ItemsWrapGrid panel && panel.LastVisibleIndex>=items.Count-10) Run(Fetch);
+        });
+    }
+    void MoreClick(object sender,RoutedEventArgs args) => Run(Fetch);
+    void TileSelected(object sender,ItemClickEventArgs args)
+    {
+        if (args.ClickedItem is not Card row) return;
+        if (row.Video != null) OpenVideo(row.Video, items.IndexOf(row));
+        else if (row.User != null) GoUser(row.User.ID);
+        else if (row.Series is { } mix) Navigate(new("MixVideos",mix.Name,ID:mix.ID));
+    }
+    void ScrollChips(object sender,PointerRoutedEventArgs args)
+    {
+        var delta = args.GetCurrentPoint(Chips).Properties.MouseWheelDelta;
+        Chips.ChangeView(Chips.HorizontalOffset - delta, null, null);
+        args.Handled=true;
+    }
+    void SearchFocused(object sender,RoutedEventArgs e)
+    {
+        if (ReferenceEquals(sender, SearchBox) && clean) player?.PinSearch(true);
+    }
+    void SearchTapped(object sender,TappedRoutedEventArgs e)
+    {
+        if (SearchBox.Text.Length==0 && hot.Length>0 && !SearchBox.IsSuggestionListOpen)
+        {
+            SearchBox.ItemsSource=hot;
+            SearchBox.IsSuggestionListOpen=true;
+        }
+    }
+    void SearchBlurred(object sender,RoutedEventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (closing || player == null || SearchSurface.Parent != player.SearchHost) return;
+            for (var node = FocusManager.GetFocusedElement(Root.XamlRoot) as DependencyObject; node != null; node = VisualTreeHelper.GetParent(node))
+                if (node == SearchBox) return;
+            player.PinSearch(false);
+            SearchSurface.Visibility = Visibility.Collapsed;
+            OverlayListTitle.Visibility = Visibility.Visible;
+            QueueHeaderHitTest();
+        });
+    }
+    async void Suggest(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+        suggestToken.Cancel();
+        suggestToken=new();
+        var token=suggestToken.Token;
+        string keyword=sender.Text.Trim();
+        if (keyword=="") { sender.ItemsSource=hot; return; }
+        if (keyword.Contains("://")) { sender.ItemsSource=null; return; }
+        try
+        {
+            await Task.Delay(320,token);
+            var list=await Api.Call<string[]>("Suggest",new {keyword},token);
+            if (!token.IsCancellationRequested) sender.ItemsSource=list;
+        }
+        catch (Exception) { if (!token.IsCancellationRequested) sender.ItemsSource=null; }
+    }
+    void SubmitSearch(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        suggestToken.Cancel();
+        var keyword=(args.ChosenSuggestion as string ?? args.QueryText).Trim();
+        if (keyword.Length==0) { sender.ItemsSource=hot; sender.IsSuggestionListOpen=true; return; }
+        Run(()=>Search(keyword));
+    }
+    async Task Search(string text)
+    {
+        var shortLink=Regex.Match(text,@"https://v\.douyin\.com/[\w-]+/?");
+        if (shortLink.Success) text=await Api.Call<string>("ResolveShortLink", new{url=shortLink.Value});
+        var match=Regex.Match(text,@"(?:https?://(?:www\.|www\.ies)?douyin\.com/(?:share/)?(video|note|user|vsdetail)/|https?://(live)\.douyin\.com/)([\w-]+)");
+        if (match.Success)
+        {
+            string id=match.Groups[3].Value;
+            if (match.Groups[1].Value=="user") GoUser(id);
+            else OpenOne(match.Groups[1].Value=="vsdetail"?"replay:"+id:id,match.Groups[2].Success);
+        }
+        else if (Regex.IsMatch(text,@"^\d{17,20}$")) OpenOne(text,false);
+        else Navigate(new("SearchGeneralElseVideos","搜索结果",text));
+    }
+}

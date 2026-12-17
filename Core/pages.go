@@ -1,0 +1,199 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"douyin/internal/dy"
+)
+
+type pageKey struct {
+	Method, ID, SecUID, Keyword, Comment, Target, Parent, Sub string
+	Tab                                                       int
+}
+type cursor struct {
+	mu    sync.Mutex
+	used  time.Time
+	index int
+	read  func() (any, error)
+}
+type pageCache struct {
+	mu      sync.Mutex
+	cursors map[pageKey]*cursor
+}
+
+func (p *pageCache) clear() {
+	p.mu.Lock()
+	p.cursors = nil
+	p.mu.Unlock()
+}
+
+// Keep only the cursor, never past pages of media URLs. A refreshed query
+// gets an independent cursor even if its previous request is still in flight.
+func (p *pageCache) take(ctx context.Context, k pageKey, n int, read func() (any, error)) (any, error) {
+	p.mu.Lock()
+	if p.cursors == nil {
+		p.cursors = make(map[pageKey]*cursor)
+	}
+	cur := p.cursors[k]
+	if n == 0 {
+		if len(p.cursors) >= 64 {
+			var oldest pageKey
+			first := time.Now()
+			for key, c := range p.cursors {
+				if c.used.Before(first) {
+					first = c.used
+					oldest = key
+				}
+			}
+			delete(p.cursors, oldest)
+		}
+		cur = &cursor{read: read}
+		p.cursors[k] = cur
+	}
+	if cur != nil {
+		cur.used = time.Now()
+	}
+	p.mu.Unlock()
+	if cur == nil {
+		return nil, errors.New("列表已过期，请刷新")
+	}
+	cur.mu.Lock()
+	defer cur.mu.Unlock()
+	if n != cur.index {
+		return nil, errors.New("页码已变化，请刷新")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	value, err := cur.read()
+	if err == nil {
+		cur.index++
+	}
+	return value, err
+}
+
+func next[T any](f dy.Pager[T]) func() (any, error) {
+	return func() (any, error) {
+		v, err := f()
+		if v == nil {
+			v = []T{}
+		}
+		return v, err
+	}
+}
+
+func (s *server) page(ctx context.Context, method string, a args) (any, error) {
+	c := s.client
+	k := pageKey{method, a.ID, a.SecUID, a.Keyword, a.CommentID, a.Target, a.Parent.ID, a.Sub.ID, a.Tab}
+	if k.Method == "noticesread" {
+		k.Method = "notices"
+	}
+	if a.Page > 0 {
+		return s.pages.take(ctx, k, a.Page, nil)
+	}
+	var f func() (any, error)
+	switch method {
+	case "search":
+		f = next(c.Search(a.Keyword))
+	case "searchgeneral":
+		f = next(c.SearchGeneral(a.Keyword))
+	case "searchgeneralelsevideos":
+		f = next(c.SearchGeneralElseVideos(a.Keyword))
+	case "searchlive":
+		f = next(c.SearchLive(a.Keyword))
+	case "comments":
+		f = next(c.CommentsAt(a.ID, a.Target))
+	case "replies":
+		f = next(c.RepliesAt(a.ID, a.CommentID, a.Target))
+	case "posts", "myposts", "liked", "following", "followers", "livereplays":
+		var profile dy.User
+		var err error
+		if a.SecUID == "" {
+			profile, err = c.Self()
+			a.SecUID = profile.ID
+		} else if method == "livereplays" {
+			profile, err = c.Profile(a.SecUID)
+		}
+		if err != nil {
+			return nil, err
+		}
+		switch method {
+		case "posts":
+			f = next(c.Posts(a.SecUID))
+		case "myposts":
+			f = next(c.MyPosts(a.SecUID))
+		case "liked":
+			f = next(c.Liked(a.SecUID))
+		case "following":
+			f = next(c.Following(a.SecUID))
+		case "followers":
+			f = next(c.Followers(a.SecUID))
+		case "livereplays":
+			f = next(c.LiveReplays(profile))
+		}
+	case "picks":
+		f = next(c.Picks(a.Tab))
+	case "related":
+		f = next(c.Related(a.ID))
+	case "mixvideos":
+		f = next(c.MixVideos(a.ID))
+	case "livepartitionrooms":
+		f = next(c.LivePartitionRooms(a.Parent, a.Sub))
+	case "liverooms":
+		f = next(c.LiveRooms())
+	case "followfeed":
+		f = next(c.FollowFeed())
+	case "friendfeed":
+		f = next(c.FriendFeed())
+	case "watchlater":
+		f = next(c.WatchLater())
+	case "history":
+		f = next(c.History())
+	case "collected":
+		f = next(c.Collected())
+	case "collectedmixes":
+		f = next(c.CollectedMixes())
+	case "notices":
+		f = next(c.Notices())
+	case "noticesread":
+		f = next(c.NoticesRead())
+	}
+	if f == nil || a.Page < 0 {
+		return nil, errors.New("无效的列表请求")
+	}
+	return s.pages.take(ctx, k, a.Page, f)
+}
+
+type livePoll struct {
+	mu     sync.Mutex
+	roomID string
+	poll   func(context.Context) ([]dy.LiveMessage, time.Duration, error)
+	after  time.Time
+}
+
+func (p *livePoll) reset() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.roomID = ""
+	p.poll = nil
+	p.after = time.Time{}
+}
+func (p *livePoll) get(ctx context.Context, c *dy.Client, room dy.Live) ([]dy.LiveMessage, error) {
+	if room.RoomID == "" {
+		return nil, errors.New("直播间信息还没准备好")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.poll == nil || p.roomID != room.RoomID {
+		p.poll = c.LivePoll(room)
+		p.roomID = room.RoomID
+	} else if time.Now().Before(p.after) {
+		return []dy.LiveMessage{}, nil
+	}
+	batch, delay, err := p.poll(ctx)
+	p.after = time.Now().Add(delay)
+	return batch, err
+}

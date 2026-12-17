@@ -1,0 +1,219 @@
+<UserControl
+    x:Class="MyDouyin.MessagesView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:m="using:MyDouyin.Messaging">
+    <UserControl.Resources>
+        <Style TargetType="ListViewItem" x:Key="Row">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="5,3"/>
+        </Style>
+        <Style TargetType="TextBlock" x:Key="Muted" BasedOn="{StaticResource CaptionTextBlockStyle}">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </Style>
+        <Style TargetType="Button" x:Key="InlineButton" BasedOn="{StaticResource SubtleButtonStyle}">
+            <Setter Property="Padding" Value="4"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+        </Style>
+        <DataTemplate x:Key="ConversationTemplate" x:DataType="m:Conversation">
+            <Grid Padding="6,9" ColumnSpacing="12" RowSpacing="3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <PersonPicture Grid.RowSpan="2" Width="42" Height="42" DisplayName="{x:Bind Name}" ProfilePicture="{Binding Peer.Photo}" IsGroup="{x:Bind Group}"/>
+                <TextBlock Grid.Column="1" Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                <TextBlock Grid.Column="2" HorizontalAlignment="Right" Text="{x:Bind Stamp}" Style="{StaticResource Muted}"/>
+                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,0,30,0" Text="{x:Bind Summary}" Style="{StaticResource Muted}"/>
+                <Border Grid.Row="1" Grid.Column="2" HorizontalAlignment="Right" CornerRadius="10" MinWidth="18"
+                        Background="{ThemeResource AccentFillColorDefaultBrush}" Visibility="{x:Bind Badge}">
+                    <TextBlock Text="{x:Bind Count}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Margin="4,0" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
+                </Border>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="ThreadTemplate" x:DataType="m:ChatMessage">
+            <StackPanel Padding="5,4">
+                <TextBlock Visibility="{x:Bind Note}" Style="{StaticResource Muted}" TextWrapping="Wrap"
+                           HorizontalAlignment="Center" Text="{x:Bind Text}"/>
+                <StackPanel HorizontalAlignment="{x:Bind Side}" Visibility="{x:Bind Bubble}" Spacing="3" MaxWidth="500">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="{x:Bind Side}" Spacing="6">
+                        <Button Visibility="{x:Bind From}" Click="OpenSender" Style="{StaticResource InlineButton}">
+                            <TextBlock Text="{x:Bind Sender.Name}" MaxWidth="140" TextTrimming="CharacterEllipsis"
+                                       FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                        </Button>
+                        <TextBlock VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{x:Bind Stamp}"/>
+                    </StackPanel>
+                    <Grid HorizontalAlignment="{x:Bind Side}">
+                        <Border CornerRadius="10" Background="{ThemeResource ControlFillColorDefaultBrush}"/>
+                        <Border CornerRadius="10" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.18" Visibility="{x:Bind MyAccent}"/>
+                        <StackPanel Spacing="4" Padding="12,9">
+                            <TextBlock Text="{x:Bind Summary}" TextWrapping="Wrap" Visibility="{x:Bind Body}" IsTextSelectionEnabled="True"/>
+                            <Button Click="OpenShare" Style="{StaticResource InlineButton}" Visibility="{x:Bind Shared}" MaxWidth="330">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="68"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <Grid Height="88" CornerRadius="5" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                        <FontIcon Glyph="&#xE768;" FontSize="18"/>
+                                        <Image Source="{x:Bind Share.Photo}" Stretch="UniformToFill"/>
+                                    </Grid>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
+                                        <TextBlock Text="{x:Bind Share.Type}" Style="{StaticResource Muted}"/>
+                                        <TextBlock Text="{x:Bind Share.Label}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="3"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+                            <Button Click="OpenImage" Style="{StaticResource InlineButton}" Visibility="{x:Bind ImageVisible}" AutomationProperties.Name="查看图片">
+                                <StackPanel Spacing="3">
+                                    <Image MaxWidth="200" MaxHeight="210" DataContextChanged="PictureChanged" Stretch="Uniform"/>
+                                    <TextBlock Style="{StaticResource Muted}" Text="{x:Bind ImageLabel}" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="NoticeTemplate" x:DataType="m:Notice">
+            <Grid ColumnSpacing="10" Padding="6,10" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Button Click="OpenPerson" Style="{StaticResource InlineButton}" VerticalAlignment="Top" AutomationProperties.Name="打开用户主页">
+                    <PersonPicture Width="42" Height="42" DisplayName="{x:Bind User.Label}" ProfilePicture="{x:Bind User.Photo}"/>
+                </Button>
+                <StackPanel Grid.Column="1" Spacing="4">
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Button Click="OpenPerson" Style="{StaticResource InlineButton}" Margin="-4,0,0,0">
+                            <TextBlock FontWeight="SemiBold" Text="{x:Bind User.Label}" TextTrimming="CharacterEllipsis"/>
+                        </Button>
+                        <TextBlock Grid.Column="1" Style="{StaticResource Muted}" Text="{x:Bind Stamp}" VerticalAlignment="Center"/>
+                    </Grid>
+                    <TextBlock TextWrapping="Wrap" Text="{x:Bind Caption}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <Button Visibility="{x:Bind HasOthers}" Click="ShowLikers" Content="查看其他点赞用户" Style="{StaticResource InlineButton}"/>
+                    <TextBlock Visibility="{x:Bind Body}" Text="{x:Bind Text}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                </StackPanel>
+                <Button Grid.Column="2" Visibility="{x:Bind HasVideo}" Content="{x:Bind OpenLabel}" Click="OpenNotice"/>
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+    <Grid x:Name="Root" Margin="20,12,20,16" RowSpacing="10" SizeChanged="LayoutChanged">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/>
+        </Grid.RowDefinitions>
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock x:Name="Heading" Style="{ThemeResource TitleTextBlockStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <ComboBox x:Name="NoticeFilter" Grid.Column="1" MinWidth="100" SelectionChanged="FilterNotices" AutomationProperties.Name="通知分类">
+                <ComboBoxItem>全部</ComboBoxItem><ComboBoxItem>评论</ComboBoxItem><ComboBoxItem>点赞</ComboBoxItem><ComboBoxItem>关注</ComboBoxItem>
+            </ComboBox>
+            <Button x:Name="MarkRead" Grid.Column="2" ToolTipService.ToolTip="标为已读" AutomationProperties.Name="标为已读" Style="{StaticResource ToolButton}" Click="ReadNotices">
+                <FontIcon Glyph="&#xE8C3;" FontSize="16"/>
+            </Button>
+            <Button x:Name="Refresh" Grid.Column="3" ToolTipService.ToolTip="刷新" AutomationProperties.Name="刷新" Style="{StaticResource ToolButton}" Click="RefreshClick">
+                <FontIcon Glyph="&#xE72C;" FontSize="16"/>
+            </Button>
+        </Grid>
+        <InfoBar x:Name="Alert" Grid.Row="1" Severity="Warning"/>
+        <Grid Grid.Row="2" x:Name="Inbox" Visibility="Collapsed" ColumnSpacing="12">
+            <Grid.ColumnDefinitions><ColumnDefinition x:Name="LeftColumn" Width="296"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <Grid x:Name="Sidebar" RowSpacing="10">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                <Grid ColumnSpacing="6">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBox PlaceholderText="搜索联系人和消息" x:Name="Search" TextChanged="SearchChanged"/>
+                    <ToggleButton x:Name="Reveal" Grid.Column="1" ToolTipService.ToolTip="查看已隐藏的会话" AutomationProperties.Name="查看已隐藏的会话" Click="ToggleHidden">
+                        <FontIcon Glyph="&#xED1A;" FontSize="15"/>
+                    </ToggleButton>
+                </Grid>
+                <ListView Grid.Row="1" x:Name="Chats" ItemTemplate="{StaticResource ConversationTemplate}" ItemContainerStyle="{StaticResource Row}"
+                          IsItemClickEnabled="True" ItemClick="SelectChat" SelectionMode="Single" AutomationProperties.Name="会话列表"/>
+                <TextBlock Grid.Row="1" x:Name="NoChats" Style="{StaticResource Muted}" Margin="0,20" HorizontalAlignment="Center" Visibility="Collapsed"/>
+            </Grid>
+            <Grid x:Name="ConversationPane" Grid.Column="1" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                  BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                <StackPanel x:Name="ChooseChat" Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <FontIcon Glyph="&#xE8BD;" FontSize="40" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="选择一个会话，查看最近的消息" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
+                <Grid x:Name="ThreadPane" Visibility="Collapsed" Padding="12" RowSpacing="8">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Button x:Name="Back" Style="{StaticResource ToolButton}" Click="BackClick" AutomationProperties.Name="返回会话列表">
+                            <FontIcon Glyph="&#xE72B;" FontSize="16"/>
+                        </Button>
+                        <Button x:Name="Peer" Grid.Column="1" Style="{StaticResource InlineButton}" Click="PeerClick">
+                            <TextBlock x:Name="PeerName" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                        </Button>
+                        <Button Grid.Column="2" x:Name="HideChat" Style="{StaticResource ToolButton}" Click="HideClick"><FontIcon Glyph="&#xED1A;" FontSize="16"/></Button>
+                    </Grid>
+                    <ListView x:Name="Thread" Grid.Row="1" ItemTemplate="{StaticResource ThreadTemplate}" ItemContainerStyle="{StaticResource Row}"
+                              SelectionMode="None" IsItemClickEnabled="False" AutomationProperties.Name="聊天记录">
+                        <ListView.Header><TextBlock Text="仅显示抖音返回的最近消息" HorizontalAlignment="Center" Style="{StaticResource Muted}" Margin="0,10"/></ListView.Header>
+                    </ListView>
+                    <Grid Grid.Row="2" x:Name="Composer" RowSpacing="6" AllowDrop="True" DragOver="DragComposer" Drop="DropFile">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <Grid x:Name="Attachment" Padding="8,4" Visibility="Collapsed" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4">
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="AttachmentName" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" Click="ClearAttachment" Style="{StaticResource InlineButton}" AutomationProperties.Name="移除附件">
+                                <FontIcon Glyph="&#xE711;" FontSize="13"/>
+                            </Button>
+                        </Grid>
+                        <TextBox Grid.Row="1" x:Name="Draft" MinHeight="58" MaxHeight="136" TextWrapping="Wrap" AcceptsReturn="True"
+                                 PlaceholderText="输入消息，Ctrl + Enter 发送" KeyDown="DraftKeyDown" TextChanged="DraftChanged" Paste="DraftPaste"/>
+                        <Grid Grid.Row="2">
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Button x:Name="Face" Style="{StaticResource ToolButton}" AutomationProperties.Name="表情" ToolTipService.ToolTip="表情">
+                                    <FontIcon Glyph="&#xE899;" FontSize="17"/>
+                                    <Button.Flyout>
+                                        <Flyout x:Name="Picker" Opened="PickerOpened">
+                                            <StackPanel Width="288" Spacing="10">
+                                                <ComboBox x:Name="StickerFilter" SelectionChanged="SelectStickerTab" AutomationProperties.Name="表情分类" HorizontalAlignment="Stretch">
+                                                    <ComboBoxItem>常用表情</ComboBoxItem><ComboBoxItem>互动</ComboBoxItem><ComboBoxItem>我的收藏</ComboBoxItem><ComboBoxItem>动图</ComboBoxItem>
+                                                </ComboBox>
+                                                <GridView x:Name="Choices" MaxHeight="250" IsItemClickEnabled="True" SelectionMode="None" ItemClick="ChooseSticker">
+                                                    <GridView.ItemTemplate>
+                                                        <DataTemplate x:DataType="m:StickerChoice">
+                                                            <Grid Width="58" Height="58" ToolTipService.ToolTip="{x:Bind Name}">
+                                                                <TextBlock Text="{x:Bind Name}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="22" TextTrimming="CharacterEllipsis"/>
+                                                                <Image Source="{x:Bind Photo}" Stretch="Uniform"/>
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </GridView.ItemTemplate>
+                                                </GridView>
+                                                <TextBlock x:Name="StickerState" Style="{StaticResource Muted}"/>
+                                                <Button x:Name="MoreStickers" Content="加载更多" Click="LoadStickers"/>
+                                            </StackPanel>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
+                                <Button Style="{StaticResource ToolButton}" Click="ChooseFile" ToolTipService.ToolTip="添加文件、图片或视频" AutomationProperties.Name="添加附件">
+                                    <FontIcon Glyph="&#xE723;" FontSize="17"/>
+                                </Button>
+                            </StackPanel>
+                            <Button Grid.Column="1" x:Name="Send" Style="{StaticResource AccentButtonStyle}" Click="SendClick" Content="发送" MinWidth="84"/>
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Grid>
+        <Grid Grid.Row="2" x:Name="Notifications" Visibility="Collapsed">
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <ListView x:Name="Notices" SelectionMode="None" ItemTemplate="{StaticResource NoticeTemplate}" ItemContainerStyle="{StaticResource Row}"
+                      CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="6" AutomationProperties.Name="通知列表"/>
+            <TextBlock x:Name="NoNotices" Text="当前分类暂无通知" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+            <Button Grid.Row="1" x:Name="More" Content="加载更多" Click="MoreNotices" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+        </Grid>
+        <StackPanel Grid.Row="2" x:Name="SignIn" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" Visibility="Collapsed">
+            <FontIcon Glyph="&#xE77B;" FontSize="40" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            <TextBlock x:Name="SignInHint" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center"/>
+            <Button Click="Login" Style="{StaticResource AccentButtonStyle}" Content="登录抖音" HorizontalAlignment="Center" MinWidth="108"/>
+        </StackPanel>
+        <ProgressBar Grid.Row="2" x:Name="Activity" IsIndeterminate="True" VerticalAlignment="Top" Visibility="Collapsed"/>
+    </Grid>
+</UserControl>
+
+
+
