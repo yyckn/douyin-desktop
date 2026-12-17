@@ -319,6 +319,27 @@ public sealed partial class MainWindow
         Row("\uE823","记住播放进度","在本机保存最近 200 条进度，仅从观看历史打开时续播。",Toggle(prefs.Resume,x=>{prefs.Resume=x;if(!x)prefs.Positions.Clear();}));
         Row("\uE81C","同步观看历史","已登录时，观看满两秒后更新抖音账号的历史。",Toggle(prefs.Record,x=>prefs.Record=x));
         Row("\uE92E","播放快捷键","",ActionButton("编辑快捷键",()=>Run(Shortcuts)));
+        Heading("更新");
+        var silent=Toggle(prefs.SilentUpdates,x=>{
+            prefs.SilentUpdates=x;
+            if(x && available is {} candidate) Run(()=>InstallUpdate(candidate));
+        });
+        silent.IsEnabled=prefs.CheckUpdates;
+        Row("\uE895","自动检查更新","每次启动时检查 GitHub Releases。",Toggle(prefs.CheckUpdates,x=>{
+            prefs.CheckUpdates=x;
+            silent.IsEnabled=x;
+            if(!x) silent.IsOn=false;
+            else _=CheckRelease(false);
+        }));
+        Row("\uE7C3","接收预览版更新","包括 GitHub 标记为 Pre-release 的版本。",Toggle(prefs.PreviewUpdates,x=>{
+            prefs.PreviewUpdates=x;
+            generation++;
+            available=null;
+            UpdateEntry.Visibility=Visibility.Collapsed;
+            if(prefs.CheckUpdates) _=CheckRelease(false);
+        }));
+        Row("\uE896","静默自动更新","后台下载并安装，重启应用后生效。",silent);
+        Row("\uE72C","当前版本 "+CurrentBuild,"从 GitHub 检查可用版本。",ActionButton("检查更新",()=>Run(()=>CheckRelease(true))));
         Heading("关于");
         Row("\uE946","抖音 Desktop","独立第三方抖音客户端，基于 margbug01/MyDouyin 的原生服务。",ActionButton("开源许可",()=>Run(async ()=>
         {

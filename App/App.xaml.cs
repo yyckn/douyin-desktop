@@ -38,6 +38,16 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        var launchArgs=Environment.GetCommandLineArgs();
+        if(launchArgs.Length==3 && launchArgs[1]=="--restart-after" && int.TryParse(launchArgs[2],out int previous))
+        {
+            try
+            {
+                using var old=System.Diagnostics.Process.GetProcessById(previous);
+                if(old.ProcessName=="MyDouyin") old.WaitForExit(15000);
+            }
+            catch(ArgumentException) {}
+        }
         MainWindow.QueueDownloadAction();
         using var identity = WindowsIdentity.GetCurrent();
         var path = Path.GetFullPath(Folder).ToUpperInvariant();

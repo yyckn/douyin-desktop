@@ -40,7 +40,7 @@
     </Grid>
    </DataTemplate>
   </Grid.Resources>
-  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <Grid x:Name="Bar" Height="48" Background="Transparent">
    <Grid.ColumnDefinitions>
     <ColumnDefinition x:Name="BrandColumn" Width="244"/>
@@ -93,6 +93,11 @@
     <NavigationViewItem Content="稍后再看" Tag="WatchLater"><NavigationViewItem.Icon><FontIcon Glyph="&#xE823;"/></NavigationViewItem.Icon></NavigationViewItem>
     <NavigationViewItem Content="观看历史" Tag="History"><NavigationViewItem.Icon><FontIcon Glyph="&#xE81C;"/></NavigationViewItem.Icon></NavigationViewItem>
    </NavigationView.MenuItems>
+   <NavigationView.FooterMenuItems>
+    <NavigationViewItem x:Name="UpdateEntry" Content="检测到新版本" SelectsOnInvoked="False" Visibility="Collapsed">
+     <NavigationViewItem.Icon><FontIcon Glyph="&#xE895;"/></NavigationViewItem.Icon>
+    </NavigationViewItem>
+   </NavigationView.FooterMenuItems>
    <Grid x:Name="Workspace" CornerRadius="12,0,0,0">
     <Border x:Name="WorkspaceFill" Background="{ThemeResource LayerFillColorDefaultBrush}" IsHitTestVisible="False"/>
     <Border x:Name="FeedSurface" Background="#08090B" Visibility="Collapsed"/>
@@ -458,6 +463,9 @@
                  IsIndeterminate="True" Visibility="Collapsed"/>
    </Grid>
   </NavigationView>
+  <InfoBar Grid.Row="2" x:Name="UpdateBar" Severity="Success" IsClosable="False">
+   <InfoBar.ActionButton><Button Content="立即重启" Click="RestartUpdatedApp"/></InfoBar.ActionButton>
+  </InfoBar>
   <Grid x:Name="PlayerDragRegion" Grid.Row="1" Height="32" VerticalAlignment="Top"
         Margin="64,0,0,0" IsHitTestVisible="False" Visibility="Collapsed"/>
   <Grid x:Name="AccountOverlay" Grid.RowSpan="2" Background="#99000000" Visibility="Collapsed" Padding="40" TabFocusNavigation="Cycle">

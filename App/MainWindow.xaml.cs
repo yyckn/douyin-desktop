@@ -384,6 +384,8 @@ public sealed partial class MainWindow : Window
     async void Ready(object sender, RoutedEventArgs args)
     {
         Root.Loaded -= Ready;
+        Closed+=(_,_)=>updateLifetime.Cancel();
+        if(prefs.CheckUpdates) _=CheckRelease(false);
         LayoutHeader();
         Root.XamlRoot.Changed += (_,_) => LayoutHeader();
         var openFeed = Environment.GetCommandLineArgs().Skip(1)
@@ -469,6 +471,7 @@ public sealed partial class MainWindow : Window
 
     void NavInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
+        if(args.InvokedItemContainer==UpdateEntry){ Run(AskUpdate); return; }
         if (args.IsSettingsInvoked) Navigate(new("Settings", "设置"));
         else if (args.InvokedItemContainer is NavigationViewItem n)
         {
