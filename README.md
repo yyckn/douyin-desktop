@@ -4,6 +4,8 @@
 
 [首版功能与更新日志](CHANGELOG.md) · [问题反馈](https://github.com/yyckn/douyin-desktop/issues) · [开源协议](LICENSE)
 
+![抖音 Desktop 深色主题下的精选页，展示左侧导航、分类标签和视频列表](docs/images/Douyin_Desktop-introduce-1.png)
+
 ## 安装与使用
 
 1. 使用 Windows 10 2004（19041）或更新版本，安装 [.NET 10 Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0)。登录和验证等功能需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
