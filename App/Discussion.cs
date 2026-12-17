@@ -200,6 +200,7 @@ public sealed partial class MainWindow
         SideTabs.Visibility = Show(!live);
         AsideTitle.Visibility = Show(live);
         SelectSideTab(live ? 0 : tab);
+        player?.Focus(FocusState.Programmatic);
         Gift.Visibility = Show(live);
         Bullet.Visibility = Show(!live && v.Album == null);
         Picture.Visibility = Show(!live);

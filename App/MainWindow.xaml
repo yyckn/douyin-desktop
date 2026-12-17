@@ -71,8 +71,8 @@
     <NavigationViewItem Content="短剧" Tag="Drama"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8B2;"/></NavigationViewItem.Icon></NavigationViewItem>
     <NavigationViewItem Content="直播" Tag="LiveRooms"><NavigationViewItem.Icon><FontIcon Glyph="&#xE714;"/></NavigationViewItem.Icon></NavigationViewItem>
     <NavigationViewItemSeparator/>
-    <NavigationViewItem Content="私信" Tag="Messages"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8BD;"/></NavigationViewItem.Icon></NavigationViewItem>
-    <NavigationViewItem Content="通知" Tag="Notices"><NavigationViewItem.Icon><FontIcon Glyph="&#xEA8F;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="私信" Tag="Messages"><NavigationViewItem.InfoBadge><InfoBadge x:Name="ChatBadge" Visibility="Collapsed"/></NavigationViewItem.InfoBadge><NavigationViewItem.Icon><FontIcon Glyph="&#xE8BD;"/></NavigationViewItem.Icon></NavigationViewItem>
+    <NavigationViewItem Content="通知" Tag="Notices"><NavigationViewItem.InfoBadge><InfoBadge x:Name="NoticeBadge" Visibility="Collapsed"/></NavigationViewItem.InfoBadge><NavigationViewItem.Icon><FontIcon Glyph="&#xEA8F;"/></NavigationViewItem.Icon></NavigationViewItem>
     <NavigationViewItemSeparator/>
     <NavigationViewItem Content="我的作品" Tag="MyPosts"><NavigationViewItem.Icon><FontIcon Glyph="&#xE8B2;"/></NavigationViewItem.Icon></NavigationViewItem>
     <NavigationViewItem Content="我的喜欢" Tag="Liked"><NavigationViewItem.Icon><FontIcon Glyph="&#xEB51;"/></NavigationViewItem.Icon></NavigationViewItem>
@@ -84,12 +84,32 @@
     <Border x:Name="FeedSurface" Background="#08090B" Visibility="Collapsed"/>
     <Grid x:Name="Browse" Visibility="Collapsed" RowDefinitions="Auto,Auto,*,Auto" Padding="24,18,18,12" RowSpacing="10">
      <Grid x:Name="PageHeader" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
+      <Grid x:Name="ProfileBanner" Grid.ColumnSpan="5" Height="152" CornerRadius="12" Visibility="Collapsed" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+       <Rectangle Opacity="0.30"><Rectangle.Fill><ImageBrush x:Name="ProfileCover" Stretch="UniformToFill" AlignmentX="Right"/></Rectangle.Fill></Rectangle>
+       <Rectangle>
+        <Rectangle.Fill>
+         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+          <GradientStop Offset="0" Color="{ThemeResource SolidBackgroundFillColorBase}"/>
+          <GradientStop Offset="0.5" Color="Transparent"/>
+          <GradientStop Offset="1" Color="Transparent"/>
+         </LinearGradientBrush>
+        </Rectangle.Fill>
+       </Rectangle>
+       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" Padding="16">
+        <PersonPicture x:Name="ProfileAvatar" Width="84" Height="84" VerticalAlignment="Top"/>
+        <StackPanel Grid.Column="1" Spacing="6">
+         <TextBlock x:Name="ProfileNickname" Margin="0,0,105,0" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+         <TextBlock x:Name="ProfileHandle" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+         <TextBlock x:Name="ProfileStats" TextWrapping="Wrap"/>
+        </StackPanel>
+       </Grid>
+      </Grid>
       <TextBlock x:Name="PageHeading" Text="精选" Style="{ThemeResource TitleTextBlockStyle}" VerticalAlignment="Center" MaxWidth="240" TextTrimming="CharacterEllipsis"/>
       <TextBlock x:Name="SearchHeading" Grid.ColumnSpan="2" Style="{ThemeResource TitleTextBlockStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"><Run x:Name="SearchTerm" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/><Run Text="的搜索结果"/></TextBlock>
       <TextBlock x:Name="PageNote" Grid.Column="1" Style="{StaticResource Secondary}" VerticalAlignment="Center" Margin="4,5,0,0"/>
       <Button Grid.Column="2" x:Name="ContextAction" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed" Click="ContextClick"/>
       <Button Grid.Column="3" x:Name="ChooseFolder" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed" Click="BrowseLocal" Content="打开文件夹"/>
-      <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6">
+      <StackPanel x:Name="HeaderTools" Grid.Column="4" Orientation="Horizontal" Spacing="6">
        <Button x:Name="Trending" Style="{StaticResource ToolButton}" ToolTipService.ToolTip="抖音热搜" AutomationProperties.Name="抖音热搜" Tag="hot" Click="Act"><FontIcon Glyph="&#xE8E5;" FontSize="17"/></Button><Button x:Name="Refresh" Style="{StaticResource ToolButton}" ToolTipService.ToolTip="刷新" AutomationProperties.Name="刷新" Tag="refresh" Click="Act"><FontIcon Glyph="&#xE72C;" FontSize="17"/></Button>
       </StackPanel>
      </Grid>
@@ -104,6 +124,23 @@
        </GridView.Footer>
        <GridView.ItemContainerStyle>
         <Style TargetType="GridViewItem">
+         <Setter Property="CornerRadius" Value="10"/>
+         <Setter Property="Template">
+          <Setter.Value>
+           <ControlTemplate TargetType="GridViewItem">
+            <Grid CornerRadius="10">
+             <VisualStateManager.VisualStateGroups>
+              <VisualStateGroup x:Name="CommonStates">
+               <VisualState x:Name="Normal"/>
+               <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="Surface.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/></VisualState.Setters></VisualState>
+               <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="Surface.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}"/></VisualState.Setters></VisualState>
+              </VisualStateGroup>
+             </VisualStateManager.VisualStateGroups>
+             <ContentPresenter x:Name="Surface" CornerRadius="10" Background="Transparent" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+            </Grid>
+           </ControlTemplate>
+          </Setter.Value>
+         </Setter>
          <Setter Property="Margin" Value="0,0,8,8"/><Setter Property="Padding" Value="0"/>
          <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Stretch"/>
         </Style>

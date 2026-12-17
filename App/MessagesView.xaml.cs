@@ -9,6 +9,20 @@ namespace MyDouyin;
 public sealed partial class MessagesView : UserControl
 {
     public event Action<string, string>? Navigate;
+    internal event Action<int>? ChatCount;
+    internal event Action? NoticesSeen;
+
+    internal async Task<int> CountIncoming(string owner, CancellationToken token)
+    {
+        if (owner != _owner) ResetAccount(owner);
+        if (_since == default) _since = DateTimeOffset.UtcNow;
+        var batch = await Api.Call<Conversation[]>("Chats",ct:token);
+        token.ThrowIfCancellationRequested();
+        if (_owner != owner) return 0;
+        _hidden.RevealNew(batch.ToList());
+        return batch.Where(c => c.ID != "" && !_hidden.IsHidden(c)).Sum(c =>
+            c.Msgs?.Count(m => !m.Mine && !m.Tip && m.Time > _readAt.GetValueOrDefault(c.ID,_since)) ?? 0);
+    }
 
     private readonly HiddenConversations _hidden = new();
     private readonly Dictionary<string, DateTimeOffset> _readAt = [];
@@ -44,7 +58,7 @@ public sealed partial class MessagesView : UserControl
         Stop();
         _lifetime = new();
         _notifications = notifications;
-        Heading.Text = notifications ? "消息通知" : "私信";
+        Heading.Text = notifications ? "通知" : "私信";
         SignInHint.Text = notifications ? "登录后查看通知" : "登录后查看私信";
         Search.Text = "";
         Reveal.IsChecked = false;
@@ -145,6 +159,7 @@ public sealed partial class MessagesView : UserControl
                 int page = append ? _page : 0;
                 var batch = await Api.Call<Notice[]>(mark ? "NoticesRead" : "Notices", new { page }, ct);
                 if (ct.IsCancellationRequested) return;
+                if (mark) NoticesSeen?.Invoke();
                 if (!append)
                 {
                     _notices.Clear();
@@ -247,7 +262,7 @@ public sealed partial class MessagesView : UserControl
         NoChats.Visibility = Show(visible.Length == 0);
         NoChats.Text = q != "" ? "没有匹配的会话" : hidden ? "暂无已隐藏的会话" : "暂无私信";
         int unread = _inbox.Where(c => !_hidden.IsHidden(c)).Sum(c => c.Unread);
-        Heading.Text = unread > 0 ? $"私信 ({unread})" : "私信";
+        ChatCount?.Invoke(unread);
     }
 
     private void LayoutChanged(object sender, SizeChangedEventArgs e) => LayoutInbox();

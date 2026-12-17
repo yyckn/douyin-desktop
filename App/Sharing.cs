@@ -325,7 +325,7 @@ public sealed partial class MainWindow
             current.AuthorFollow = u.FollowStatus;
             RenderInfo(current);
         }
-        if (profile == u) PageNote.Text = $"{u.Works} 作品    {Card.Count(u.Followers)} 粉丝    {Card.Count(u.Liked)} 获赞";
+        if (profile == u) RenderStats(u);
         Toast(on ? $"已关注 {u.Name}" : $"已取消关注 {u.Name}");
     }
 }

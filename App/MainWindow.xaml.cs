@@ -25,6 +25,54 @@ public sealed partial class MainWindow : Window
     string[] hot = [];
     Profile? self, profile;
     MessagesView? inbox;
+    CancellationTokenSource? badgeLifetime;
+    int noticeGeneration;
+
+    void RenderStats(Profile u) => ProfileStats.Text =
+        $"作品 {Card.Count(u.Works)}    关注 {Card.Count(u.Following)}    粉丝 {Card.Count(u.Followers)}    获赞 {Card.Count(u.Liked)}";
+
+    void EnsureInbox()
+    {
+        if (inbox != null) return;
+        inbox = new();
+        inbox.Navigate += FromMessage;
+        inbox.ChatCount += n => SetBadge(ChatBadge,n);
+        inbox.NoticesSeen += () => { noticeGeneration++; SetBadge(NoticeBadge,0); };
+        Inbox.Content = inbox;
+    }
+
+    void SetBadge(InfoBadge badge, int count)
+    {
+        badge.Value = Math.Max(0,count);
+        badge.Visibility = Show(signedIn && count>0);
+    }
+
+    async Task PollBadges(string owner,CancellationToken token)
+    {
+        while (!token.IsCancellationRequested && !closing)
+        {
+            int generation = noticeGeneration;
+            try
+            {
+                var n = await Api.Call<int>("Unread",ct:token);
+                if (!token.IsCancellationRequested && generation == noticeGeneration) SetBadge(NoticeBadge,n);
+            }
+            catch (OperationCanceledException) when(token.IsCancellationRequested) { return; }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+            if (!token.IsCancellationRequested && page.Method != "Messages")
+            {
+                try
+                {
+                    var n = await inbox!.CountIncoming(owner,token);
+                    if (!token.IsCancellationRequested && page.Method != "Messages") SetBadge(ChatBadge,n);
+                }
+                catch (OperationCanceledException) when(token.IsCancellationRequested) { return; }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+            }
+            try { await Task.Delay(TimeSpan.FromSeconds(90),token); }
+            catch (OperationCanceledException) { return; }
+        }
+    }
     bool signedIn, busy, hasMore, verifying, authActive, authResume, closing;
     int pageNo;
 
@@ -88,6 +136,7 @@ public sealed partial class MainWindow : Window
             pageToken.Cancel();
             suggestToken.Cancel();
             StopWatching();
+            badgeLifetime?.Cancel();
             inbox?.Stop();
             account.Close();
             prefs.Save();
@@ -167,6 +216,9 @@ public sealed partial class MainWindow : Window
     {
         InvalidateLists();
         var revision = ++accountRevision;
+        badgeLifetime?.Cancel();
+        badgeLifetime = null;
+        ChatBadge.Visibility = NoticeBadge.Visibility = Visibility.Collapsed;
         RefreshNavigation();
         if (followLiveChip!=null) followLiveChip.Visibility=Show(signedIn);
         AccountName.Text = signedIn ? "我的账号" : "登录";
@@ -195,6 +247,9 @@ public sealed partial class MainWindow : Window
             }
             if (closing || revision!=accountRevision || !signedIn || Api.Profile != profileKey) return;
             self = user;
+            EnsureInbox();
+            badgeLifetime = new();
+            _ = PollBadges(user.ID,badgeLifetime.Token);
             if (current != null) UpdateRailAuthor(current);
             AccountFace.ProfilePicture = Card.Image(user.Avatar, 64);
             if (!string.IsNullOrWhiteSpace(user.Name)) AccountName.Text = user.Name;
@@ -251,6 +306,9 @@ public sealed partial class MainWindow : Window
         pageNo = 0;
         hasMore = true;
         profile = null;
+        ProfileBanner.Visibility = Visibility.Collapsed;
+        ProfileCover.ImageSource = null;
+        HeaderTools.VerticalAlignment = ContextAction.VerticalAlignment = VerticalAlignment.Center;
         items.Clear();
         seen.Clear();
 
@@ -263,13 +321,8 @@ public sealed partial class MainWindow : Window
         SettingsScroll.Visibility = Show(target.Method == "Settings");
         if (target.IsInbox)
         {
-            if (inbox == null)
-            {
-                inbox = new();
-                inbox.Navigate += FromMessage;
-                Inbox.Content = inbox;
-            }
-            inbox.Open(target.Method == "Notices");
+            EnsureInbox();
+            inbox!.Open(target.Method == "Notices");
             if (restore != null) RestorePoint(restore.Point);
             return;
         }
@@ -412,8 +465,14 @@ public sealed partial class MainWindow : Window
             var u = restored && own && self!=null ? self : await Api.Call<Profile>(own?"Self":"Profile", new {p.SecUID},ct);
             if (ct.IsCancellationRequested) return;
             profile = u;
-            PageHeading.Text = u.Name;
-            PageNote.Text = $"{u.Works} 作品    {Card.Count(u.Followers)} 粉丝    {Card.Count(u.Liked)} 获赞";
+            PageHeading.Visibility = Visibility.Collapsed;
+            ProfileBanner.Visibility = Visibility.Visible;
+            ProfileAvatar.ProfilePicture = Card.Image(u.Avatar,180);
+            ProfileAvatar.DisplayName = ProfileNickname.Text = u.Name;
+            ProfileCover.ImageSource = Card.Image(u.Cover,1440);
+            ProfileHandle.Text = "抖音号  " + (string.IsNullOrEmpty(u.Handle) ? "—" : u.Handle);
+            RenderStats(u);
+            HeaderTools.VerticalAlignment = ContextAction.VerticalAlignment = VerticalAlignment.Top;
             ContextAction.Visibility = Visibility.Visible;
             ContextAction.Content = "个人资料";
         }

@@ -1157,29 +1157,41 @@ func playURL(top addr, gears []struct {
 	Format string // "dash" for a picture without its sound
 	Addr   addr   `json:"play_addr"`
 }, hevc bool) (string, addr, []Quality) {
-    regular, hdr := make([]PlayGear,0,len(gears)), make([]PlayGear,0)
-    for _,g:=range gears {
-        label:=strings.ToLower(g.Name)
-        if strings.Contains(label,"hdr") || strings.Contains(label,"hlg") || strings.Contains(label,"dolby") {
-            hdr=append(hdr,g)
-        } else {
-            regular=append(regular,g)
-        }
-    }
-    if len(regular)==0 {return selectStreams(top,hdr,hevc)}
-    u,best,qs:=selectStreams(top,regular,hevc)
-    if len(hdr)==0 {return u,best,qs}
-    // Keep HDR-only resolutions but prefer the service's SDR grade at equal size.
-    hu,hbest,hq:=selectStreams(top,hdr,hevc)
-    byName:=map[string]Quality{}
-    for _,q:=range hq {byName[q.Name]=q}
-    for _,q:=range qs {byName[q.Name]=q}
-    qs=nil
-    for _,cl:=range qualityClasses {
-        if q,ok:=byName[cl.name];ok {qs=append(qs,q)}
-    }
-    if u=="" {u,best=hu,hbest}
-    return u,best,qs
+	regular, hdr := make([]PlayGear, 0, len(gears)), make([]PlayGear, 0)
+	for _, g := range gears {
+		label := strings.ToLower(g.Name)
+		if strings.Contains(label, "hdr") || strings.Contains(label, "hlg") || strings.Contains(label, "dolby") {
+			hdr = append(hdr, g)
+		} else {
+			regular = append(regular, g)
+		}
+	}
+	if len(regular) == 0 {
+		return selectStreams(top, hdr, hevc)
+	}
+	u, best, qs := selectStreams(top, regular, hevc)
+	if len(hdr) == 0 {
+		return u, best, qs
+	}
+	// Keep HDR-only resolutions but prefer the service's SDR grade at equal size.
+	hu, hbest, hq := selectStreams(top, hdr, hevc)
+	byName := map[string]Quality{}
+	for _, q := range hq {
+		byName[q.Name] = q
+	}
+	for _, q := range qs {
+		byName[q.Name] = q
+	}
+	qs = nil
+	for _, cl := range qualityClasses {
+		if q, ok := byName[cl.name]; ok {
+			qs = append(qs, q)
+		}
+	}
+	if u == "" {
+		u, best = hu, hbest
+	}
+	return u, best, qs
 }
 
 type PlayGear = struct {
@@ -1321,13 +1333,13 @@ type aweme struct {
 		Origin   addr   `json:"origin_cover"`
 		Wide     addr   `json:"universal_cover_horizontal169_big"`
 		PlayAddr addr   `json:"play_addr"`
-		Gears []struct {
-            PlayGear
-            HDRType json.RawMessage `json:"hdr_type"`
-            IsHDR json.RawMessage `json:"is_hdr"`
-            HDRBit json.RawMessage `json:"hdr_bit"`
-            ByteVC1 int `json:"is_bytevc1"`
-        } `json:"bit_rate"`
+		Gears    []struct {
+			PlayGear
+			HDRType json.RawMessage `json:"hdr_type"`
+			IsHDR   json.RawMessage `json:"is_hdr"`
+			HDRBit  json.RawMessage `json:"hdr_bit"`
+			ByteVC1 int             `json:"is_bytevc1"`
+		} `json:"bit_rate"`
 		Thumbs []media.BigThumb `json:"big_thumbs"` // read 2026-12-07: a 5:57 video had 119 frames of 136×240 every 3.003 s on 5 sheets of 5×5
 	}
 	Mix *struct {
@@ -1495,22 +1507,24 @@ func videos(list []aweme) []Video {
 			out = append(out, v)
 			continue
 		}
-		gears:=make([]PlayGear,0,len(a.Video.Gears))
-        for _,raw:=range a.Video.Gears {
-            g:=raw.PlayGear
-            if raw.ByteVC1==1 {g.H265=1}
-            for _,flag:=range []json.RawMessage{raw.IsHDR,raw.HDRType,raw.HDRBit} {
-                value:=strings.ToLower(strings.Trim(string(flag), "\" "))
-                switch value {
-                case "", "0", "false", "null", "-1", "none", "sdr", "unknown":
-                    continue
-                }
-                g.Name+="_hdr"
-                break
-            }
-            gears=append(gears,g)
-        }
-        play, pa, qs := playURL(a.Video.PlayAddr, gears, true)
+		gears := make([]PlayGear, 0, len(a.Video.Gears))
+		for _, raw := range a.Video.Gears {
+			g := raw.PlayGear
+			if raw.ByteVC1 == 1 {
+				g.H265 = 1
+			}
+			for _, flag := range []json.RawMessage{raw.IsHDR, raw.HDRType, raw.HDRBit} {
+				value := strings.ToLower(strings.Trim(string(flag), "\" "))
+				switch value {
+				case "", "0", "false", "null", "-1", "none", "sdr", "unknown":
+					continue
+				}
+				g.Name += "_hdr"
+				break
+			}
+			gears = append(gears, g)
+		}
+		play, pa, qs := playURL(a.Video.PlayAddr, gears, true)
 		if play == "" {
 			continue
 		}
@@ -2118,6 +2132,7 @@ func (c *Client) Profile(secUID string) (User, error) {
 
 // profile is an account as the profile and the user search give it.
 type profile struct {
+	CoverList    []addr `json:"cover_url"`
 	SecUID       string `json:"sec_uid"`
 	Nickname     string
 	Signature    string
@@ -2145,6 +2160,11 @@ func (p profile) user() User {
 	u := User{ID: p.SecUID, Name: p.Nickname, Signature: p.Signature, Avatar: p.Avatar.first(), Works: p.Works, Saves: p.Saves,
 		Following: p.Following, Followers: p.Followers, Liked: p.Liked, UID: p.UID,
 		Handle: handle, Place: strings.TrimPrefix(p.Place, "IP属地："), FollowStatus: p.FollowStatus}
+	for _, image := range p.CoverList {
+		if u.Cover = image.first(); u.Cover != "" {
+			break
+		}
+	}
 	if p.LiveStatus != 1 || len(p.RoomData) == 0 {
 		return u
 	}
@@ -2449,6 +2469,7 @@ func (c *Client) postsNewer(secUID, strategy string, afterMs, ceilMs, hintSpanMs
 
 // User is an account in a list such as the ones a user follows.
 type User struct {
+	Cover               string
 	ID, Name, Signature string // ID is the sec_uid
 	Avatar              string // the picture's address
 

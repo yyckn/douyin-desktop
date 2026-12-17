@@ -147,6 +147,7 @@ public sealed partial class SearchPrompt
 
 public sealed partial class Profile
 {
+    public string Cover { get; set; } = "";
     public string ID { get; set; } = "";
     public string Name { get; set; } = "";
     public string Signature { get; set; } = "";

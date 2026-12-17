@@ -211,7 +211,7 @@
             <TextBlock x:Name="SignInHint" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center"/>
             <Button Click="Login" Style="{StaticResource AccentButtonStyle}" Content="登录抖音" HorizontalAlignment="Center" MinWidth="108"/>
         </StackPanel>
-        <ProgressBar Grid.Row="2" x:Name="Activity" IsIndeterminate="True" VerticalAlignment="Top" Visibility="Collapsed"/>
+        <ProgressBar Margin="-20,-12,-20,0" IsHitTestVisible="False" x:Name="Activity" IsIndeterminate="True" VerticalAlignment="Top" Visibility="Collapsed"/>
     </Grid>
 </UserControl>
 
