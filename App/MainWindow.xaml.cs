@@ -307,7 +307,7 @@ public sealed partial class MainWindow : Window
         hasMore = true;
         profile = null;
         ProfileBanner.Visibility = Visibility.Collapsed;
-        ProfileCover.ImageSource = null;
+        ProfileCover.Source = null;
         HeaderTools.VerticalAlignment = ContextAction.VerticalAlignment = VerticalAlignment.Center;
         items.Clear();
         seen.Clear();
@@ -469,7 +469,7 @@ public sealed partial class MainWindow : Window
             ProfileBanner.Visibility = Visibility.Visible;
             ProfileAvatar.ProfilePicture = Card.Image(u.Avatar,180);
             ProfileAvatar.DisplayName = ProfileNickname.Text = u.Name;
-            ProfileCover.ImageSource = Card.Image(u.Cover,1440);
+            ProfileCover.Source = Card.Image(u.Cover,1440);
             ProfileHandle.Text = "抖音号  " + (string.IsNullOrEmpty(u.Handle) ? "—" : u.Handle);
             RenderStats(u);
             HeaderTools.VerticalAlignment = ContextAction.VerticalAlignment = VerticalAlignment.Top;
@@ -596,6 +596,7 @@ public sealed partial class MainWindow : Window
         // In Minimal mode WinUI places its menu toggle over the content.
         SettingsScroll.Margin = new(0,args.NewSize.Width < Nav.CompactModeThresholdWidth ? 44 : 0,0,0);
         Browse.Padding = narrow ? new(12,12,8,8) : new(24,18,18,12);
+        ProfileBackdrop.Margin = new(-Browse.Padding.Left, -Browse.Padding.Top, -Browse.Padding.Right, 0);
         LayoutHeader();
         PageNote.Visibility = Show(!narrow);
         FinishPanelMotion();

@@ -84,17 +84,21 @@
     <Border x:Name="FeedSurface" Background="#08090B" Visibility="Collapsed"/>
     <Grid x:Name="Browse" Visibility="Collapsed" RowDefinitions="Auto,Auto,*,Auto" Padding="24,18,18,12" RowSpacing="10">
      <Grid x:Name="PageHeader" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
-      <Grid x:Name="ProfileBanner" Grid.ColumnSpan="5" Height="152" CornerRadius="12" Visibility="Collapsed" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
-       <Rectangle Opacity="0.30"><Rectangle.Fill><ImageBrush x:Name="ProfileCover" Stretch="UniformToFill" AlignmentX="Right"/></Rectangle.Fill></Rectangle>
-       <Rectangle>
-        <Rectangle.Fill>
-         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-          <GradientStop Offset="0" Color="{ThemeResource SolidBackgroundFillColorBase}"/>
-          <GradientStop Offset="0.5" Color="Transparent"/>
-          <GradientStop Offset="1" Color="Transparent"/>
-         </LinearGradientBrush>
-        </Rectangle.Fill>
-       </Rectangle>
+      <Grid x:Name="ProfileBanner" Grid.ColumnSpan="5" Height="152" Visibility="Collapsed">
+       <Grid x:Name="ProfileBackdrop" Margin="-24,-18,-18,0" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" IsHitTestVisible="False">
+        <Grid HorizontalAlignment="Right">
+         <Image x:Name="ProfileCover" Stretch="Uniform" HorizontalAlignment="Right" Opacity="0.30"/>
+         <Rectangle>
+          <Rectangle.Fill>
+           <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Offset="0" Color="{ThemeResource SolidBackgroundFillColorBase}"/>
+            <GradientStop Offset="0.5" Color="Transparent"/>
+            <GradientStop Offset="1" Color="Transparent"/>
+           </LinearGradientBrush>
+          </Rectangle.Fill>
+         </Rectangle>
+        </Grid>
+       </Grid>
        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" Padding="16">
         <PersonPicture x:Name="ProfileAvatar" Width="84" Height="84" VerticalAlignment="Top"/>
         <StackPanel Grid.Column="1" Spacing="6">
