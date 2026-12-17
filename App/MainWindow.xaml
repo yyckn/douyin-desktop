@@ -8,18 +8,33 @@
     <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
     <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
    </Style>
+   <DataTemplate x:Key="UserResult" x:DataType="local:Card">
+    <Grid ColumnDefinitions="Auto,*" Padding="12,8" ColumnSpacing="14">
+     <PersonPicture Width="52" Height="52" ProfilePicture="{x:Bind Poster}" DisplayName="{x:Bind Title}"/>
+     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+      <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+      <TextBlock Text="{x:Bind Subtitle}" Style="{StaticResource Secondary}"/>
+     </StackPanel>
+    </Grid>
+   </DataTemplate>
    <DataTemplate x:Key="Tile" x:DataType="local:Card">
     <Grid RowDefinitions="*,Auto" Padding="4,4,4,10" RowSpacing="9" ToolTipService.ToolTip="{x:Bind Title}">
      <Grid CornerRadius="8" Background="{ThemeResource ControlFillColorSecondaryBrush}">
       <FontIcon Glyph="{x:Bind Glyph}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" FontSize="30"/>
       <Image Source="{x:Bind TilePoster}" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw"/>
+      <Border VerticalAlignment="Bottom" HorizontalAlignment="Left" Padding="6,2" Margin="6" Background="#B0000000" CornerRadius="4" Visibility="{x:Bind LikesVisible}">
+       <StackPanel Orientation="Horizontal" Spacing="4">
+        <FontIcon Glyph="&#xEB52;" FontSize="12" Foreground="White"/>
+        <TextBlock Text="{x:Bind LikesLabel}" FontSize="12" Foreground="White"/>
+       </StackPanel>
+      </Border>
       <Border VerticalAlignment="Bottom" HorizontalAlignment="Right" Background="#AF141414" Padding="6,2" Margin="8" CornerRadius="4" Visibility="{x:Bind BadgeVisibility}">
        <TextBlock Text="{x:Bind Badge}" Foreground="White" FontSize="12"/>
       </Border>
      </Grid>
      <Grid Grid.Row="1" ColumnDefinitions="Auto,*" RowDefinitions="42,20" ColumnSpacing="9">
       <PersonPicture Width="32" Height="32" Margin="0,4,0,0" VerticalAlignment="Top" ProfilePicture="{x:Bind Portrait}" DisplayName="{x:Bind Subtitle}" Visibility="{x:Bind FaceVisibility}"/>
-      <TextBlock Grid.Column="1" Text="{x:Bind Title}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2" FontWeight="SemiBold"/>
+      <TextBlock Grid.Column="1" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2"><Run Text="{x:Bind Title}" FontWeight="SemiBold"/><Run Text="{x:Bind PublishDate}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></TextBlock>
       <TextBlock Grid.Column="1" Grid.Row="1" Text="{x:Bind Subtitle}" Style="{StaticResource Secondary}"/>
      </Grid>
     </Grid>
@@ -110,7 +125,7 @@
        </Grid>
       </Grid>
       <TextBlock x:Name="PageHeading" Text="精选" Style="{ThemeResource TitleTextBlockStyle}" VerticalAlignment="Center" MaxWidth="240" TextTrimming="CharacterEllipsis"/>
-      <TextBlock x:Name="SearchHeading" Grid.ColumnSpan="2" Style="{ThemeResource TitleTextBlockStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"><Run x:Name="SearchTerm" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/><Run Text="的搜索结果"/></TextBlock>
+      <TextBlock x:Name="SearchHeading" Grid.ColumnSpan="2" Style="{ThemeResource TitleTextBlockStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"><Run x:Name="SearchTerm" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/><Run Text=" 的搜索结果"/></TextBlock>
       <TextBlock x:Name="PageNote" Grid.Column="1" Style="{StaticResource Secondary}" VerticalAlignment="Center" Margin="4,5,0,0"/>
       <Button Grid.Column="2" x:Name="ContextAction" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed" Click="ContextClick"/>
       <Button Grid.Column="3" x:Name="ChooseFolder" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed" Click="BrowseLocal" Content="打开文件夹"/>

@@ -507,7 +507,9 @@ public sealed partial class MainWindow : Window
         pageToken = new();
         inbox?.Stop();
         page = target;
+        Tiles.ItemTemplate=(DataTemplate)Root.Resources[target.Method=="SearchUsers" ? "UserResult" : "Tile"];
         ClosePageSearch();
+        PageFind.Visibility=Show(!target.IsSearch);
         ResizeTiles(Tiles.ActualWidth);
         TitleBack.IsEnabled = history.Count > 0;
         busy = false;
@@ -871,6 +873,12 @@ public sealed partial class MainWindow : Window
     {
         if (Tiles.ItemsPanelRoot is not ItemsWrapGrid wrap) return;
         double width = Math.Max(140,viewport - 16);
+        if(page.Method=="SearchUsers")
+        {
+            wrap.ItemWidth=Math.Floor(width);
+            wrap.ItemHeight=80;
+            return;
+        }
         int count = Math.Max(1, (int)(width / (width < 670 ? 184 : 216)));
         wrap.ItemWidth = Math.Floor(width/count);
         wrap.ItemHeight = Math.Round((wrap.ItemWidth - 16) * (page.Method=="Picks" ? .68 : 4d/3)) + 93;
@@ -912,39 +920,65 @@ public sealed partial class MainWindow : Window
     {
         if(SearchBox.Text.Length!=0 || SearchBox.FocusState==FocusState.Unfocused &&
            FocusManager.GetFocusedElement(Root.XamlRoot) is not TextBox) return;
-        var suggestions=new List<object>();
-        if(prefs.SearchHistory.TryGetValue(Api.Profile,out var history) && history.Count>0)
+        var history=prefs.SearchHistory.GetValueOrDefault(Api.Profile);
+        bool hasHistory=history?.Count>0;
+        SearchBox.ItemsSource=hot;
+        SearchBox.IsSuggestionListOpen=hot.Length>0 || hasHistory;
+        DispatcherQueue.TryEnqueue(()=>
         {
-            var header=new StackPanel {Spacing=5,Width=Math.Max(120,SearchBox.ActualWidth-48)};
-            var clear=new Button { Content="清空搜索历史",Style=(Style)Application.Current.Resources["SubtleButtonStyle"] };
-            clear.Click+=(_,_)=>{
-                prefs.SearchHistory.Remove(Api.Profile);
-                prefs.Save();
-                SearchBox.ItemsSource=hot;
-                SearchBox.IsSuggestionListOpen=hot.Length>0;
-            };
-            header.Children.Add(clear);
-            var tags=new VariableSizedWrapGrid { Orientation=Orientation.Horizontal,ItemWidth=106,ItemHeight=36 };
-            foreach(var term in history.Take(12))
+            if(SearchBox.Text.Length!=0 || !SearchBox.IsSuggestionListOpen) return;
+            if(FindSuggestions(SearchBox) is not ListView list) return;
+            historyList=list;
+            var header=new StackPanel {Spacing=7,Margin=new(12,8,12,4)};
+            if(hasHistory)
             {
-                var tag=new Button { Content=new TextBlock {Text=term,TextTrimming=TextTrimming.CharacterEllipsis},
-                    CornerRadius=new(15),Padding=new(10,3,10,3),MaxWidth=101 };
-                ToolTipService.SetToolTip(tag,term);
-                tag.Click+=(_,_)=>{
-                    SearchBox.IsSuggestionListOpen=false;
-                    SearchBox.Text=term;
-                    RememberTerm(term);
-                    Run(()=>Search(term));
+                header.Children.Add(new TextBlock {Text="搜索历史",FontWeight=Microsoft.UI.Text.FontWeights.SemiBold});
+                var row=new StackPanel {Orientation=Orientation.Horizontal,Spacing=6};
+                header.Children.Add(row);
+                double used=0, available=Math.Max(96,SearchBox.ActualWidth-48);
+                foreach(var term in history!.Take(12))
+                {
+                    var tag=new Button { Content=new TextBlock {Text=term,TextTrimming=TextTrimming.CharacterEllipsis},
+                        CornerRadius=new(15),Padding=new(10,3,10,3),MaxWidth=Math.Min(available,180) };
+                    ToolTipService.SetToolTip(tag,term);
+                    tag.Click+=(_,_)=>{
+                        SearchBox.IsSuggestionListOpen=false;
+                        SearchBox.Text=term;
+                        RememberTerm(term);
+                        Run(()=>Search(term));
+                    };
+                    tag.Measure(new Windows.Foundation.Size(available,40));
+                    if(used>0 && used+tag.DesiredSize.Width>available)
+                    {
+                        row=new StackPanel {Orientation=Orientation.Horizontal,Spacing=6};
+                        header.Children.Add(row);
+                        used=0;
+                    }
+                    row.Children.Add(tag);
+                    used+=tag.DesiredSize.Width+6;
+                }
+                var clear=new Button { Content="清空搜索历史",Style=(Style)Application.Current.Resources["SubtleButtonStyle"] };
+                clear.Click+=(_,_)=>{
+                    prefs.SearchHistory.Remove(Api.Profile);
+                    prefs.Save();
+                    list.Header=null;
+                    ShowSearchHome();
                 };
-                tags.Children.Add(tag);
+                header.Children.Add(clear);
             }
-            header.Children.Add(tags);
-            header.Children.Add(new TextBlock { Text="抖音热搜",FontWeight=Microsoft.UI.Text.FontWeights.SemiBold });
-            suggestions.Add(header);
-        }
-        suggestions.AddRange(hot);
-        SearchBox.ItemsSource=suggestions;
-        SearchBox.IsSuggestionListOpen=suggestions.Count>0;
+            if(hot.Length>0) header.Children.Add(new TextBlock { Text="抖音热搜",FontWeight=Microsoft.UI.Text.FontWeights.SemiBold });
+            list.Header=header;
+        });
+    }
+    ListView? historyList;
+    static ListView? FindSuggestions(DependencyObject node)
+    {
+        if(node is ListView list) return list;
+        if(node is Microsoft.UI.Xaml.Controls.Primitives.Popup popup && popup.Child!=null)
+            return FindSuggestions(popup.Child);
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)
+            if(FindSuggestions(VisualTreeHelper.GetChild(node,i)) is { } found) return found;
+        return null;
     }
     void RememberTerm(string term)
     {
@@ -971,6 +1005,7 @@ public sealed partial class MainWindow : Window
     }
     async void Suggest(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
+        if(historyList!=null && sender.Text.Length!=0) historyList.Header=null;
         if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
         suggestToken.Cancel();
         suggestToken=new();

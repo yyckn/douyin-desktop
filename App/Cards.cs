@@ -11,8 +11,11 @@ public sealed class Card
     public string Key => Video?.ID ?? User?.ID ?? Series?.ID ?? "";
     public string Title => Video is { Desc.Length: > 0 } v ? v.Desc.Trim() : Video?.Author ?? User?.Name ?? Series?.Name ?? "";
     public string Subtitle => Video is { } v
-        ? v.Local ? "本地视频" : v.Author + (v.Likes > 0 ? $"   ·   {Count(v.Likes)} 赞" : "")
+        ? v.Local ? "本地视频" : v.Author
         : User is { } u ? $"{Count(u.Followers)} 粉丝   ·   {Count(u.Works)} 作品" : Series?.Author ?? "";
+    public Visibility LikesVisible => Video is { Local:false, Live:null } ? Visibility.Visible : Visibility.Collapsed;
+    public string LikesLabel => Video is { } v ? Count(v.Likes) : "";
+    public string PublishDate => Video is { Created.Year: > 1971, Live:null } v ? $"  {v.Created.LocalDateTime:M月d日}" : "";
     public string Badge => Video?.Live is { } live ? "直播中  " + live.Viewers :
         Video?.Album is { } a ? $"图文  {a.Photos.Length}" :
         Video is { Duration: > 0 } v ? FormatTime(v.Duration) :
