@@ -348,7 +348,7 @@
       <Border.RenderTransform><TranslateTransform x:Name="DrawerOffset"/></Border.RenderTransform>
       <Border.Resources>
        <Style x:Key="DrawerStyle" TargetType="Border"><Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}"/></Style>
-       <Style x:Key="SideStyle" TargetType="Border"><Setter Property="Background" Value="Transparent"/></Style>
+       <Style x:Key="SideStyle" TargetType="Border"><Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}"/></Style>
       
        <DataTemplate x:Key="CommentSearchTemplate">
         <Grid ColumnDefinitions="Auto,Auto,*">
@@ -367,9 +367,8 @@
        </Style>
       </Border.Resources>
       <Grid x:Name="AsideContent" HorizontalAlignment="Left" RowDefinitions="Auto,*,Auto,Auto" Padding="12,3,12,14" RowSpacing="8">
-       <Border Grid.Row="1" Grid.RowSpan="3" Background="{ThemeResource LayerFillColorDefaultBrush}" Margin="-12,-4,-12,-14" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" IsHitTestVisible="False"/>
        <Grid ColumnDefinitions="*,Auto,Auto">
-        <TabView Background="Transparent" x:Name="SideTabs" IsAddTabButtonVisible="False" CanDragTabs="False" CanReorderTabs="False"
+        <TabView x:Name="SideTabs" IsAddTabButtonVisible="False" CanDragTabs="False" CanReorderTabs="False"
                  TabWidthMode="SizeToContent" SelectionChanged="SideTabChanged" VerticalAlignment="Center">
          <TabView.Resources>
           <x:Double x:Key="TabViewItemMinWidth">48</x:Double>
