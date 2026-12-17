@@ -1,15 +1,15 @@
 # 抖音 Desktop
 
-面向 Windows x64 的非官方抖音客户端。使用 WinUI 3 构建界面，以 Windows 原生媒体播放器播放视频，由 Go 核心处理数据和媒体请求。仅支持抖音，不含 TikTok。
+面向 Windows x64 的非官方抖音客户端。使用 WinUI 3 构建界面，以 Windows 原生媒体播放器播放视频，由 Go 核心处理数据和媒体请求。
 
-[首版功能与更新日志](CHANGELOG.md) · [问题反馈](https://github.com/yyckn/douyin-desktop/issues) · [开源协议](LICENSE)
+[问题反馈](https://github.com/yyckn/douyin-desktop/issues) · [开源协议](LICENSE)
 
-![抖音 Desktop 深色主题下的精选页，展示左侧导航、分类标签和视频列表](docs/images/Douyin_Desktop-introduce-1.png)
+![抖音 Desktop 使用界面](docs/images/Douyin_Desktop-introduce-1.png)
 
 ## 安装与使用
 
-1. 使用 Windows 10 2004（19041）或更新版本，安装 [.NET 10 Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0)。登录和验证等功能需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
-2. 运行 `Douyin_Desktop-Setup-v1.0.0-x64.exe`，通过桌面或开始菜单的「抖音 Desktop」打开。源码用户可按下文构建安装包。
+1. 支持 Windows 10 1904（19041）或更新版本，安装前需要系统包含 [.NET 10 Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0)。登录和验证等功能需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+2. 运行 `Douyin_Desktop-Setup-*.exe`，通过桌面或开始菜单的「抖音 Desktop」打开。源码用户可按下文构建安装包。
 3. 默认打开推荐页。滚轮或上下滑动换片，双击点赞。在设置中可修改启动页、快捷键、默认清晰度和双击操作。
 
 ## 功能
