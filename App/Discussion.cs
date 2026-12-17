@@ -172,6 +172,7 @@ public sealed partial class MainWindow
     private void ClearThread()
     {
         Aside.Visibility = Visibility.Collapsed;
+        UpdateAsideBackdrop(0);
         ClearSideLists();
         Thread.Items.Clear();
         Thread.Header = Thread.Footer = null;

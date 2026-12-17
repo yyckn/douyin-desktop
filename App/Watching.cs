@@ -300,6 +300,7 @@ public sealed partial class MainWindow
         Aside.Width = panelWidth;
         AsideContent.Width = Math.Max(0, panelWidth-1);
         Aside.HorizontalAlignment = HorizontalAlignment.Right;
+        UpdateAsideBackdrop(Aside.ActualWidth);
         if (current!=null)
         {
             var pane = immersive ? 0 : Nav.DisplayMode==NavigationViewDisplayMode.Expanded && Nav.IsPaneOpen ? Nav.OpenPaneLength : Nav.CompactPaneLength;
@@ -310,6 +311,19 @@ public sealed partial class MainWindow
             AuthorButton.MaxWidth = Math.Clamp(available-150, 72, 208);
         }
     }
+    // Keep the workspace layer behind the player, including while the pane animates.
+    void AsideSizeChanged(object sender, SizeChangedEventArgs args) => UpdateAsideBackdrop(args.NewSize.Width);
+
+    void UpdateAsideBackdrop(double width)
+    {
+        if (AsideBodyFill == null) return;
+        bool expose = !bottomDrawer && Aside.Visibility == Visibility.Visible && SideTabs.Visibility == Visibility.Visible;
+        WorkspaceFill.Margin = new(0,0,expose ? width : 0,0);
+        AsideBodyFill.Visibility = Show(expose);
+        if (!bottomDrawer && !expose && Aside.Visibility == Visibility.Visible)
+            Aside.Style = (Style)Aside.Resources["LivePaneStyle"];
+    }
+
     bool bottomDrawer;
     void WatchLayoutChanged(object sender, SizeChangedEventArgs args)
     {
