@@ -8,6 +8,8 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Windows.System;
 
+using System.Runtime.InteropServices.WindowsRuntime;
+
 namespace MyDouyin;
 public sealed partial class MainWindow : Window
 {
@@ -28,8 +30,87 @@ public sealed partial class MainWindow : Window
     CancellationTokenSource? badgeLifetime;
     int noticeGeneration;
 
-    void RenderStats(Profile u) => ProfileStats.Text =
-        $"作品 {Card.Count(u.Works)}    关注 {Card.Count(u.Following)}    粉丝 {Card.Count(u.Followers)}    获赞 {Card.Count(u.Liked)}";
+    void RenderStats(Profile u)
+    {
+        ProfileStats.Inlines.Clear();
+        void AddStat(string label, int value)
+        {
+            ProfileStats.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = label + "\u00a0" });
+            ProfileStats.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run {
+                Text = Card.Count(value), FontWeight = Microsoft.UI.Text.FontWeights.Bold });
+        }
+        AddStat("作品", u.Works);
+        AddStat("    关注", u.Following);
+        AddStat("    粉丝", u.Followers);
+        AddStat("    获赞", u.Liked);
+        ProfileBio.Text = u.Signature?.Trim() ?? "";
+        ProfileBio.Visibility = Show(ProfileBio.Text.Length > 0);
+    }
+
+    void OpenProfileSite(object sender, RoutedEventArgs e)
+    {
+        if (profile is not { } user) return;
+        var id = string.IsNullOrWhiteSpace(user.ID) ? page.SecUID : user.ID;
+        var url = string.IsNullOrWhiteSpace(id) ? "https://www.douyin.com/user/self"
+            : "https://www.douyin.com/user/" + Uri.EscapeDataString(id);
+        Run(async () => { await Windows.System.Launcher.LaunchUriAsync(new Uri(url)); });
+    }
+
+    void ProfileBackdropSized(object sender, SizeChangedEventArgs e) => SizeProfileImage();
+    void ProfileImageOpened(object sender, RoutedEventArgs e) => SizeProfileImage();
+
+    async Task LoadProfileCover(Uri uri, Profile user, CancellationToken token)
+    {
+        try
+        {
+            using var input = await Windows.Storage.Streams.RandomAccessStreamReference.CreateFromUri(uri).OpenReadAsync().AsTask(token);
+            var decoder = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(input).AsTask(token);
+            var transform = new Windows.Graphics.Imaging.BitmapTransform();
+            if (decoder.PixelWidth > 1600)
+            {
+                transform.ScaledWidth = 1600;
+                transform.ScaledHeight = Math.Max(1u, (uint)(1600d * decoder.PixelHeight / decoder.PixelWidth));
+            }
+            var data = await decoder.GetPixelDataAsync(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
+                Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied, transform,
+                Windows.Graphics.Imaging.ExifOrientationMode.IgnoreExifOrientation,
+                Windows.Graphics.Imaging.ColorManagementMode.ColorManageToSRgb).AsTask(token);
+            int width = (int)(transform.ScaledWidth == 0 ? decoder.PixelWidth : transform.ScaledWidth);
+            int height = (int)(transform.ScaledHeight == 0 ? decoder.PixelHeight : transform.ScaledHeight);
+            var pixels = data.DetachPixelData();
+            await Task.Run(() =>
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    double alpha = .30 * Math.Min(1, 2d * x / width);
+                    for (int i = x * 4; i < pixels.Length; i += width * 4)
+                        for (int channel = 0; channel < 4; channel++)
+                            pixels[i+channel] = (byte)Math.Round(pixels[i+channel] * alpha);
+                }
+            }, token);
+            if (token.IsCancellationRequested || profile != user) return;
+            var bitmap = new Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap(width,height);
+            using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(pixels);
+            bitmap.Invalidate();
+            ProfileCover.Source = bitmap;
+            SizeProfileImage();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+    }
+
+    void SizeProfileImage()
+    {
+        if (ProfileCover?.Source is not Microsoft.UI.Xaml.Media.Imaging.BitmapSource image ||
+            image.PixelHeight <= 0 || image.PixelWidth <= 0) return;
+        double w = ProfileBackdrop.ActualWidth, h = ProfileBackdrop.ActualHeight;
+        if (w <= 0 || h <= 0) return;
+        double ratio = Math.Min(w / image.PixelWidth, h / image.PixelHeight);
+        ProfileCover.Width = image.PixelWidth * ratio;
+        ProfileCover.Height = image.PixelHeight * ratio;
+        Canvas.SetLeft(ProfileCover, w - ProfileCover.Width);
+        Canvas.SetTop(ProfileCover, (h - ProfileCover.Height) / 2);
+    }
 
     void EnsureInbox()
     {
@@ -308,7 +389,7 @@ public sealed partial class MainWindow : Window
         profile = null;
         ProfileBanner.Visibility = Visibility.Collapsed;
         ProfileCover.Source = null;
-        HeaderTools.VerticalAlignment = ContextAction.VerticalAlignment = VerticalAlignment.Center;
+        HeaderTools.Visibility = Visibility.Visible;
         items.Clear();
         seen.Clear();
 
@@ -469,12 +550,16 @@ public sealed partial class MainWindow : Window
             ProfileBanner.Visibility = Visibility.Visible;
             ProfileAvatar.ProfilePicture = Card.Image(u.Avatar,180);
             ProfileAvatar.DisplayName = ProfileNickname.Text = u.Name;
-            ProfileCover.Source = Card.Image(u.Cover,1440);
+            ProfileCover.Source = null;
+            if (!string.IsNullOrWhiteSpace(u.Cover))
+            {
+                var original = Card.Image(u.Cover,1440);
+                if (original?.UriSource is { } uri) _ = LoadProfileCover(uri, u, ct);
+            }
             ProfileHandle.Text = "抖音号  " + (string.IsNullOrEmpty(u.Handle) ? "—" : u.Handle);
             RenderStats(u);
-            HeaderTools.VerticalAlignment = ContextAction.VerticalAlignment = VerticalAlignment.Top;
-            ContextAction.Visibility = Visibility.Visible;
-            ContextAction.Content = "个人资料";
+            HeaderTools.Visibility = Visibility.Collapsed;
+            ContextAction.Visibility = Visibility.Collapsed;
         }
     }
 
