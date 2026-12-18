@@ -1,6 +1,6 @@
 # 抖音 Desktop
 
-面向 Windows x64 的非官方抖音客户端。使用 WinUI 3 构建界面，以 Windows 原生媒体播放器播放视频，由 Go 核心处理数据和媒体请求。
+面向 Windows x64 的非官方抖音客户端。使用 WinUI 3 构建界面，支持 libmpv 和 Windows 原生播放引擎，由 Go 核心处理数据和媒体请求。
 
 [问题反馈](https://github.com/yyckn/douyin-desktop/issues) · [开源协议](LICENSE)
 
@@ -45,7 +45,7 @@ Set-Location douyin-desktop
 
 实验安装包输出到 `dist\libmpv-test`，与普通版共用安装位置和用户数据。仅供本地测试，公开分发前需核对该构建中 libmpv、FFmpeg 及其依赖的许可和源码提供要求。
 
-在「设置 → 播放 → 播放引擎」选择 Windows 原生（默认）或 libmpv，下次打开视频时生效。直播、图文和独立音轨回放仍用 Windows 原生。libmpv 出错或长时间无画面时，本条视频会尝试切回原生引擎。对比时可用同一视频和清晰度，按日志中的 `play.engine`、`play.first_frame`、`play.playing` 和 `play.fallback` 核对实际引擎、首帧时间和回退情况。
+在「设置 → 播放 → 播放引擎」选择「libmpv（高性能）」或「Windows原生（兼容性好）」，下次打开视频时生效。含 libmpv 的版本默认使用 libmpv，升级时保留已保存的引擎设置。直播、图文和独立音轨回放仍用 Windows 原生。libmpv 出错或长时间无画面时，本条视频会尝试切回原生引擎。对比时可用同一视频和清晰度，按日志中的 `play.engine`、`play.first_frame`、`play.playing` 和 `play.fallback` 核对实际引擎、首帧时间和回退情况。
 
 ## 数据与隐私
 
