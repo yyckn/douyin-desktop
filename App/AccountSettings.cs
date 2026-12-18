@@ -511,11 +511,13 @@ public sealed partial class MainWindow
     void AboutSettings()
     {
         var aboutActions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
-        aboutActions.Children.Add(ActionButton("项目地址",()=>Run(async ()=>
+        var projectLink=ActionButton("项目地址",()=>Run(async ()=>
         {
             if(!await Windows.System.Launcher.LaunchUriAsync(new Uri("https://github.com/yyckn/douyin-desktop/")))
                 Toast("无法打开项目地址，请检查默认浏览器设置");
-        })));
+        }));
+        projectLink.ContentTemplate=(DataTemplate)Root.Resources["GitHubLinkContent"];
+        aboutActions.Children.Add(projectLink);
         aboutActions.Children.Add(ActionButton("开源许可",()=>Run(async ()=>
         {
             var txt = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"NOTICE"));
