@@ -50,6 +50,7 @@ public sealed partial class PlayerView : UserControl
     {
         Stop();
         current = video;
+        retriedStall = false;
         stableScreen = feed && video.Live == null && video.Album == null;
         videoAspect = stableScreen && video.W > 0 && video.H > 0 ? (double)video.W / video.H : 0;
         duration = video.Duration / Nanoseconds;
@@ -152,7 +153,14 @@ public sealed partial class PlayerView : UserControl
         Failure.Visibility = Visibility.Collapsed;
         resumeAt = LiveNow ? 0 : position;
         remaining.Clear();
-        foreach (var url in definitions[index].Urls.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct())
+        // Keep backup addresses for the selected rendition ahead of lower qualities.
+        var urls = definitions[index].Urls.AsEnumerable();
+        if (!LiveNow && index > 0 && definitions[index].Name is not ("4K" or "2K"))
+        {
+            var lower = definitions.Skip(index+1).Where(d => d.Name is "1080P" or "720P" or "540P");
+            urls = urls.Concat(lower.SelectMany(d => d.Urls));
+        }
+        foreach (var url in urls.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct())
             remaining.Enqueue(url);
         OpenNext();
     }
@@ -221,12 +229,23 @@ public sealed partial class PlayerView : UserControl
         ReleasePlayer();
         ready = false;
         bufferStart = Now;
+        activeAddress = null;
         while (remaining.TryDequeue(out var address))
         {
             if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
                 !(uri.Scheme is "https" or "http" || uri.IsFile && current?.Local == true)) continue;
             try
             {
+                activeAddress = address;
+                if (!LiveNow && !Album && quality>0 && !definitions[quality].Urls.Contains(address))
+                {
+                    int fallback=definitions.FindIndex(1, d=>d.Urls.Contains(address));
+                    if(fallback>0)
+                    {
+                        quality=fallback;
+                        DefinitionText.Text=selectedResolution=definitions[fallback].Name;
+                    }
+                }
                 if (!LiveNow && !Album && uri.Host == "www.douyin.com" &&
                     uri.AbsolutePath.StartsWith("/aweme/", StringComparison.Ordinal))
                 {
@@ -253,6 +272,7 @@ public sealed partial class PlayerView : UserControl
     {
         if (player != sender || current == null) return;
         ready = true;
+        ResetClockWatch();
         failed = false;
         bufferStart = 0;
         Spinner.IsActive = false;
@@ -264,7 +284,6 @@ public sealed partial class PlayerView : UserControl
                 duration = length;
             RedrawChapters();
         }
-        bool prime = stableScreen && !listening && resumeAt <= 0;
         if (resumeAt > 0 && sender.PlaybackSession.CanSeek)
             sender.PlaybackSession.Position = TimeSpan.FromSeconds(resumeAt);
         resumeAt = 0;
@@ -272,39 +291,71 @@ public sealed partial class PlayerView : UserControl
         ApplyListening();
         if (current.ReplayAudioURLs.Length > 0) OpenReplayTrack();
         if (paused) return;
-        if (prime)
-        {
-            Screen.UpdateLayout();
-            if (player != sender || !ready || paused) return;
-        }
         // MediaOpened may run before the first layout of the video element.
         // A delayed size event must never start a replaced or paused source.
         if (!Album && !listening && (Screen.ActualWidth <= 0 || Screen.ActualHeight <= 0))
             Screen.SizeChanged += StartAfterLayout;
-        else if (prime) StartVideo(sender);
-        else sender.Play();
+        else StartVideo(sender);
     });
 
-    private async void StartVideo(MediaPlayer sender)
+    // Let Media Foundation schedule the first sample on its own clock.
+    // Stepping a paused network source before Play can leave video waiting for a seek.
+    private void StartVideo(MediaPlayer sender)
     {
-        var session = sender.PlaybackSession;
-        // Prime the paused decoder before the audio clock starts. Bound the
-        // wait for streams that do not report a position change on frame step.
-        if (session.CanSeek && session.Position == TimeSpan.Zero &&
-            session.PlaybackState == MediaPlaybackState.Paused)
+        if (sender == player && ready && !paused) sender.Play();
+    }
+
+    private long lastAdvance;
+    private double lastMediaTime;
+    private bool retriedStall;
+    private string? activeAddress;
+
+    private void ResetClockWatch()
+    {
+        lastAdvance = Now;
+        lastMediaTime = position;
+    }
+
+    private void PlaybackDiagnostic(string reason)
+    {
+        var message = $"{DateTime.UtcNow:O} {reason} at {position:F1}s, quality {quality}, remaining {remaining.Count}\n";
+        _ = Task.Run(() =>
         {
             try
             {
-                sender.StepForwardOneFrame();
-                for (int i = 0; i < 5 && session.Position == TimeSpan.Zero; i++)
-                {
-                    await Task.Delay(16);
-                    if (player != sender || paused || !ready) return;
-                }
+                var path = System.IO.Path.Combine(App.Folder, "playback-errors.log");
+                if (File.Exists(path) && new FileInfo(path).Length > 131072) File.WriteAllText(path, message);
+                else File.AppendAllText(path, message);
             }
-            catch (Exception) { /* Frame stepping is optional for some sources. */ }
+            catch (Exception) { }
+        });
+    }
+
+    private bool RecoverStall(MediaPlaybackState state)
+    {
+        if (paused || dragging || !ready || Album || LiveNow || failed || player == null)
+        {
+            ResetClockWatch();
+            return false;
         }
-        if (player == sender && ready && !paused) sender.Play();
+        var session = player.PlaybackSession;
+        var time = session.Position.TotalSeconds;
+        if (Math.Abs(time - lastMediaTime) >= .05)
+        {
+            lastMediaTime = time;
+            lastAdvance = Now;
+            return false;
+        }
+        if (Now - lastAdvance < (state == MediaPlaybackState.Buffering ? 8000 : 5500)) return false;
+        PlaybackDiagnostic("stalled " + state);
+        resumeAt = Math.Max(position,time);
+        if (!retriedStall && activeAddress != null && remaining.Count == 0)
+        {
+            retriedStall = true;
+            remaining.Enqueue(activeAddress);
+        }
+        OpenNext();
+        return true;
     }
 
     private void StartAfterLayout(object sender, SizeChangedEventArgs args)
@@ -331,7 +382,8 @@ public sealed partial class PlayerView : UserControl
     private void Failed(MediaPlayer sender, MediaPlayerFailedEventArgs args) => DispatcherQueue.TryEnqueue(() =>
     {
         if (player != sender) return;
-        if (!LiveNow && !Album) resumeAt = position;
+        PlaybackDiagnostic($"media error {args.Error} {args.ExtendedErrorCode?.HResult:X8}");
+        if (!LiveNow && !Album && ready) resumeAt = position;
         if (args.ExtendedErrorCode?.HResult == unchecked((int)0xC00D5212) && FallbackFromUhd()) return;
         if (direct != null) _ = WithReferrer(direct);
         else OpenNext();
@@ -472,6 +524,7 @@ public sealed partial class PlayerView : UserControl
         {
             var state = player.PlaybackSession.PlaybackState;
             SyncAudio();
+            if (RecoverStall(state)) return;
             if (!ready || state == MediaPlaybackState.Buffering)
             {
                 if (bufferStart == 0) bufferStart = now;
@@ -523,6 +576,7 @@ public sealed partial class PlayerView : UserControl
     private void Pause(bool pause)
     {
         paused = pause;
+        ResetClockWatch();
         FreezeBullets(pause);
         previousTick = Now;
         if (pause) { player?.Pause(); audio?.Pause(); Spinner.IsActive = false; }
@@ -534,6 +588,7 @@ public sealed partial class PlayerView : UserControl
 
     public void Seek(double seconds)
     {
+        ResetClockWatch();
         if (LiveNow || current == null || !double.IsFinite(seconds)) return;
         position = Math.Clamp(seconds, 0, Math.Max(0, duration - .001));
         if (Album) ShowPhoto((int)(position / PhotoSeconds));
