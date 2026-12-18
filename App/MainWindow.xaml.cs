@@ -312,10 +312,25 @@ public sealed partial class MainWindow : Window
         Tiles.ItemsSource = items;
         UserResults.ItemsSource = items;
         historyDelay.Tick+=(_,_)=>{
+            if(page.Method!="History" || !hasMore || items.Count==0 || closing)
+            {
+                historyDelay.Stop();
+                return;
+            }
+            if(busy || current!=null || !Tiles.IsLoaded || Tiles.ActualHeight<=0 ||
+                Tiles.Visibility!=Visibility.Visible || filterPending) return;
+            var count=Tiles.Items.Count;
+            var panel=Tiles.ItemsPanelRoot as ItemsWrapGrid;
+            var scroll=historyScroll;
+            if(scroll==null || !scroll.IsLoaded)
+                historyScroll=scroll=FindScrollViewer(Tiles);
+            // The GridView can realize every card before the first scroll event.
+            bool nearEnd=count==0 || (panel!=null && panel.LastVisibleIndex>=0 &&
+                panel.LastVisibleIndex>=count-4);
+            if(!nearEnd && !(scroll is { ViewportHeight: >0 } &&
+                scroll.ScrollableHeight-scroll.VerticalOffset<scroll.ViewportHeight*.6)) return;
             historyDelay.Stop();
-            if(page.Method!="History" || busy || !hasMore || current!=null || items.Count==0 ||
-                historyScroll is not { ViewportHeight: >0 } scroll || !Tiles.IsLoaded) return;
-            if(scroll.ScrollableHeight-scroll.VerticalOffset<scroll.ViewportHeight*.6) Run(Fetch);
+            Run(Fetch);
         };
         items.CollectionChanged+=(_,_)=>{
             if (PageQuery.Text.Length>0 && !filterPending)
@@ -333,7 +348,7 @@ public sealed partial class MainWindow : Window
                 historyScroll=viewer;
                 QueueHistoryPage();
                 viewer.ViewChanged+=(_,_)=>{
-                if(page.Method=="History"){QueueHistoryPage();return;}
+                if(page.Method=="History") return;
                 if (!busy && current==null && hasMore && items.Count is >0 and <500 && viewer.VerticalOffset>0 &&
                     viewer.ScrollableHeight-viewer.VerticalOffset<viewer.ViewportHeight*.6)
                     Run(Fetch);
@@ -801,7 +816,8 @@ public sealed partial class MainWindow : Window
                 busy = false;
                 More.Content=p.Method=="History"?"重试":"加载更多";
                 More.Visibility = Show(p.Method != "Feed" && (p.Method!="History" || failed) && hasMore && items.Count>0);
-                if(!failed) QueueHistoryPage();
+                if(failed) historyDelay.Stop();
+                else QueueHistoryPage();
                 Progress.Visibility = FeedProgress.Visibility = FeedSurface.Visibility = Visibility.Collapsed;
             }
         }
@@ -908,9 +924,9 @@ public sealed partial class MainWindow : Window
     int historyChecked;
     void QueueHistoryPage()
     {
-        if(page.Method!="History" || busy || current!=null || !hasMore || items.Count==0) return;
+        if(page.Method!="History" || busy || !hasMore || items.Count==0) return;
         historyDelay.Stop();
-        historyDelay.Interval=TimeSpan.FromMilliseconds(string.IsNullOrWhiteSpace(PageQuery.Text)?120:800);
+        historyDelay.Interval=TimeSpan.FromMilliseconds(string.IsNullOrWhiteSpace(PageQuery.Text)?250:800);
         historyDelay.Start();
     }
     void PageQueryChanged(object sender,TextChangedEventArgs args)
