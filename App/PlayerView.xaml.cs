@@ -75,6 +75,7 @@ public sealed partial class PlayerView : UserControl
         {
             var album = video.Album!;
             duration = album.Photos.Length * PhotoSeconds;
+            Still.Source = preview;
             ShowPhoto(0);
             if (!string.IsNullOrEmpty(album.MusicURL))
                 remaining.Enqueue(album.MusicURL);
@@ -137,6 +138,7 @@ public sealed partial class PlayerView : UserControl
         PrepareNeighbors(null, null);
         CancelGestures();
         CloseMotion();
+        ClearPhotos();
         current = null;
         ReleasePlayer();
         definitions.Clear();
@@ -499,7 +501,7 @@ public sealed partial class PlayerView : UserControl
         }
         else
         {
-            Seek(0);
+            Seek(0, Album ? 1 : 0);
             Pause(false);
         }
     }
@@ -568,11 +570,11 @@ public sealed partial class PlayerView : UserControl
 
         if (Album)
         {
-            var next = position + delta * EffectiveRate;
+            var next = position + (horizontalDrag || dragging ? 0 : delta * EffectiveRate);
             // Keep the current slide until its single motion clip finishes.
             position = motionAttempt == null ? next : Math.Min(next, (photo + 1) * PhotoSeconds - .001);
             if (position >= duration) { Finish(); return; }
-            ShowPhoto((int)(position / PhotoSeconds));
+            ShowPhoto((int)(position / PhotoSeconds), 1);
             if (ready && player != null && current.Album!.MusicEnd > current.Album.MusicStart &&
                 player.PlaybackSession.Position.TotalSeconds >= current.Album.MusicEnd / Nanoseconds)
                 RestartMusic();
@@ -627,22 +629,6 @@ public sealed partial class PlayerView : UserControl
         }
     }
 
-    private void ShowPhoto(int index)
-    {
-        if (current?.Album is not { } album || photo == index || (uint)index >= album.Photos.Length) return;
-        photo = index;
-        var image = album.Photos[index];
-        var bitmap = Bitmap(image.URL);
-        if (bitmap != null && !string.IsNullOrEmpty(image.FallbackURL))
-            bitmap.ImageFailed += (_, _) =>
-            {
-                if (Still.Source == bitmap) Still.Source = Bitmap(image.FallbackURL);
-            };
-        Still.Source = bitmap ?? Bitmap(image.FallbackURL);
-        PhotoIndex.Text = $"{index + 1} / {album.Photos.Length}";
-        SetMotionPhoto(image);
-    }
-
     private void RestartMusic()
     {
         if (player == null || current?.Album == null) return;
@@ -665,12 +651,14 @@ public sealed partial class PlayerView : UserControl
         ShowChrome();
     }
 
-    public void Seek(double seconds)
+    public void Seek(double seconds) => Seek(seconds, 0);
+
+    private void Seek(double seconds, int photoDirection)
     {
         ResetClockWatch();
         if (LiveNow || current == null || !double.IsFinite(seconds)) return;
         position = Math.Clamp(seconds, 0, Math.Max(0, duration - .001));
-        if (Album) ShowPhoto((int)(position / PhotoSeconds));
+        if (Album) ShowPhoto((int)(position / PhotoSeconds), photoDirection);
         else if (ready && mpv!=0)
         {
             mpvIgnoreStallUntil=Now+1500;
@@ -729,7 +717,7 @@ public sealed partial class PlayerView : UserControl
         Surface.Visibility = Visible(!listening);
         Listening.Visibility = Visible(listening);
         if (listening) CloseMotion();
-        else if (Album && photo >= 0 && !motionForSlide) SetMotionPhoto(current.Album!.Photos[photo]);
+        else if (Album) StartVisibleMotion();
         if (listening)
         {
             Song.Text = current.Desc;

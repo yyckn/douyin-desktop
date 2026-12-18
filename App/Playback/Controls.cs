@@ -169,6 +169,7 @@ public sealed partial class PlayerView
         PositionNotices();
         if (SearchVisible) SearchVisibilityChanged?.Invoke();
         StageClip.Rect = new Rect(0, 0, size.Width, size.Height);
+        if (size.Width != args.PreviousSize.Width && Album) ResetPhotoSlide();
         Reel.Clip = new RectangleGeometry { Rect = StageClip.Rect };
         UpdateVideoSurface();
         UpdateButtons();
@@ -278,6 +279,7 @@ public sealed partial class PlayerView
             _ => Stretch.Uniform
         };
         Zoom.ScaleX = Zoom.ScaleY = PresetZoom;
+        foreach (var frame in photoFrames.Values) frame.View.Stretch = Still.Stretch;
         UpdateVideoSurface();
     }
 
@@ -327,8 +329,7 @@ public sealed partial class PlayerView
             case "forward": case "nextPhoto": case "back": case "previousPhoto":
                 if (Album)
                 {
-                    var count = current!.Album!.Photos.Length;
-                    Seek(((photo + (command is "forward" or "nextPhoto" ? 1 : -1) + count) % count) * PhotoSeconds);
+                    StepPhoto(command is "forward" or "nextPhoto" ? 1 : -1);
                     ShowChrome();
                 }
                 break;

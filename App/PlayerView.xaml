@@ -37,6 +37,9 @@
                 </SwapChainPanel>
             </Canvas>
             <Image x:Name="Still" Stretch="Uniform"/>
+            <Grid x:Name="PhotoStrip">
+                <Grid.RenderTransform><TranslateTransform x:Name="PhotoOffset"/></Grid.RenderTransform>
+            </Grid>
         </Grid>
 
         <StackPanel x:Name="Listening" Visibility="Collapsed" Spacing="14"

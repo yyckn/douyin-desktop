@@ -170,7 +170,7 @@ public sealed partial class PlayerView
     private void TrackPressed(object sender, PointerRoutedEventArgs e)
     {
         if (dragging || !e.GetCurrentPoint(Track).Properties.IsLeftButtonPressed || duration <= 0 || LiveNow) return;
-        if (Album && !Track.CapturePointer(e.Pointer)) return;
+        if (Album && (horizontalDrag || !Track.CapturePointer(e.Pointer))) return;
         timelinePointer=e.Pointer.PointerId;
         seekPending=false;
         TrackMoved(sender, e);
@@ -182,7 +182,11 @@ public sealed partial class PlayerView
         if (current == null || duration <= 0 || LiveNow) return;
         if (dragging && timelinePointer!=e.Pointer.PointerId) return;
         var seconds = ToTime(e);
-        if (dragging) Progress(seconds);
+        if (dragging)
+        {
+            if (Album && (position != seconds || photoSlide != null)) Seek(seconds);
+            Progress(seconds);
+        }
         var chapter = current.Chapters.LastOrDefault(c => c.At <= seconds * Nanoseconds);
         PreviewText.Text = Album ? $"第 {(int)(seconds/PhotoSeconds)+1} 张 / 共 {current.Album!.Photos.Length} 张" : chapter == null ? Time(seconds) : $"{Time(seconds)}   {chapter.Title}";
         Tile.Visibility = Visible(ShowFrame(current.Thumbs, seconds));
@@ -213,6 +217,7 @@ public sealed partial class PlayerView
         }
         timelinePointer=null;
         Preview.Visibility = Visibility.Collapsed;
+        if (Album) { CachePhotos(); StartVisibleMotion(); }
         Progress();
     }
 

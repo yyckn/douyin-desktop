@@ -123,10 +123,10 @@ public sealed partial class PlayerView
             CloseMotion(keepBadge: true, error: !motionOpened);
             return;
         }
-        if (motionOpened && motion != null && Still.Visibility == Visibility.Visible &&
+        if (!horizontalDrag && photoSlide == null && motionOpened && motion != null && PhotoStrip.Opacity != 0 &&
             motion.PlaybackSession.PlaybackState == MediaPlaybackState.Playing &&
             motion.PlaybackSession.Position > TimeSpan.Zero)
-            Still.Visibility = Visibility.Collapsed;
+            PhotoStrip.Opacity = 0;
     }
 
     private void ReplayMotionClicked(object sender, RoutedEventArgs e)
@@ -138,7 +138,7 @@ public sealed partial class PlayerView
 
     private void ReleaseMotionDecoder()
     {
-        Still.Visibility = Visibility.Visible;
+        PhotoStrip.Opacity = 1;
         motionOpened = false;
         motionFallback = null;
         if (motion is { } old)
