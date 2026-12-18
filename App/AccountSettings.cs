@@ -280,11 +280,12 @@ public sealed partial class MainWindow
     {
         var list=SettingsList.Children;
         list.Clear();
+        SettingsList.Spacing=page.Tab==1 ? 9 : 4;
         if(page.Tab==1) {Shortcuts();return;}
         void Heading(string title,bool first=false) => list.Add(new TextBlock
         {
             Text=title, Style=(Style)Application.Current.Resources[first?"TitleTextBlockStyle":"BodyStrongTextBlockStyle"],
-            Margin=new(0,first?0:16,0,5)
+            Margin=new(0,first?0:21,0,10)
         });
         void Row(string icon,string label,string hint,FrameworkElement control)
         {
