@@ -288,6 +288,7 @@ public sealed partial class MainWindow : Window
             prefs.Save();
         }
         ExtendsContentIntoTitleBar = true;
+        KeepTaskbarAboveWindow(true);
         SetTitleBar(Bar);
         if (AppWindowTitleBar.IsCustomizationSupported())
             AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
@@ -367,6 +368,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             closing = true;
+            KeepTaskbarAboveWindow(false);
             pageToken.Cancel();
             suggestToken.Cancel();
             StopWatching();

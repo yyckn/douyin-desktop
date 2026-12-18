@@ -271,7 +271,7 @@ public sealed partial class MainWindow
             player.SetPresentation(windowFull, full, overlay, topInset, mini);
             if (mini || windowFull) SetMiniButtons(!mini || player.ChromeShowing);
             var actions = overlay ? player.RailHost : Watch;
-            if (!actions.Children.Contains(Rail))
+            if (!mini && !actions.Children.Contains(Rail))
             {
                 if (Rail.Parent is Panel oldActions) oldActions.Children.Remove(Rail);
                 Grid.SetColumn(Rail, overlay ? 0 : 1);
@@ -281,7 +281,7 @@ public sealed partial class MainWindow
                 SetRailAppearance(overlay);
             }
             var backHost = overlay ? player.BackHost : Stage;
-            if (!backHost.Children.Contains(PlaybackHeader))
+            if (!mini && !backHost.Children.Contains(PlaybackHeader))
             {
                 if (PlaybackHeader.Parent is Panel oldBack) oldBack.Children.Remove(PlaybackHeader);
                 backHost.Children.Add(PlaybackHeader);
@@ -289,7 +289,7 @@ public sealed partial class MainWindow
             LayoutRail(overlay, immersive, topInset);
             // Use one live caption so author, follow and details still work in both layouts.
             var host = overlay ? player.CaptionHost : VideoArea;
-            if (!host.Children.Contains(Caption))
+            if (!mini && !host.Children.Contains(Caption))
             {
                 if (Caption.Parent is Panel panel) panel.Children.Remove(Caption);
                 Grid.SetRow(Caption, overlay ? 0 : 1);
@@ -352,17 +352,35 @@ public sealed partial class MainWindow
             LayoutPlayer();
         }
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint="SetPropW", ExactSpelling=true, CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern bool SetWindowProperty(nint hwnd, string name, nint value);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint="RemovePropW", ExactSpelling=true, CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern nint RemoveWindowProperty(nint hwnd, string name);
+
+    // Opt out of the shell's fullscreen detection for ordinary, non-topmost windows.
+    void KeepTaskbarAboveWindow(bool enabled)
+    {
+        var hwnd=WinRT.Interop.WindowNative.GetWindowHandle(this);
+        if(enabled) SetWindowProperty(hwnd,"NonRudeHWND",1);
+        else RemoveWindowProperty(hwnd,"NonRudeHWND");
+    }
+
     void RestorePresenter()
     {
         if (mini)
         {
+            if (AppWindow.Presenter is OverlappedPresenter small) small.IsAlwaysOnTop = false;
             mini = false;
+            KeepTaskbarAboveWindow(true);
             AppWindow.SetPresenter(AppWindowPresenterKind.Default);
             AppWindow.MoveAndResize(previousBounds);
             if (wasMaximized) ((OverlappedPresenter)AppWindow.Presenter).Maximize();
         }
         else if (AppWindow.Presenter.Kind != AppWindowPresenterKind.Overlapped)
+        {
+            KeepTaskbarAboveWindow(true);
             AppWindow.SetPresenter(AppWindowPresenterKind.Default);
+        }
     }
 
     void Present(AppWindowPresenterKind kind)
@@ -389,13 +407,20 @@ public sealed partial class MainWindow
                 small.IsMaximizable = false;
                 small.PreferredMinimumWidth = (int)(280*scale);
                 small.PreferredMinimumHeight = (int)(172*scale);
-                AppWindow.SetPresenter(small);
+                KeepTaskbarAboveWindow(false);
+                try { AppWindow.SetPresenter(small); }
+                catch { KeepTaskbarAboveWindow(true); throw; }
                 mini = true;
                 var w = Math.Min(area.Width,(int)(440*scale));
                 var h = Math.Min(area.Height,(int)(270*scale));
                 AppWindow.MoveAndResize(new(area.X+Math.Max(0,area.Width-w-20),area.Y+Math.Max(0,area.Height-h-20),w,h));
             }
-            else AppWindow.SetPresenter(kind);
+            else
+            {
+                if (kind==AppWindowPresenterKind.FullScreen) KeepTaskbarAboveWindow(false);
+                try { AppWindow.SetPresenter(kind); }
+                catch { KeepTaskbarAboveWindow(true); throw; }
+            }
         }
         LayoutPlayer();
     }
