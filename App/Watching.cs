@@ -20,12 +20,44 @@ public sealed partial class MainWindow
     bool clean, stepping, paneWasOpen;
     bool mini, wasMaximized;
     Windows.Graphics.RectInt32 previousBounds;
-    sealed record TitleStyle(TitleBarHeightOption Height, Windows.UI.Color? Foreground,
-        Windows.UI.Color? Background, Windows.UI.Color? InactiveForeground, Windows.UI.Color? InactiveBackground,
-        Windows.UI.Color? HoverForeground, Windows.UI.Color? HoverBackground);
-    TitleStyle? normalTitle;
+    TitleBarHeightOption? normalTitle;
+
+    void ApplyCaptionTheme()
+    {
+        if (normalTitle != null || !AppWindowTitleBar.IsCustomizationSupported()) return;
+        var title = AppWindow.TitleBar;
+        bool dark = Root.ActualTheme == ElementTheme.Dark;
+        title.ButtonBackgroundColor = title.ButtonInactiveBackgroundColor = Colors.Transparent;
+        title.ButtonForegroundColor = title.ButtonHoverForegroundColor = title.ButtonPressedForegroundColor =
+            dark ? Colors.White : Colors.Black;
+        title.ButtonInactiveForegroundColor = dark ? Colors.LightGray : Colors.DimGray;
+        byte tint = dark ? (byte)255 : (byte)0;
+        title.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(24,tint,tint,tint);
+        title.ButtonPressedBackgroundColor = Windows.UI.Color.FromArgb(40,tint,tint,tint);
+    }
     CancellationTokenSource videoToken = new();
     readonly HashSet<string> writing = [];
+
+    PreviewCover? playbackBlur, arrivalBlur;
+    void SetPlaybackBackground(Grid host, ref PreviewCover? blur, BitmapImage? image)
+    {
+        host.Background = prefs.PlayerBackground == 1 ? null : new SolidColorBrush(Colors.Black);
+        if (prefs.PlayerBackground == 2 && image != null)
+        {
+            if (blur == null)
+            {
+                blur = new PreviewCover(true);
+                host.Children.Insert(0,blur);
+            }
+            blur.Source=image;
+        }
+        else if (blur != null)
+        {
+            blur.Source=null;
+            host.Children.Remove(blur);
+            blur=null;
+        }
+    }
 
     void OpenOne(string id, bool live, bool comments = false)
     {
@@ -58,6 +90,9 @@ public sealed partial class MainWindow
         videoToken = new();
         var ct = videoToken.Token;
         current = v;
+        WorkspaceFill.Visibility=Show(prefs.PlayerBackground!=1);
+        if(prefs.PlayerBackground==2) preview ??= PlayerView.PrepareCover(v,null);
+        SetPlaybackBackground(Stage,ref playbackBlur,preview);
         selected = index;
         if (entering && page.IsInbox) inbox?.SetPlaybackActive(true);
         if (player == null)
@@ -109,6 +144,11 @@ public sealed partial class MainWindow
                 current = v;
                 RenderInfo(v);
             }
+            if (prefs.PlayerBackground==2 && preview==null)
+            {
+                preview=PlayerView.PrepareCover(v,null);
+                SetPlaybackBackground(Stage,ref playbackBlur,preview);
+            }
             player.SetFullViewportWidth(SwipeViewport.ActualWidth);
             player.Play(v, preview, clips.GetValueOrDefault(Resolution.Source(v,prefs.DefaultQuality))?.Local, feed: true, preference: prefs.DefaultQuality);
             if (authActive) { authResume=true; player.Handle("pause"); }
@@ -153,6 +193,8 @@ public sealed partial class MainWindow
         ResetSwipe();
         EndThread();
         player?.Stop();
+        if(playbackBlur!=null) playbackBlur.Source=null;
+        WorkspaceFill.Visibility=Visibility.Visible;
         current=null;
     }
     void LeavePlayer()
@@ -188,9 +230,9 @@ public sealed partial class MainWindow
 
         if (windowFull && normalTitle == null)
         {
-            normalTitle = new(title.PreferredHeightOption, title.ButtonForegroundColor,
-                title.ButtonBackgroundColor, title.ButtonInactiveForegroundColor, title.ButtonInactiveBackgroundColor,
-                title.ButtonHoverForegroundColor, title.ButtonHoverBackgroundColor);
+            normalTitle = title.PreferredHeightOption;
+            title.ButtonPressedForegroundColor = Colors.White;
+            title.ButtonPressedBackgroundColor = Windows.UI.Color.FromArgb(220,65,65,70);
             // Retain the native caption controls over the player, even when its own tools fade.
             SetTitleBar(PlayerDragRegion);
             title.PreferredHeightOption = TitleBarHeightOption.Standard;
@@ -202,13 +244,8 @@ public sealed partial class MainWindow
         {
             normalTitle = null;
             SetTitleBar(Bar);
-            title.PreferredHeightOption = original.Height;
-            title.ButtonForegroundColor = original.Foreground;
-            title.ButtonBackgroundColor = original.Background;
-            title.ButtonInactiveForegroundColor = original.InactiveForeground;
-            title.ButtonInactiveBackgroundColor = original.InactiveBackground;
-            title.ButtonHoverForegroundColor = original.HoverForeground;
-            title.ButtonHoverBackgroundColor = original.HoverBackground;
+            title.PreferredHeightOption = original;
+            ApplyCaptionTheme();
         }
         if (!windowFull) return 0;
         var height = Math.Max(32, Math.Ceiling(title.Height / Root.XamlRoot.RasterizationScale));

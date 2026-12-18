@@ -54,7 +54,8 @@ public sealed partial class PlayerView : UserControl
         current = video;
         PublishMedia(video);
         retriedStall = false;
-        stableScreen = feed && video.Live == null && video.Album == null;
+        // Size the video surface to the picture so live streams also expose the chosen backdrop.
+        stableScreen = feed && video.Album == null;
         videoAspect = stableScreen && video.W > 0 && video.H > 0 ? (double)video.W / video.H : 0;
         duration = video.Duration / Nanoseconds;
         if (Album)

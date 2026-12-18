@@ -23,25 +23,30 @@ public sealed partial class PreviewCover : Grid
     private readonly ImageBrush fit=new(){Stretch=Stretch.Uniform};
     private readonly Border blur=new();
     private SpriteVisual? layer;
-    private static CompositionEffectFactory? factory;
+    private static CompositionEffectFactory? factory, backdropFactory;
+    private readonly bool backdrop;
 
-    public PreviewCover()
+    public PreviewCover() : this(false) { }
+
+    internal PreviewCover(bool backdrop)
     {
+        this.backdrop=backdrop;
         IsHitTestVisible=false;
         Background=fill;
         Children.Add(blur);
-        Children.Add(new Border{Background=new SolidColorBrush(Windows.UI.Color.FromArgb(68,0,0,0))});
-        Children.Add(new Border{Background=fit});
+        // A black 80% overlay leaves 20% of the blurred poster visible.
+        Children.Add(new Border{Background=new SolidColorBrush(Windows.UI.Color.FromArgb(backdrop?(byte)204:(byte)68,0,0,0))});
+        if(!backdrop) Children.Add(new Border{Background=fit});
         Loaded+=(_,_)=>UpdateBlur();
         Unloaded+=(_,_)=>ReleaseBlur();
         SizeChanged+=(_,_)=>UpdateBlur();
-        fit.ImageOpened+=(_,_)=>UpdateBlur();
+        (backdrop?fill:fit).ImageOpened+=(_,_)=>UpdateBlur();
     }
 
     private void SetImage(BitmapImage? source)
     {
-        fit.ImageSource=source;
-        fill.ImageSource=null;
+        if(!backdrop) fit.ImageSource=source;
+        fill.ImageSource=backdrop?source:null;
         UpdateBlur();
     }
 
@@ -49,7 +54,7 @@ public sealed partial class PreviewCover : Grid
     {
         var image=Source;
         if(!IsLoaded || ActualWidth<1 || ActualHeight<1 || image==null || image.PixelHeight<1 ||
-            Math.Abs(image.PixelWidth*ActualHeight/image.PixelHeight-ActualWidth)<1)
+            !backdrop && Math.Abs(image.PixelWidth*ActualHeight/image.PixelHeight-ActualWidth)<1)
         {
             ReleaseBlur();
             return;
@@ -57,24 +62,25 @@ public sealed partial class PreviewCover : Grid
         if(layer==null)
         {
             var compositor=ElementCompositionPreview.GetElementVisual(blur).Compositor;
-            factory??=compositor.CreateEffectFactory(new GaussianBlurEffect
+            ref var effect=ref (backdrop ? ref backdropFactory : ref factory);
+            effect??=compositor.CreateEffectFactory(new GaussianBlurEffect
             {
-                Source=new CompositionEffectSourceParameter("cover"), BlurAmount=14,
+                Source=new CompositionEffectSourceParameter("cover"), BlurAmount=backdrop?60:14,
                 BorderMode=EffectBorderMode.Hard, Optimization=EffectOptimization.Speed
             });
-            var brush=factory.CreateBrush();
+            var brush=effect.CreateBrush();
             brush.SetSourceParameter("cover",compositor.CreateBackdropBrush());
             layer=compositor.CreateSpriteVisual();
             layer.RelativeSizeAdjustment=System.Numerics.Vector2.One;
             layer.Brush=brush;
             ElementCompositionPreview.SetElementChildVisual(blur,layer);
         }
-        fill.ImageSource=image;
+        if(!backdrop) fill.ImageSource=image;
     }
 
     private void ReleaseBlur()
     {
-        fill.ImageSource=null;
+        if(!backdrop) fill.ImageSource=null;
         if(layer==null) return;
         ElementCompositionPreview.SetElementChildVisual(blur,null);
         layer.Brush?.Dispose();

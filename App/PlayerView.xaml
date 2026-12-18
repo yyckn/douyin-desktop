@@ -16,12 +16,12 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid x:Name="Stage" Background="#08090B" SizeChanged="StageChanged"
+    <Grid x:Name="Stage" Background="Transparent" SizeChanged="StageChanged"
           PointerMoved="PointerActive" PointerEntered="PointerActive">
         <Grid.Clip>
             <RectangleGeometry x:Name="StageClip"/>
         </Grid.Clip>
-        <Grid x:Name="Reel" Background="#08090B" IsHitTestVisible="False">
+        <Grid x:Name="Reel" Background="Transparent" IsHitTestVisible="False">
         <Grid x:Name="Surface" IsHitTestVisible="False" RenderTransformOrigin=".5,.5">
             <Grid.RenderTransform>
                 <CompositeTransform x:Name="Zoom"/>

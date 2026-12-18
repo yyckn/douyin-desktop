@@ -20,7 +20,7 @@ public sealed partial class PlayerView
         nextCover = PrepareCover(next, nextCover);
     }
 
-    private static BitmapImage? PrepareCover(Video? v, BitmapImage? cached)
+    internal static BitmapImage? PrepareCover(Video? v, BitmapImage? cached)
     {
         if (v == null || v.Local) return null;
         string address = v.Album?.Photos.FirstOrDefault()?.URL is { Length: > 0 } photoUrl
@@ -65,6 +65,7 @@ public sealed partial class MainWindow
         swipeId++;
         Arrival.Visibility = Visibility.Collapsed;
         ArrivalCover.Source = null;
+        if(arrivalBlur!=null) arrivalBlur.Source=null;
         foreach (var element in new[] { Watch, Arrival })
         {
             var visual = ElementCompositionPreview.GetElementVisual(element);
@@ -79,6 +80,7 @@ public sealed partial class MainWindow
         if (!player.CanSlide || Watch.ActualHeight < 1) return preview;
         var id = ++swipeId;
         var distance = (float)Watch.ActualHeight * Math.Sign(direction);
+        SetPlaybackBackground(ArrivalStage,ref arrivalBlur,preview);
         ArrivalCover.Source = preview;
         player.MatchPreview(ArrivalCover, ArrivalZoom);
         ArrivalAside.Visibility = Show(ShouldOpenThread(next));

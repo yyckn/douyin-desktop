@@ -100,7 +100,7 @@
    </NavigationView.FooterMenuItems>
    <Grid x:Name="Workspace" CornerRadius="12,0,0,0">
     <Border x:Name="WorkspaceFill" Background="{ThemeResource LayerFillColorDefaultBrush}" IsHitTestVisible="False"/>
-    <Border x:Name="FeedSurface" Background="#08090B" Visibility="Collapsed"/>
+    <Border x:Name="FeedSurface" Background="Black" Visibility="Collapsed"/>
     <Grid x:Name="Browse" Visibility="Collapsed" RowDefinitions="Auto,Auto,*,Auto" Padding="24,18,18,12" RowSpacing="10">
      <Grid x:Name="PageHeader" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
       <Grid x:Name="ProfileBanner" Grid.ColumnSpan="5" Visibility="Collapsed" RowDefinitions="Auto,Auto" RowSpacing="16">
@@ -204,7 +204,6 @@
       </StackPanel>
      </Grid>
 
-     <ProgressBar x:Name="Progress" Grid.Row="1" VerticalAlignment="Bottom" IsIndeterminate="True" Visibility="Collapsed"/>
     </Grid>
     <ContentControl x:Name="Inbox" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="Collapsed"/>
     <ScrollViewer x:Name="SettingsScroll" Visibility="Collapsed" HorizontalContentAlignment="Stretch"
@@ -462,7 +461,7 @@
      </Border>
     </Grid>
     </Grid>
-    <ProgressBar x:Name="FeedProgress" VerticalAlignment="Top" IsHitTestVisible="False"
+    <ProgressBar x:Name="Progress" VerticalAlignment="Top" IsHitTestVisible="False"
                  IsIndeterminate="True" Visibility="Collapsed"/>
    </Grid>
   </NavigationView>

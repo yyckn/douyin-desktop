@@ -305,6 +305,8 @@ public sealed partial class MainWindow : Window
         Api.Browser = account.Invoke;
         ApplyUiFont();
         Root.RequestedTheme = (ElementTheme)Math.Clamp(prefs.Theme, 0, 2);
+        Root.ActualThemeChanged += (_,_) => ApplyCaptionTheme();
+        Root.Loaded += (_,_) => ApplyCaptionTheme();
         foreach (var n in Nav.MenuItems.OfType<NavigationViewItem>())
         {
             menus[(string)n.Tag] = n;
@@ -580,7 +582,7 @@ public sealed partial class MainWindow : Window
 
         Notice.IsOpen = false;
         Nav.SelectedItem = target.Method == "Settings" ? Nav.SettingsItem : menus.GetValueOrDefault(target.NavigationKey);
-        FeedProgress.Visibility = FeedSurface.Visibility = Visibility.Collapsed;
+        Progress.Visibility = FeedSurface.Visibility = Visibility.Collapsed;
         PageHeader.Visibility = Show(target.Method != "Feed");
         Inbox.Visibility = Show(target.IsInbox);
         Browse.Visibility = Show(!target.IsSpecial);
@@ -606,7 +608,7 @@ public sealed partial class MainWindow : Window
         PageNote.Text = "";
         ContextAction.Visibility = Visibility.Collapsed;
         ChooseFolder.Visibility = Show(target.Method == "Local");
-        Empty.Visibility = Progress.Visibility = More.Visibility = Visibility.Collapsed;
+        Empty.Visibility = More.Visibility = Visibility.Collapsed;
         followLiveChip=null;
         Filters.Children.Clear();
         Chips.Visibility = Visibility.Collapsed;
@@ -766,9 +768,8 @@ public sealed partial class MainWindow : Window
         busy = true;
         bool failed=false;
         Empty.Visibility = More.Visibility = Visibility.Collapsed;
-        Progress.Visibility = Show(p.Method != "Feed");
-        FeedProgress.Visibility = Show(p.Method == "Feed");
-        FeedSurface.Visibility = Show(p.Method == "Feed" && current == null);
+        Progress.Visibility = Visibility.Visible;
+        FeedSurface.Visibility = Show(p.Method == "Feed" && current == null && prefs.PlayerBackground != 1);
         string method = p.Method=="Drama" ? "Picks" : p.Method;
         var query = new {p.Keyword, p.ID, p.SecUID, target=browseCursor, tab=p.Method=="Drama"?300214:p.Tab, page=pageNo, p.Parent, p.Sub};
         try
@@ -834,7 +835,7 @@ public sealed partial class MainWindow : Window
                 More.Visibility = Show(!FilteringCards && p.Method != "Feed" && ((p.Method!="History" && !PersonalQuery(p)) || failed) && hasMore && items.Count>0);
                 if(failed) historyDelay.Stop();
                 else QueueHistoryPage();
-                Progress.Visibility = FeedProgress.Visibility = FeedSurface.Visibility = Visibility.Collapsed;
+                Progress.Visibility = FeedSurface.Visibility = Visibility.Collapsed;
             }
         }
     }

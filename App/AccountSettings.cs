@@ -380,6 +380,15 @@ public sealed partial class MainWindow
         edit.Click+=(_,_)=>Run(Customize);
         Row("\uE700","导航栏显示的内容","",edit);
         Heading("播放");
+        var backdrop=new ComboBox { ItemsSource=new[]{"黑色","Mica（云母）","封面模糊"},
+            SelectedIndex=Math.Clamp(prefs.PlayerBackground,0,2), MinWidth=144 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(backdrop,"播放器背景");
+        backdrop.SelectionChanged+=(_,_)=>{
+            if(backdrop.SelectedIndex<0) return;
+            prefs.PlayerBackground=backdrop.SelectedIndex;
+            prefs.Save();
+        };
+        Row("\uE790","播放器背景","",backdrop);
         var doubleTap=new ComboBox { ItemsSource=new[]{"点赞","全屏","窗口全屏"}, SelectedItem=prefs.DoubleTapAction, MinWidth=144 };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(doubleTap,"双击视频操作");
         doubleTap.SelectionChanged+=(_,_)=>{

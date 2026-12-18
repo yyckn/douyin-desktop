@@ -66,12 +66,12 @@ public sealed partial class MainWindow
             IsHitTestVisible=!currentPage,IsTabStop=!currentPage,AllowFocusOnInteraction=!currentPage
         };
         var parent=Crumb("设置",false);
-        parent.Foreground=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        parent.Opacity=.72;
         parent.Click+=(_,_)=>GoBack();
         path.Children.Add(parent);
         path.Children.Add(new FontIcon{Glyph="\uE76C",FontFamily=new Microsoft.UI.Xaml.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
             FontSize=14,FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,
-            Foreground=parent.Foreground,IsHitTestVisible=false});
+            Opacity=.72,IsHitTestVisible=false});
         path.Children.Add(Crumb("快捷键",true));
         SettingsList.Children.Add(path);
         SettingsList.Children.Add(note);

@@ -94,6 +94,7 @@
             </Grid>
         </DataTemplate>
     </UserControl.Resources>
+    <Grid>
     <Grid x:Name="Root" Margin="20,12,20,16" RowSpacing="10" SizeChanged="LayoutChanged">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/>
@@ -209,7 +210,8 @@
             <TextBlock x:Name="SignInHint" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center"/>
             <Button Click="Login" Style="{StaticResource AccentButtonStyle}" Content="登录抖音" HorizontalAlignment="Center" MinWidth="108"/>
         </StackPanel>
-        <ProgressBar Margin="-20,-12,-20,0" IsHitTestVisible="False" x:Name="Activity" IsIndeterminate="True" VerticalAlignment="Top" Visibility="Collapsed"/>
+    </Grid>
+        <ProgressBar IsHitTestVisible="False" x:Name="Activity" IsIndeterminate="True" VerticalAlignment="Top" Visibility="Collapsed"/>
     </Grid>
 </UserControl>
 
