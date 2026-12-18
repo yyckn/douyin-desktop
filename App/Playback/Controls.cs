@@ -259,6 +259,7 @@ public sealed partial class PlayerView
         ToolTipService.SetToolTip(AudioButton, listening ? "退出听抖音" : "听抖音");
     }
 
+    private double PresetZoom => mode < 3 ? 1 : 1 + .25 * (mode - 2);
     private void ApplyScale()
     {
         Still.Stretch = mode switch
@@ -267,7 +268,7 @@ public sealed partial class PlayerView
             2 => Stretch.Fill,
             _ => Stretch.Uniform
         };
-        Zoom.ScaleX = Zoom.ScaleY = mode < 3 ? 1 : 1 + .25 * (mode - 2);
+        Zoom.ScaleX = Zoom.ScaleY = PresetZoom;
         UpdateVideoSurface();
     }
 
@@ -299,6 +300,7 @@ public sealed partial class PlayerView
                 else SetOrder(!AutoNext, false);
                 break;
             case "audio":
+                if(freeMove) SetFreeMove(false);
                 listening = !listening;
                 ApplyListening();
                 ShowChrome();
@@ -449,6 +451,7 @@ public sealed partial class PlayerView
 
     private void Swiped(object sender, ManipulationCompletedRoutedEventArgs e)
     {
+        if (freeMove) { e.Handled=true; return; }
         var move = e.Cumulative.Translation;
         if (Math.Abs(move.Y) > Math.Max(60, Math.Abs(move.X)))
             Command?.Invoke(move.Y < 0 ? "next" : "prev");
@@ -459,6 +462,12 @@ public sealed partial class PlayerView
     {
         var wheel = e.GetCurrentPoint(Stage).Properties;
         e.Handled = true;
+        if (freeMove)
+        {
+            if (!wheel.IsHorizontalMouseWheel)
+                TransformPicture(e.GetCurrentPoint(Gestures).Position, Math.Pow(1.12,wheel.MouseWheelDelta/120d),0,0);
+            return;
+        }
         if (wheel.IsHorizontalMouseWheel || Now - lastWheel < 270) return;
         if (Math.Sign(wheelDelta) != Math.Sign(wheel.MouseWheelDelta)) wheelDelta = 0;
         wheelDelta += wheel.MouseWheelDelta;
@@ -471,6 +480,7 @@ public sealed partial class PlayerView
 
     private void CancelGestures()
     {
+        if (freeMove) SetFreeMove(false);
         if (saveAt != 0) SavePreferences();
         tapAt = spaceAt = hintUntil = boostAt = 0;
         hovering = dragging = fast = false;
@@ -528,8 +538,17 @@ public sealed partial class PlayerView
     private void ChapterMenu(object sender, RoutedEventArgs e) => Menu(sender, ChapterItems());
     private void QualityMenu(object sender, RoutedEventArgs e) => Menu(sender, QualityItems());
     private void SpeedMenu(object sender, RoutedEventArgs e) => Menu(sender, RateItems());
-    private IEnumerable<MenuFlyoutItem> ModeItems() =>
-        Modes.Select((name, i) => Entry(name, () => { mode = i; ApplyScale(); saveAt = Now + 300; }, mode == i));
+    private IEnumerable<MenuFlyoutItemBase> ModeItems()
+    {
+        yield return Entry("自由移动视频", () => SetFreeMove(!freeMove), freeMove);
+        yield return new MenuFlyoutSeparator();
+        foreach (var (name,index) in Modes.Select((name,i)=>(name,i)))
+            yield return Entry(name, () => {
+                mode=index;
+                SetFreeMove(false);
+                saveAt=Now+300;
+            }, !freeMove && mode==index);
+    }
     private void ModeMenu(object sender, RoutedEventArgs e) => Menu(sender, ModeItems());
 
     private void Options(object sender, RoutedEventArgs e)

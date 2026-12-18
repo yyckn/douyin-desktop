@@ -64,6 +64,10 @@ public sealed partial class MainWindow
         {
             player = new PlayerView();
             player.Command += Command;
+            player.VideoMenuRequested += (target,point) =>
+            {
+                if (!authActive && current is { } video) OptionsMenu(video,target,point);
+            };
             player.ChromeChanged += visible => { if (mini) SetMiniButtons(visible); };
             player.SearchVisibilityChanged += QueueHeaderHitTest;
             player.RailSpaceChanged += FitRail;
@@ -424,6 +428,16 @@ public sealed partial class MainWindow
         }
         LayoutPlayer();
     }
+    static string PublishedTime(DateTimeOffset created)
+    {
+        if (created.Year<=1971) return "";
+        var local=created.LocalDateTime;
+        var day=(DateTime.Today-local.Date).Days switch
+        {
+            0=>"今天", 1=>"昨天", 2=>"前天", _=>local.ToString("yyyy-MM-dd")
+        };
+        return $"{day} {local:HH:mm}";
+    }
     void RenderInfo(Video v)
     {
         var live = v.Live != null;
@@ -434,7 +448,7 @@ public sealed partial class MainWindow
         AuthorButton.IsEnabled = !v.Local && v.AuthorID!="";
         Follow.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
         Options.Visibility = Show(!live && !v.Local);
-        Created.Text = live ? "直播中  " + v.Live!.Viewers : v.Created.Year>1971 ? v.Created.LocalDateTime.ToString("yyyy-MM-dd HH:mm") : "";
+        Created.Text = live ? "直播中  " + v.Live!.Viewers : PublishedTime(v.Created);
         CaptionMix.Visibility=Show(v.Mix.ID.Length>0 && !live);
         CaptionMixText.Text="查看合集：" + v.Mix.Name;
         FormatCaption(v);
@@ -619,6 +633,7 @@ public sealed partial class MainWindow
                     });
                     break;
                 case "options": OptionsMenu(v); break;
+                case "saveMenu": SaveMenu(v); break;
                 case "lottery": Run(()=>Lottery(v)); break;
                 case "mybullets": Run(()=>MyBullets(v)); break;
                 case "author":
@@ -647,22 +662,45 @@ public sealed partial class MainWindow
         }
         catch (Exception ex) { Error(ex); }
     }
-    void OptionsMenu(Video v)
+    void SaveMenu(Video v)
+    {
+        if (v.Local || v.Live!=null) return;
+        var menu=new MenuFlyout();
+        void Add(string title,string action,string glyph,bool enabled=true)
+        {
+            var item=new MenuFlyoutItem {Text=title,Icon=new FontIcon{Glyph=glyph},IsEnabled=enabled};
+            item.Click+=(_,_)=>{ if(current==v) Command(action); };
+            menu.Items.Add(item);
+        }
+        Add("收藏到默认收藏夹","save","\uE734",!v.Saved);
+        Add("收藏到指定收藏夹","favorites","\uE8B7");
+        if(v.Saved)
+        {
+            menu.Items.Add(new MenuFlyoutSeparator());
+            Add("取消收藏","save","\uE711");
+        }
+        menu.ShowAt(Save);
+    }
+    void OptionsMenu(Video v,FrameworkElement? target=null,Windows.Foundation.Point point=default)
     {
         var menu = new MenuFlyout();
         void Add(string title, string action,string icon)
         {
             var item = new MenuFlyoutItem { Text=title, Icon=new FontIcon {Glyph=icon} };
-            item.Click+=(_,_)=>Command(action);
+            item.Click+=(_,_)=>{ if(current==v) Command(action); };
             menu.Items.Add(item);
         }
         if (v.Local || v.Live != null) return;
         Add(v.Later?"移出稍后再看":"稍后再看","later","\uE823");
-        Add("加入收藏夹","favorites","\uE8B7");
         Add(v.Recommended?"取消推荐":"推荐给朋友","recommend","\uE8E1");
         Add("不感兴趣","ignore","\uE711");
         Add(v.Album==null?"下载视频":"下载图片","download","\uE896");
         if (v.Album == null) Add("下载封面","coverDownload","\uE91B");
+        if (target!=null)
+        {
+            menu.ShowAt(target,point);
+            return;
+        }
         if (v.Album == null) Add("我的弹幕","mybullets","\uE90A");
         menu.Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedRight;
         menu.ShowAt(Options);

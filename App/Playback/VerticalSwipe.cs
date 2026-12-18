@@ -38,8 +38,7 @@ public sealed partial class PlayerView
     internal void MatchPreview(Microsoft.UI.Xaml.Controls.Image image, Microsoft.UI.Xaml.Media.ScaleTransform scale)
     {
         image.Stretch = Still.Stretch;
-        scale.ScaleX = Zoom.ScaleX;
-        scale.ScaleY = Zoom.ScaleY;
+        scale.ScaleX = scale.ScaleY = PresetZoom;
     }
 }
 

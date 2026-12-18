@@ -24,7 +24,7 @@
         <Grid x:Name="Reel" Background="#08090B" IsHitTestVisible="False">
         <Grid x:Name="Surface" IsHitTestVisible="False" RenderTransformOrigin=".5,.5">
             <Grid.RenderTransform>
-                <ScaleTransform x:Name="Zoom"/>
+                <CompositeTransform x:Name="Zoom"/>
             </Grid.RenderTransform>
             <Canvas>
                 <MediaPlayerElement x:Name="Screen" Stretch="Uniform" AreTransportControlsEnabled="False">
@@ -53,7 +53,9 @@
                       IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center"/>
         <Grid x:Name="Gestures" Background="Transparent" Tapped="Tap" DoubleTapped="DoubleTap"
               IsDoubleTapEnabled="True" PointerWheelChanged="Wheel"
-              ManipulationMode="TranslateX,TranslateY" ManipulationCompleted="Swiped"/>
+              RightTapped="VideoRightTapped" PointerPressed="PanPressed" PointerMoved="PanMoved"
+              PointerReleased="PanReleased" PointerCaptureLost="PanLost" PointerCanceled="PanLost"
+              ManipulationMode="TranslateX,TranslateY" ManipulationDelta="PanDelta" ManipulationCompleted="Swiped"/>
         <Border x:Name="Feedback" Background="#BC131417" CornerRadius="18" Margin="0,20,0,0" Padding="16,8"
                 Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top" IsHitTestVisible="False">
             <TextBlock x:Name="FeedbackText" FontSize="13"/>
@@ -116,7 +118,16 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <Grid x:Name="OverlayCaption" Margin="0" RequestedTheme="Dark"/>
+            <Grid RowDefinitions="Auto,Auto">
+                <Border x:Name="MoveNotice" Background="#DB202020" BorderBrush="#40FFFFFF" BorderThickness="1"
+                        CornerRadius="18" Padding="14,2,3,2" HorizontalAlignment="Center" Visibility="Collapsed" RequestedTheme="Dark">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="自由移动模式" VerticalAlignment="Center" Foreground="White"/>
+                        <Button Content="退出" Click="ExitMove" Style="{StaticResource SubtleButtonStyle}" CornerRadius="15" Padding="10,4"/>
+                    </StackPanel>
+                </Border>
+                <Grid x:Name="OverlayCaption" Grid.Row="1" Margin="0" RequestedTheme="Dark"/>
+            </Grid>
             <Grid x:Name="Track" Grid.Row="1" Height="24" Background="Transparent" Margin="8,0"
                   PointerMoved="TrackMoved" PointerPressed="TrackPressed" PointerReleased="TrackReleased"
                   PointerCaptureLost="TrackLost" PointerExited="TrackExited" SizeChanged="TrackSized">

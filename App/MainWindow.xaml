@@ -227,7 +227,7 @@
       <Grid Grid.Row="1" x:Name="Caption" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" Margin="2,12,2,0" ColumnSpacing="10" RowSpacing="1">
        <StackPanel Spacing="2">
         <StackPanel Orientation="Horizontal" Spacing="8">
-         <HyperlinkButton x:Name="AuthorButton" Tag="author" Click="Act" FontWeight="SemiBold" Padding="0" MaxWidth="208"/>
+         <HyperlinkButton x:Name="AuthorButton" Tag="author" Click="Act" FontSize="16" FontWeight="SemiBold" Padding="0" MaxWidth="208"/>
          <TextBlock x:Name="Created" Style="{StaticResource Secondary}" VerticalAlignment="Center"/>
         </StackPanel>
          <RichTextBlock x:Name="Description" MaxLines="3" LineHeight="21" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" SizeChanged="CaptionResized"/>
@@ -319,7 +319,7 @@
          </StackPanel>
         </Grid>
        </Button>
-       <Button x:Name="Save" Tag="save" Style="{StaticResource RailAction}" Click="Act" ToolTipService.ToolTip="收藏" AutomationProperties.Name="收藏">
+       <Button x:Name="Save" Tag="saveMenu" Style="{StaticResource RailAction}" Click="Act" ToolTipService.ToolTip="收藏" AutomationProperties.Name="收藏">
         <Grid SizeChanged="RailFaceSized" IsHitTestVisible="False">
          <Grid x:Name="SaveShadow"/>
          <StackPanel Spacing="7">
