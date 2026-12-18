@@ -41,7 +41,14 @@ public sealed partial class MainWindow
     PreviewCover? playbackBlur, arrivalBlur;
     void SetPlaybackBackground(Grid host, ref PreviewCover? blur, BitmapImage? image)
     {
-        host.Background = prefs.PlayerBackground == 1 ? null : new SolidColorBrush(Colors.Black);
+        var mica = host == Stage ? VideoMica : ArrivalMica;
+        bool useMica = prefs.PlayerBackground == 1;
+        host.Background = useMica ? null : new SolidColorBrush(Colors.Black);
+        if (useMica)
+            mica.SystemBackdrop ??= new MicaBackdrop { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt };
+        else
+            mica.SystemBackdrop = null;
+        mica.Visibility = Show(useMica);
         if (prefs.PlayerBackground == 2 && image != null)
         {
             if (blur == null)
@@ -90,7 +97,6 @@ public sealed partial class MainWindow
         videoToken = new();
         var ct = videoToken.Token;
         current = v;
-        WorkspaceFill.Visibility=Show(prefs.PlayerBackground!=1);
         if(prefs.PlayerBackground==2) preview ??= PlayerView.PrepareCover(v,null);
         SetPlaybackBackground(Stage,ref playbackBlur,preview);
         selected = index;
@@ -194,7 +200,6 @@ public sealed partial class MainWindow
         EndThread();
         player?.Stop();
         if(playbackBlur!=null) playbackBlur.Source=null;
-        WorkspaceFill.Visibility=Visibility.Visible;
         current=null;
     }
     void LeavePlayer()

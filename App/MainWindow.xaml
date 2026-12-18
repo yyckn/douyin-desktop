@@ -219,6 +219,7 @@
     <Grid x:Name="Watch" SizeChanged="WatchLayoutChanged" Visibility="Collapsed" ColumnDefinitions="*,Auto,Auto">
      <Grid x:Name="VideoArea" RowDefinitions="*,Auto" Margin="12,12,0,12">
       <Grid CornerRadius="9" Background="Black" x:Name="Stage">
+       <SystemBackdropElement x:Name="VideoMica" IsHitTestVisible="False" Visibility="Collapsed"/>
        <ContentControl x:Name="PlayerSlot" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
        <StackPanel x:Name="PlaybackHeader" Orientation="Horizontal" Spacing="6" Margin="12" VerticalAlignment="Top" HorizontalAlignment="Left">
        <Button x:Name="ReturnButton" Tag="back" Click="Act" ToolTipService.ToolTip="返回列表" VerticalAlignment="Top" HorizontalAlignment="Left" Style="{StaticResource ToolButton}" Background="#99000000" Foreground="White"><FontIcon Glyph="&#xE72B;" FontSize="16"/></Button>
@@ -450,6 +451,7 @@
     <Grid x:Name="Arrival" Visibility="Collapsed" ColumnDefinitions="*,Auto" IsHitTestVisible="False">
      <Grid x:Name="ArrivalStage" Background="#08090B" SizeChanged="PreviewSized">
       <Grid.Clip><RectangleGeometry x:Name="PreviewClip"/></Grid.Clip>
+      <SystemBackdropElement x:Name="ArrivalMica" IsHitTestVisible="False" Visibility="Collapsed"/>
       <Image x:Name="ArrivalCover" Stretch="Uniform" RenderTransformOrigin=".5,.5">
        <Image.RenderTransform><ScaleTransform x:Name="ArrivalZoom"/></Image.RenderTransform>
       </Image>
