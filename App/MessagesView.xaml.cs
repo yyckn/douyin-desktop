@@ -113,7 +113,7 @@ public sealed partial class MessagesView : UserControl
         Send.IsEnabled = !_sending && (!string.IsNullOrWhiteSpace(Draft.Text) || Attachment.Visibility == Visibility.Visible);
     }
 
-    private void Error(Exception ex, string prefix = "")
+    private void Error(Exception ex, string prefix = "", bool automatic=true)
     {
         bool verify = ex is ApiException { Verify: true };
         bool login = ex.Message.Contains("登录") || ex.Message.Contains("login", StringComparison.OrdinalIgnoreCase);
@@ -127,7 +127,7 @@ public sealed partial class MessagesView : UserControl
             Alert.ActionButton = action;
         }
         Alert.IsOpen = true;
-        if (verify) Navigate?.Invoke("requireVerification", "");
+        if (verify && automatic) Navigate?.Invoke("requireVerification", "");
     }
 
     private async Task RefreshPage(bool append = false, bool mark = false, bool poll = false)
@@ -212,7 +212,7 @@ public sealed partial class MessagesView : UserControl
                 if (!_playbackActive) _poll.Start();
             }
         }
-        catch (Exception ex) when (!ct.IsCancellationRequested) { Error(ex); }
+        catch (Exception ex) when (!ct.IsCancellationRequested) { Error(ex,automatic:!poll); }
         catch (Exception) when (ct.IsCancellationRequested) { }
         finally
         {

@@ -413,23 +413,12 @@ func (c *Client) pageRead(path, query, form string) ([]byte, error) {
 	defer cancel()
 	payload, _ := json.Marshal(form)
 	b, err := c.web.Eval(ctx, "const url = "+string(args)+"; const form = "+string(payload)+`;
-const capEl = document.getElementById("captcha_container");
-const capBefore = capEl ? capEl.childElementCount : 0;
-const bodyBefore = document.body ? document.body.childElementCount : 0;
-const hasCaptcha = () => {
-  if (capEl && capEl.childElementCount > capBefore) return true;
-  if (window.__mdSignPage && document.body && document.body.childElementCount > bodyBefore) {
-    for (let i = bodyBefore; i < document.body.children.length; i++) {
-      const tag = document.body.children[i].tagName;
-      if (tag !== "SCRIPT" && tag !== "STYLE" && tag !== "LINK") return true;
-    }
-  }
-  if (document.querySelector(".captcha_verify_container, .vc-captcha-verify-container, #secsdk-captcha-drag-wrapper, iframe[src*='/verifycenter/captcha/'], #vc_captcha_wrapper")) return true;
-  return [...document.querySelectorAll("#uc-second-verify *, .second-verify-mask, [class*='second_verify_mask'], [class*='face_auth_mask'], .vc-second-valid-container, .vc-second-valid-mask")].some(el => {
-    const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility === "visible";
-  });
-};
+// A page may contain dormant verification elements. Ordinary DOM updates
+// and slow responses alone are not evidence of a challenge.
+const hasCaptcha = () => [...document.querySelectorAll("#captcha_container > *, .captcha_verify_container, .vc-captcha-verify-container, #secsdk-captcha-drag-wrapper, iframe[src*='/verifycenter/captcha/'], #vc_captcha_wrapper, #uc-second-verify *, .second-verify-mask, [class*='second_verify_mask'], [class*='face_auth_mask'], .vc-second-valid-container, .vc-second-valid-mask")].some(el => {
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && (el.checkVisibility ? el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) : getComputedStyle(el).visibility === "visible");
+});
 return await new Promise((resolve, reject) => {
   let done = false;
   const finish = (v) => {
@@ -442,7 +431,7 @@ return await new Promise((resolve, reject) => {
   const iv = setInterval(() => {
     if (hasCaptcha()) finish({ http: 200, text: "", verify: true });
   }, 200);
-  const to = setTimeout(() => finish({ http: 200, text: "", verify: true }), 10000);
+  const to = setTimeout(() => finish({ timeout: true, verify: hasCaptcha() }), 10000);
   const options = { credentials: "include" };
   if (form) {
     options.method = "POST";
@@ -450,7 +439,7 @@ return await new Promise((resolve, reject) => {
   }
   fetch(url, options).then(async (r) => {
     const text = await r.text();
-    finish({ http: r.status, text });
+    finish({ http: r.status, text, verify: !!r.headers.get("X-Vc-Bdturing-Parameters") || ((r.status === 403 || !text) && hasCaptcha()) });
   }).catch((e) => {
     if (!done) {
       done = true;
@@ -464,9 +453,10 @@ return await new Promise((resolve, reject) => {
 		return nil, err
 	}
 	var r struct {
-		HTTP   int
-		Text   string
-		Verify bool
+		HTTP    int
+		Text    string
+		Verify  bool
+		Timeout bool
 	}
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, err
@@ -474,15 +464,17 @@ return await new Promise((resolve, reject) => {
 	diag.HTTP("page", path, r.HTTP, started, len(r.Text))
 	switch {
 	case r.Verify:
-		return nil, ErrVerify // hidden page mounted or stalled on verification captcha
+		return nil, ErrVerify
+	case r.Timeout:
+		return nil, context.DeadlineExceeded
 	case r.HTTP == 403 && path == videoDetailPath:
 		return nil, &VideoForbiddenError{SignedIn: hasLoggedInOrTicketGuardCookie(c.cookies().cookie)}
 	case r.HTTP == 403:
-		return nil, ErrVerify
+		return nil, errors.New("抖音拒绝了该请求（HTTP 403），请检查登录状态或访问权限")
 	case r.HTTP != 200:
 		return nil, fmt.Errorf("dy: %s HTTP %d", path, r.HTTP)
 	case r.Text == "":
-		return nil, ErrVerify // the page is held back too: it has to pass first
+		return nil, errors.New("抖音返回了空数据，请稍后重试")
 	}
 	c.syncCookies()
 	return []byte(r.Text), nil

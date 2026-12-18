@@ -1046,6 +1046,8 @@ func (c *Client) callWithLoginContext(ctx context.Context, l login, method, path
 	diag.HTTP("api", path, resp.StatusCode, start, len(b))
 	switch {
 	case err != nil:
+	case resp.Header.Get("X-Vc-Bdturing-Parameters") != "":
+		err = heldBack(ErrVerify, path, extra)
 	case resp.StatusCode == http.StatusForbidden && path == videoDetailPath:
 		err = &VideoForbiddenError{SignedIn: hasLoggedInOrTicketGuardCookie(l.cookie)}
 	case resp.StatusCode != 200:
@@ -1053,8 +1055,6 @@ func (c *Client) callWithLoginContext(ctx context.Context, l login, method, path
 			log.Printf("dy: login profile HTTP %d", resp.StatusCode)
 		}
 		err = fmt.Errorf("dy: %s %s", path, resp.Status)
-	case resp.Header.Get("X-Vc-Bdturing-Parameters") != "":
-		err = heldBack(ErrVerify, path, extra)
 	}
 	return b, err
 }
@@ -1687,9 +1687,6 @@ func (c *Client) getJSONOrPage(path, q string, v interface{ code() int }) error 
 		b, err = c.pageGet(path, q)
 	case empty && c.web != nil:
 		b, err = c.pageGet(path, q)
-	}
-	if err == nil && path == videoDetailPath && len(b) == 0 {
-		return ErrVerify
 	}
 	return decodeReply(path, b, err, v)
 }

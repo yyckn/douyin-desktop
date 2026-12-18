@@ -270,18 +270,6 @@ public sealed partial class MainWindow
         Run(()=>MoreComments(video,request.Token));
     }
 
-    async Task WarmComments(Video video,CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(1000,ct);
-            if (current!=video || authActive || discussion!=null || player?.IsPlaying!=true) return;
-            await ReadSidePage<Comment[]>("Comments",new {video.ID,page=0},ct,preload:true);
-        }
-        catch(OperationCanceledException) {}
-        catch(Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
-    }
-
     async Task MoreComments(Video v, CancellationToken ct)
     {
         if (commentLoading || !commentHasMore) return;
@@ -923,6 +911,7 @@ public sealed partial class MainWindow
         Toast("弹幕已删除");
     }
 
+    long nextBackgroundVerification;
     void BeginBullets()
     {
         bulletSession?.Cancel();
@@ -930,9 +919,23 @@ public sealed partial class MainWindow
         bulletSession = null;
         if (current is not { Local: false, Album: null } v || player == null || videoToken.IsCancellationRequested) return;
         if (!player.DanmakuEnabled && (v.Live == null || discussion == null)) return;
+        if (Environment.TickCount64 < nextBackgroundVerification && discussion == null) return;
         bulletSession = CancellationTokenSource.CreateLinkedTokenSource(videoToken.Token);
         var ct = bulletSession.Token;
-        Run(() => v.Live != null ? LiveLoop(v.Live, ct) : BulletLoop(v, player, ct));
+        Run(async () =>
+        {
+            try
+            {
+                if (v.Live != null) await LiveLoop(v.Live,ct);
+                else await BulletLoop(v,player,ct);
+            }
+            catch (ApiException ex) when (ex.Verify)
+            {
+                if (ct.IsCancellationRequested || authActive || closing) return;
+                nextBackgroundVerification=Environment.TickCount64+300_000;
+                Toast("弹幕或直播互动需要验证，视频可继续播放。",InfoBarSeverity.Warning,verify:true,automatic:false);
+            }
+        });
     }
 
     async Task BulletLoop(Video video, PlayerView view, CancellationToken ct)

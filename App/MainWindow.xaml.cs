@@ -386,10 +386,10 @@ public sealed partial class MainWindow : Window
     }
 
     static Visibility Show(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
-    void Toast(string text, InfoBarSeverity severity = InfoBarSeverity.Informational, bool verify = false)
+    void Toast(string text, InfoBarSeverity severity = InfoBarSeverity.Informational, bool verify = false, bool automatic = true)
     {
         if (closing) return;
-        if (verify) RequireVerification();
+        if (verify && automatic) RequireVerification();
         if (authActive) return;
         Notice.Message = text;
         Notice.Severity = severity;

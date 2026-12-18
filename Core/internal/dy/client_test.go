@@ -326,7 +326,7 @@ func TestSignedInPersonalLists(t *testing.T) {
 	if _, err := c.Liked("self")(); !errors.Is(err, ErrNeedLogin) {
 		t.Fatalf("expired login: %v", err)
 	}
-	if _, err := c.Collected()(); !errors.Is(err, ErrVerify) {
+	if _, err := c.Collected()(); err == nil || errors.Is(err, ErrVerify) || !strings.Contains(err.Error(), "403") {
 		t.Fatalf("denied: %v", err)
 	}
 }
@@ -415,6 +415,17 @@ func TestCheckLogin(t *testing.T) {
 	status, body, verifyHeader = 500, "err", ""
 	if ok, err := c.CheckLogin(cs); err == nil || ok {
 		t.Fatalf("server error: ok=%v err=%v", ok, err)
+	}
+}
+
+func TestPageReadFailureWithoutChallenge(t *testing.T) {
+	for _, body := range []string{`{"timeout":true}`, `{"http":200,"text":""}`, `{"http":403}`} {
+		c := &Client{signer: sign.New(ua)}
+		c.SetWeb(&fakeWeb{replies: []string{body}})
+		_, err := c.pageGet("/aweme/v1/web/comment/list/", "")
+		if err == nil || errors.Is(err, ErrVerify) {
+			t.Fatalf("unexpected verification or success for %s: %v", body, err)
+		}
 	}
 }
 

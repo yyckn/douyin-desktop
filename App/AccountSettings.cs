@@ -104,6 +104,7 @@ public sealed partial class MainWindow
         CloseSearchView();
         await account.Retire();
         Api.Switch(key);
+        nextAutomaticVerification=nextBackgroundVerification=0;
         account=new(BrowserHost,AccountOverlay);
         Api.Browser=account.Invoke;
         prefs.Active=key;
@@ -158,7 +159,13 @@ public sealed partial class MainWindow
     long nextAutomaticVerification;
     void RequireVerification()
     {
-        if (closing || authActive || Environment.TickCount64 < nextAutomaticVerification) return;
+        if (closing || authActive) return;
+        if (!prefs.AutoVerification || Environment.TickCount64 < nextAutomaticVerification)
+        {
+            DiagnosticsLog.Log($"verification.prompt mode={(prefs.AutoVerification?"cooldown":"manual")}");
+            return;
+        }
+        DiagnosticsLog.Log("verification.prompt mode=auto");
         ShowLogin(true);
     }
 
@@ -204,7 +211,11 @@ public sealed partial class MainWindow
     {
         if (!authActive || syncingAccount) return;
         authGeneration++;
-        if (verifying) nextAutomaticVerification=Environment.TickCount64+10000;
+        if (verifying)
+        {
+            nextAutomaticVerification=Environment.TickCount64+300_000;
+            DiagnosticsLog.Log("verification.closed cooldown_seconds=300");
+        }
         authActive=false;
         account.Hide();
         AccountOverlay.Visibility=Visibility.Collapsed;
@@ -230,6 +241,11 @@ public sealed partial class MainWindow
             UpdateAccount();
             syncingAccount=false;
             EndLogin();
+            if (nextBackgroundVerification!=0)
+            {
+                nextBackgroundVerification=0;
+                if (current!=null && discussion==null) BeginBullets();
+            }
             if (current==null && (!verifying || !page.IsInbox)) Navigate(page,false);
             else if (discussion!=null && Input.Text.Length==0 && picturePath==null && pictureBytes==null) { EndThread(); ShowThread(); }
             Toast(verifying?"已更新验证状态，请重试刚才的操作。":"登录成功",InfoBarSeverity.Success);
@@ -379,6 +395,7 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(edit,"编辑导航栏显示的内容");
         edit.Click+=(_,_)=>Run(Customize);
         Row("\uE700","导航栏显示的内容","",edit);
+        Row("\uE72E","自动弹出安全验证","关闭后可通过「去验证」或「管理账号 → 账号验证」手动打开。",Toggle(prefs.AutoVerification,x=>prefs.AutoVerification=x));
         Heading("播放");
         var backdrop=new ComboBox { ItemsSource=new[]{"黑色","Mica Alt（云母）","封面模糊"},
             SelectedIndex=Math.Clamp(prefs.PlayerBackground,0,2), MinWidth=144 };

@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     }
     private readonly Dictionary<(Type,string,string),Task> sidePages = new();
 
-    private async Task<T> ReadSidePage<T>(string method, object? args = null, CancellationToken ct = default, bool preload=false)
+    private async Task<T> ReadSidePage<T>(string method, object? args = null, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         var owner = videoToken.Token;
@@ -51,7 +51,7 @@ public sealed partial class MainWindow
         catch(Exception ex) { result=DiagnosticsLog.Outcome(ex); throw; }
         finally
         {
-            DiagnosticsLog.Log($"side.wait play={trace} method={DiagnosticsLog.Name(method)} preload={preload} cache={cache} result={result} ms={Environment.TickCount64-start}");
+            DiagnosticsLog.Log($"side.wait play={trace} method={DiagnosticsLog.Name(method)} cache={cache} result={result} ms={Environment.TickCount64-start}");
         }
     }
 }
