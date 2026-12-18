@@ -312,7 +312,7 @@ public sealed partial class MainWindow : Window
         Tiles.ItemsSource = items;
         UserResults.ItemsSource = items;
         historyDelay.Tick+=(_,_)=>{
-            if(page.Method!="History" || !hasMore || items.Count==0 || closing)
+            if(page.Method!="History" || !string.IsNullOrWhiteSpace(PageQuery.Text) || !hasMore || items.Count==0 || closing)
             {
                 historyDelay.Stop();
                 return;
@@ -553,7 +553,7 @@ public sealed partial class MainWindow : Window
         historyDelay.Stop();
         historyMatches.Clear();
         historyQuery="";
-        PageQuery.PlaceholderText=target.Method=="History"?"搜索观看历史":"搜索本页已加载的内容";
+        PageQuery.PlaceholderText=target.Method=="History"?"搜索已加载的观看历史":"搜索本页已加载的内容";
         UserResults.Visibility=Show(target.Method=="SearchUsers");
         ClosePageSearch();
         PageFind.Visibility=Show(!target.IsSearch);
@@ -924,9 +924,10 @@ public sealed partial class MainWindow : Window
     int historyChecked;
     void QueueHistoryPage()
     {
-        if(page.Method!="History" || busy || !hasMore || items.Count==0) return;
         historyDelay.Stop();
-        historyDelay.Interval=TimeSpan.FromMilliseconds(string.IsNullOrWhiteSpace(PageQuery.Text)?250:800);
+        if(page.Method!="History" || busy || !hasMore || items.Count==0 ||
+            !string.IsNullOrWhiteSpace(PageQuery.Text)) return;
+        historyDelay.Interval=TimeSpan.FromMilliseconds(250);
         historyDelay.Start();
     }
     void PageQueryChanged(object sender,TextChangedEventArgs args)
@@ -954,7 +955,7 @@ public sealed partial class MainWindow : Window
                     historyMatches.Add(card);
             }
             if(!ReferenceEquals(Tiles.ItemsSource,historyMatches)) Tiles.ItemsSource=historyMatches;
-            MatchCount.Text=$"{historyMatches.Count} 项";
+            MatchCount.Text=$"{historyMatches.Count} / {items.Count} 项";
             return;
         }
         var matches=items.Where(c=>string.Join(" ",c.Title,c.Subtitle,c.User?.Handle,c.User?.Signature,c.Video?.Author)
