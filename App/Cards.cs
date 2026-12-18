@@ -62,6 +62,7 @@ internal sealed class Preferences
     public int StartPageVersion { get; set; }
     public Dictionary<string,string> DisabledKeys { get; set; } = [];
     public Dictionary<string,string> Shortcuts { get; set; } = [];
+    public string UiFont {get;set;} = "";
     public int Theme { get; set; }
     public bool CheckUpdates { get; set; } = true;
     public bool PreviewUpdates { get; set; }

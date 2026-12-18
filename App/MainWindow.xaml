@@ -396,6 +396,7 @@
         <Button Grid.Column="1" x:Name="Gift" Style="{StaticResource DiscussionButton}" Tag="gift" Click="Act" Visibility="Collapsed" ToolTipService.ToolTip="选择直播礼物" AutomationProperties.Name="选择直播礼物"><FontIcon Glyph="&#xF133;" FontSize="17"/></Button>
         <Button Grid.Column="2" x:Name="CloseAside" Style="{StaticResource DiscussionButton}" Tag="close" Click="Act" ToolTipService.ToolTip="关闭侧栏" AutomationProperties.Name="关闭侧栏"><FontIcon Glyph="&#xE711;" FontSize="14"/></Button>
        </Grid>
+       <ProgressBar x:Name="CommentProgress" Grid.Row="1" VerticalAlignment="Top" Margin="-12,-8,-12,0" Visibility="Collapsed" IsIndeterminate="True" IsHitTestVisible="False" Canvas.ZIndex="2"/>
        <ListView Grid.Row="1" x:Name="Thread" Margin="0,0,-12,0" Padding="0,0,14,0" SelectionMode="None" IsItemClickEnabled="False">
         <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="Padding" Value="0,6"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListView.ItemContainerStyle>
        </ListView>

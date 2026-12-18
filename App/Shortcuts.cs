@@ -215,7 +215,7 @@ public sealed partial class PlayerView
     {
         if(boostAt==0) return;
         boostAt=0;
-        if(fast) {fast=false; ApplyRate(); Hint($"{speed:0.##}×");}
+        if(fast) {fast=false; Feedback.Visibility=Visibility.Collapsed; ApplyRate();}
         else if(!cancel && seekOnRelease) Handle("forward");
     }
 }

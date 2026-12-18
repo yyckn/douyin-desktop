@@ -16,7 +16,7 @@ namespace MyDouyin;
 public sealed partial class PlayerView
 {
     private static readonly string[] Modes = ["适应窗口", "铺满裁切", "拉伸", "125%", "150%", "175%", "200%"];
-    private static readonly double[] Rates = [.5, .75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+    private static readonly double[] Rates = [.25, .5, .75, .9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
     private static readonly string PreferencesPath = Path.Combine(App.Folder, "playback.json");
     private sealed record Preferences(int Mode, double Rate, double Volume, bool Auto, bool Bullet, bool Mute, int Area=1, int Alpha=100, int Size=15, int Motion=2, bool Sync=true, double Alternate=1.5);
     private int mode;
@@ -348,6 +348,7 @@ public sealed partial class PlayerView
 
     private void Hint(string text)
     {
+        if(fast && boostAt!=0) return;
         FeedbackText.Text = text;
         Feedback.Visibility = Visibility.Visible;
         hintUntil = Now + 1150;
@@ -375,7 +376,9 @@ public sealed partial class PlayerView
         {
             fast = true;
             ApplyRate();
-            Hint("2× 快进中");
+            hintUntil=0;
+            FeedbackText.Text="2× 快进中";
+            Feedback.Visibility=Visibility.Visible;
         }
     }
 

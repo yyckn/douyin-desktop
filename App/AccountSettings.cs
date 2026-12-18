@@ -349,6 +349,26 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(theme,"应用主题");
         theme.SelectionChanged+=(_,_)=>{prefs.Theme=theme.SelectedIndex;Root.RequestedTheme=(ElementTheme)prefs.Theme;imagePreview?.ApplyTheme(Root.RequestedTheme);prefs.Save();};
         Row("\uE790","应用主题","",theme);
+        var fonts=new ComboBox { MinWidth=144,MaxWidth=230,IsTextSearchEnabled=true };
+        fonts.Items.Add("系统默认");
+        if(prefs.UiFont.Length>0) fonts.Items.Add(prefs.UiFont);
+        fonts.SelectedIndex=fonts.Items.Count-1;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fonts,"界面字体");
+        fonts.DropDownOpened+=(_,_)=>{
+            if(fonts.ItemsSource!=null)return;
+            string selected=prefs.UiFont.Length==0?"系统默认":prefs.UiFont;
+            var options=InstalledFonts().Prepend(selected).Prepend("系统默认").Distinct().ToArray();
+            fonts.Items.Clear();
+            fonts.ItemsSource=options;
+            fonts.SelectedItem=selected;
+        };
+        fonts.SelectionChanged+=(_,_)=>{
+            if(fonts.SelectedItem is not string name)return;
+            prefs.UiFont=name=="系统默认"?"":name;
+            prefs.Save();
+            ApplyUiFont();
+        };
+        Row("\uE8D2","界面字体","选择本机已安装的字体，部分控件重启后生效。",fonts);
         var edit=new Button { Content=new StackPanel
         {
             Orientation=Orientation.Horizontal, Spacing=8,

@@ -301,6 +301,7 @@ public sealed partial class MainWindow : Window
         Api.Switch(prefs.Active);
         account = new(BrowserHost,AccountOverlay);
         Api.Browser = account.Invoke;
+        ApplyUiFont();
         Root.RequestedTheme = (ElementTheme)Math.Clamp(prefs.Theme, 0, 2);
         foreach (var n in Nav.MenuItems.OfType<NavigationViewItem>())
         {

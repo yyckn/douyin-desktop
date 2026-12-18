@@ -179,6 +179,7 @@ public sealed partial class MainWindow
         commentIds.Clear();
         liveIds.Clear();
         commentPage = 0;
+        CommentProgress.Visibility=Visibility.Collapsed;
         commentLoading = false;
         commentHasMore = true;
         ResetInput();
@@ -259,16 +260,29 @@ public sealed partial class MainWindow
         Run(()=>MoreComments(video,request.Token));
     }
 
+    async Task WarmComments(Video video,CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(1000,ct);
+            if (current!=video || authActive || discussion!=null || player?.IsPlaying!=true) return;
+            await ReadSidePage<Comment[]>("Comments",new {video.ID,page=0},ct);
+        }
+        catch(OperationCanceledException) {}
+        catch(Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+    }
+
     async Task MoreComments(Video v, CancellationToken ct)
     {
         if (commentLoading || !commentHasMore) return;
-        commentLoading=true;
         ct.ThrowIfCancellationRequested();
-        Thread.Footer = new ProgressRing { IsActive = true, Width = 24, Height = 24 };
+        commentLoading=true;
+        CommentProgress.Visibility=Show(SideTabs.SelectedIndex==0);
         try
         {
+            var pending=ReadSidePage<Comment[]>("Comments", new { v.ID, page = commentPage }, ct);
             if (commentPage == 0) _ = LoadSmiles(CancellationToken.None);
-            var list = await ReadSidePage<Comment[]>("Comments", new { v.ID, page = commentPage }, ct);
+            var list=await pending;
             ct.ThrowIfCancellationRequested();
             commentPage++;
             int added = 0;
@@ -289,7 +303,14 @@ public sealed partial class MainWindow
                 Thread.Footer = CommentPager(v, ct, retry: true);
             throw;
         }
-        finally { commentLoading=false; }
+        finally
+        {
+            if (discussion?.Token==ct)
+            {
+                commentLoading=false;
+                CommentProgress.Visibility=Visibility.Collapsed;
+            }
+        }
     }
 
     // Delay avatar decoding and rich text layout until the ListView realizes a row.

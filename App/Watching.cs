@@ -99,6 +99,7 @@ public sealed partial class MainWindow
             }
             BeginBullets();
             if (reopen) ShowThread(tab:sideTab);
+            if (!v.Local && v.Live==null && v.Comments>0) _=WarmComments(v,ct);
         });
         if (index>=0 && index>=PlaybackCount-3 && PlaybackMore)
         {
