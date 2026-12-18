@@ -60,6 +60,7 @@ internal sealed class Preferences
     public string Active { get; set; } = "";
     public string StartPage { get; set; } = "Feed";
     public int StartPageVersion { get; set; }
+    public Dictionary<string,string> DisabledKeys { get; set; } = [];
     public Dictionary<string,string> Shortcuts { get; set; } = [];
     public int Theme { get; set; }
     public bool CheckUpdates { get; set; } = true;

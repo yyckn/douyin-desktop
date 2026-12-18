@@ -48,7 +48,11 @@ public sealed partial class MainWindow
     void Shortcuts()
     {
         var draft = new Dictionary<string,string>(prefs.Shortcuts);
-        var rows = new StackPanel{Spacing=6,Margin=new(0,0,16,0)};
+        var rows = new StackPanel{Spacing=4};
+        var switches=new Dictionary<string,ToggleSwitch>();
+        bool syncing=false;
+        string KeyOf(ShortcutEntry b) => draft.GetValueOrDefault(b.Id,b.Default) is {Length:>0} key
+            ? key : prefs.DisabledKeys.GetValueOrDefault(b.Id,b.Default);
         var note = new TextBlock{TextWrapping=TextWrapping.Wrap,FontSize=13};
         var reset = new Button{Content="恢复默认"};
         editingKeys=false;
@@ -83,26 +87,56 @@ public sealed partial class MainWindow
             editingKeys=id!=null;
             note.Text=id==null ? "点击按键后，按下新的键或组合键。" : "请按下新快捷键，可搭配 Ctrl、Alt 或 Shift。";
             foreach(var b in ShortcutBindings)
-                buttons[b.Id].Content=id==b.Id ? "请按键…" : DisplayKey(draft.GetValueOrDefault(b.Id,b.Default));
+                buttons[b.Id].Content=id==b.Id ? "请按键…" : DisplayKey(KeyOf(b));
         }
         foreach (var b in ShortcutBindings)
         {
-            var row=new Grid{ColumnSpacing=6};
+            var row=new Grid{ColumnSpacing=12,Padding=new(16,12,16,12),MinHeight=64};
             row.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
             row.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
             row.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
             row.Children.Add(new TextBlock{Text=b.Label,VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap});
             var button=buttons[b.Id]=new Button{MinWidth=112,HorizontalAlignment=HorizontalAlignment.Stretch};
-            var clear=new Button{Content="关闭",Style=(Style)Application.Current.Resources["SubtleButtonStyle"]};
+            var toggle=switches[b.Id]=new ToggleSwitch{MinWidth=0,OnContent="开",OffContent="关",
+                IsOn=draft.GetValueOrDefault(b.Id,b.Default)!="",VerticalAlignment=VerticalAlignment.Center};
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle,b.Label);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,"修改"+b.Label+"快捷键");
             Grid.SetColumn(button,1);
-            Grid.SetColumn(clear,2);
+            Grid.SetColumn(toggle,2);
             row.Children.Add(button);
-            row.Children.Add(clear);
-            rows.Children.Add(row);
+            row.Children.Add(toggle);
+            rows.Children.Add(new Border{Child=row,CornerRadius=new(6),BorderThickness=new(1),
+                BorderBrush=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                Background=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"]});
             button.Click+=(_,_)=>SelectKey(capture==b.Id ? null : b.Id);
-            clear.Click+=(_,_)=>{draft[b.Id]="";SaveKeys();SelectKey(null);};
+            toggle.Toggled+=(_,_)=>{
+                if(syncing)return;
+                SelectKey(null);
+                var key=KeyOf(b);
+                if(toggle.IsOn && Conflict(draft,b.Id,key) is {} other)
+                {
+                    syncing=true;
+                    toggle.IsOn=false;
+                    syncing=false;
+                    note.Text=$"{DisplayKey(key)} 已用于「{other.Label}」，请先更换按键。";
+                    Toast(note.Text);
+                    return;
+                }
+                if(toggle.IsOn) prefs.DisabledKeys.Remove(b.Id);
+                else prefs.DisabledKeys[b.Id]=key;
+                draft[b.Id]=toggle.IsOn?key:"";
+                SaveKeys();
+            };
         }
-        reset.Click+=(_,_)=>{draft.Clear();SaveKeys();SelectKey(null);};
+        reset.Click+=(_,_)=>{
+            draft.Clear();
+            prefs.DisabledKeys.Clear();
+            syncing=true;
+            foreach(var toggle in switches.Values) toggle.IsOn=true;
+            syncing=false;
+            SaveKeys();
+            SelectKey(null);
+        };
         SelectKey(null);
         rows.PreviewKeyDown+=(_,e)=>
         {
@@ -117,7 +151,8 @@ public sealed partial class MainWindow
                 note.Text=$"{DisplayKey(key)} 已用于「{other.Label}」，请换一个按键或先关闭原快捷键。";
                 return;
             }
-            draft[id]=key;
+            if(switches[id].IsOn) draft[id]=key;
+            else prefs.DisabledKeys[id]=key;
             SaveKeys();
             SelectKey(null);
         };

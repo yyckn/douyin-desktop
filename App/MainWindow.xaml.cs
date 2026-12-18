@@ -521,6 +521,7 @@ public sealed partial class MainWindow : Window
         pageToken = new();
         inbox?.Stop();
         editingKeys=false;
+        bool settingsTransition=page.Method=="Settings" && target.Method=="Settings" && page.Tab!=target.Tab;
         page = target;
         UserResults.Visibility=Show(target.Method=="SearchUsers");
         ClosePageSearch();
@@ -551,7 +552,12 @@ public sealed partial class MainWindow : Window
             if (restore != null) RestorePoint(restore.Point);
             return;
         }
-        if (target.Method == "Settings") { Settings(); return; }
+        if (target.Method == "Settings")
+        {
+            Settings();
+            if(settingsTransition) AnimateSettings(target.Tab==1);
+            return;
+        }
         Tiles.Visibility=Show(target.Method is not ("Feed" or "SearchUsers"));
         PageHeading.Visibility = Show(!target.IsSearch);
         SearchHeading.Visibility = Show(target.IsSearch);

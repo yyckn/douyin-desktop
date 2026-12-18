@@ -276,6 +276,25 @@ public sealed partial class MainWindow
         Toast("已退出该账号");
     }
 
+    void AnimateSettings(bool entering)
+    {
+        SettingsScroll.ChangeView(null,0,null,true);
+        if(!new Windows.UI.ViewManagement.UISettings().AnimationsEnabled) return;
+        var visual=Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(SettingsList);
+        var compositor=visual.Compositor;
+        Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetIsTranslationEnabled(SettingsList,true);
+        var motion=compositor.CreateScalarKeyFrameAnimation();
+        motion.InsertKeyFrame(0,entering?48f:-48f);
+        motion.InsertKeyFrame(1,0,compositor.CreateCubicBezierEasingFunction(new(.1f,.9f),new(.2f,1f)));
+        motion.Duration=TimeSpan.FromMilliseconds(240);
+        var fade=compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(0,0);
+        fade.InsertKeyFrame(1,1);
+        fade.Duration=TimeSpan.FromMilliseconds(160);
+        visual.StartAnimation("Translation.X",motion);
+        visual.StartAnimation("Opacity",fade);
+    }
+
     void Settings()
     {
         var list=SettingsList.Children;
