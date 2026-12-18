@@ -26,6 +26,7 @@ public sealed partial class MainWindow
     }
 
     private (uint Id, PointInt32 Start, TitleGrip Grip)? fullscreenGrip;
+    private TitleGrip? movingGrip;
 
     private TitleGrip GrabTitle(PointInt32 point)
     {
@@ -37,6 +38,30 @@ public sealed partial class MainWindow
 
     private void InitializeTitleDrag()
     {
+        var input=InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
+        input.EnteringMoveSize+=(_,e)=>
+        {
+            // The window-only fullscreen mode still uses a native title bar.
+            if(movingGrip==null && e.MoveSizeOperation==MoveSizeOperation.Move &&
+               current!=null && !mini && !authActive && GetAsyncKeyState(1)<0 &&
+               AppWindow.Presenter is OverlappedPresenter {State:OverlappedPresenterState.Maximized})
+                movingGrip=GrabTitle(e.PointerScreenPoint);
+        };
+        input.WindowRectChanging+=(_,e)=>
+        {
+            if(movingGrip is not { } grip || e.MoveSizeOperation!=MoveSizeOperation.Move ||
+               AppWindow.Presenter is not OverlappedPresenter {State:OverlappedPresenterState.Restored} ||
+               GetAsyncKeyState(1)>=0) return;
+            // Keep the original grab point even if the pointer moved during layout.
+            // Leave resizing, maximizing and Snap bounds to Windows.
+            var rect=e.NewWindowRect;
+            var origin=grip.Place(e.PointerScreenPoint,rect.Width);
+            rect.X=origin.X;
+            rect.Y=origin.Y;
+            e.NewWindowRect=rect;
+        };
+        input.ExitedMoveSize+=(_,_)=>movingGrip=null;
+
         // The fullscreen presenter has no native caption. Wait for a real drag so
         // clicks, the back button and touch gestures keep their usual behaviour.
         Stage.AddHandler(UIElement.PointerPressedEvent,new PointerEventHandler((_,e)=>
@@ -45,8 +70,12 @@ public sealed partial class MainWindow
             if(AppWindow.Presenter.Kind!=AppWindowPresenterKind.FullScreen || authActive ||
                player?.FreeMoveActive==true || e.Pointer.PointerDeviceType!=PointerDeviceType.Mouse) return;
             var p=e.GetCurrentPoint(Stage);
-            if(p.Position.Y>32 || p.Position.X<64 || !p.Properties.IsLeftButtonPressed ||
-               !GetCursorPos(out var start)) return;
+            if(p.Position.Y>32 || p.Position.X<64 || !p.Properties.IsLeftButtonPressed) return;
+            // Use the press event, not a later cursor sample during a fast drag.
+            var press=e.GetCurrentPoint(Root).Position;
+            var scale=Root.XamlRoot.RasterizationScale;
+            var pos=AppWindow.Position;
+            var start=new PointInt32(pos.X+(int)Math.Round(press.X*scale),pos.Y+(int)Math.Round(press.Y*scale));
             fullscreenGrip=(e.Pointer.PointerId,start,GrabTitle(start));
         }),true);
         PointerEventHandler clear=(_,e)=>{
@@ -82,14 +111,24 @@ public sealed partial class MainWindow
     {
         if(closing || current==null || mini || authActive ||
            AppWindow.Presenter is not OverlappedPresenter {State:OverlappedPresenterState.Restored}) return;
+        Root.UpdateLayout();
         if(GetCursorPos(out var latest)) point=latest;
         AppWindow.Move(grip.Place(point,AppWindow.Size.Width));
-        Root.UpdateLayout();
         if(GetAsyncKeyState(1)>=0) return; // Mouse released while restoring the presenter.
         // Continue the existing mouse gesture in the Windows move loop (including Snap).
         const uint WM_NCLBUTTONDOWN=0x00A1;
         const int HTCAPTION=2;
-        SendCaptionMessage(WinRT.Interop.WindowNative.GetWindowHandle(this),WM_NCLBUTTONDOWN,
-            HTCAPTION,(point.X & 0xffff) | (point.Y << 16));
+        movingGrip=grip;
+        try
+        {
+            if(GetCursorPos(out var cursor) && (cursor.X!=point.X || cursor.Y!=point.Y))
+            {
+                point=cursor;
+                AppWindow.Move(grip.Place(point,AppWindow.Size.Width));
+            }
+            SendCaptionMessage(WinRT.Interop.WindowNative.GetWindowHandle(this),WM_NCLBUTTONDOWN,
+                HTCAPTION,(point.X & 0xffff) | (point.Y << 16));
+        }
+        finally { movingGrip=null; }
     }
 }
