@@ -614,6 +614,13 @@ public sealed partial class MainWindow : Window
         PageHeading.Visibility = Show(!target.IsSearch);
         SearchHeading.Visibility = Show(target.IsSearch);
         SearchTerm.Text = target.IsSearch ? target.Keyword : "";
+        if (target.IsSearch && SearchBox.Text.Trim() != target.Keyword)
+        {
+            suggestToken.Cancel();
+            SearchBox.ItemsSource = null;
+            SearchBox.Text = target.Keyword;
+            SearchBox.IsSuggestionListOpen = false;
+        }
         PageHeading.Text = target.Method == "Feed" ? "" : target.Title;
         PageNote.Text = "";
         ContextAction.Visibility = Visibility.Collapsed;
