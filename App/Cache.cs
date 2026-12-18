@@ -82,7 +82,7 @@ public sealed partial class MainWindow
         pageNo=saved.Page;
         hasMore=saved.More;
         busy=false;
-        More.Visibility=Show(hasMore);
+        More.Visibility=Show(hasMore && target.Method!="History");
         Tiles.ScrollIntoView(items[0]);
         return true;
     }

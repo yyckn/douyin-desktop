@@ -311,6 +311,12 @@ public sealed partial class MainWindow : Window
         PageHeader.SizeChanged+=(_,_)=>ResizePageSearch();
         Tiles.ItemsSource = items;
         UserResults.ItemsSource = items;
+        historyDelay.Tick+=(_,_)=>{
+            historyDelay.Stop();
+            if(page.Method!="History" || busy || !hasMore || current!=null || items.Count==0 ||
+                historyScroll is not { ViewportHeight: >0 } scroll || !Tiles.IsLoaded) return;
+            if(scroll.ScrollableHeight-scroll.VerticalOffset<scroll.ViewportHeight*.6) Run(Fetch);
+        };
         items.CollectionChanged+=(_,_)=>{
             if (PageQuery.Text.Length>0 && !filterPending)
             {
@@ -323,11 +329,16 @@ public sealed partial class MainWindow : Window
             if (Tiles.ItemsPanelRoot is not { } panel) return;
             DependencyObject? node=panel;
             while(node!=null && node is not ScrollViewer) node=VisualTreeHelper.GetParent(node);
-            if(node is ScrollViewer viewer) viewer.ViewChanged+=(_,_)=>{
+            if(node is ScrollViewer viewer) {
+                historyScroll=viewer;
+                QueueHistoryPage();
+                viewer.ViewChanged+=(_,_)=>{
+                if(page.Method=="History"){QueueHistoryPage();return;}
                 if (!busy && current==null && hasMore && items.Count is >0 and <500 && viewer.VerticalOffset>0 &&
                     viewer.ScrollableHeight-viewer.VerticalOffset<viewer.ViewportHeight*.6)
                     Run(Fetch);
-            };
+                };
+            }
         };
         hideNotice.Tick += (_, _) => { Notice.IsOpen = false; hideNotice.Stop(); };
         Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKey), true);
@@ -524,6 +535,10 @@ public sealed partial class MainWindow : Window
         editingKeys=false;
         bool settingsTransition=page.Method=="Settings" && target.Method=="Settings" && page.Tab!=target.Tab;
         page = target;
+        historyDelay.Stop();
+        historyMatches.Clear();
+        historyQuery="";
+        PageQuery.PlaceholderText=target.Method=="History"?"搜索观看历史":"搜索本页已加载的内容";
         UserResults.Visibility=Show(target.Method=="SearchUsers");
         ClosePageSearch();
         PageFind.Visibility=Show(!target.IsSearch);
@@ -576,13 +591,15 @@ public sealed partial class MainWindow : Window
             foreach (var card in restore.Cards) { items.Add(card); seen.Add(card.Key); }
             pageNo = restore.Number;
             hasMore = restore.More;
-            More.Visibility = Show(page.Method != "Feed" && hasMore);
+            More.Visibility = Show(page.Method is not ("Feed" or "History") && hasMore);
+            QueueHistoryPage();
             foreach (var point in restore.Parents.Reverse()) parents.Push(point);
             Run(() => SetupFilters(target, pageToken.Token, true));
             RestorePoint(restore.Point);
             return;
         }
         bool restored = RestoreList(target,refresh);
+        if(restored) QueueHistoryPage();
         Run(() => SetupFilters(target, pageToken.Token,restored));
         if (target.NeedsLogin && !signedIn) { NoResults("请登录抖音", $"登录后可查看{target.Title}。"); return; }
         if (!restored) Run(() => Fetch());
@@ -720,6 +737,7 @@ public sealed partial class MainWindow : Window
         var ct = pageToken.Token;
         var p = page;
         busy = true;
+        bool failed=false;
         Empty.Visibility = More.Visibility = Visibility.Collapsed;
         Progress.Visibility = Show(p.Method != "Feed");
         FeedProgress.Visibility = Show(p.Method == "Feed");
@@ -762,11 +780,12 @@ public sealed partial class MainWindow : Window
                 NoResults(p.Method=="Local"?"还没有本地视频":"暂无内容", p.Method=="Local"?"选择一个包含视频的文件夹，或切换分类。":"试试刷新或切换分类。");
             else if (before==0 && p.Method=="SearchUsers") UserResults.ScrollIntoView(items[0]);
             else if (before==0) Tiles.ScrollIntoView(items[0]);
-            else if (items.Count==before) Toast(hasMore ? "本页没有新作品" : "已经到底了");
+            else if (items.Count==before && p.Method!="History") Toast(hasMore ? "本页没有新作品" : "已经到底了");
         }
         catch (Exception e)
         {
             if (ct.IsCancellationRequested) return;
+            failed=true;
             if (current is not null && selected>=0)
             {
                 UpdateNavigationButtons();
@@ -780,7 +799,9 @@ public sealed partial class MainWindow : Window
             if (!ct.IsCancellationRequested)
             {
                 busy = false;
-                More.Visibility = Show(p.Method != "Feed" && hasMore && items.Count>0);
+                More.Content=p.Method=="History"?"重试":"加载更多";
+                More.Visibility = Show(p.Method != "Feed" && (p.Method!="History" || failed) && hasMore && items.Count>0);
+                if(!failed) QueueHistoryPage();
                 Progress.Visibility = FeedProgress.Visibility = FeedSurface.Visibility = Visibility.Collapsed;
             }
         }
@@ -880,18 +901,56 @@ public sealed partial class MainWindow : Window
     {
         if(e.Key==Windows.System.VirtualKey.Escape){ EndPageFind(sender,e); e.Handled=true; }
     }
-    void PageQueryChanged(object sender,TextChangedEventArgs args)=>FilterTiles();
+    readonly DispatcherTimer historyDelay=new();
+    ScrollViewer? historyScroll;
+    readonly System.Collections.ObjectModel.ObservableCollection<Card> historyMatches=new();
+    string historyQuery="";
+    int historyChecked;
+    void QueueHistoryPage()
+    {
+        if(page.Method!="History" || busy || current!=null || !hasMore || items.Count==0) return;
+        historyDelay.Stop();
+        historyDelay.Interval=TimeSpan.FromMilliseconds(string.IsNullOrWhiteSpace(PageQuery.Text)?120:800);
+        historyDelay.Start();
+    }
+    void PageQueryChanged(object sender,TextChangedEventArgs args)
+    {
+        FilterTiles();
+        QueueHistoryPage();
+    }
     void FilterTiles()
     {
         if(Tiles==null || MatchCount==null) return;
         var query=PageQuery.Text.Trim();
-        if(query.Length==0){Tiles.ItemsSource=items;MatchCount.Text="";return;}
+        if(query.Length==0){Tiles.ItemsSource=items;MatchCount.Text="";historyQuery="";historyMatches.Clear();return;}
+        if(page.Method=="History")
+        {
+            if(historyQuery!=query || historyChecked>items.Count)
+            {
+                historyQuery=query;
+                historyChecked=0;
+                historyMatches.Clear();
+            }
+            while(historyChecked<items.Count)
+            {
+                var card=items[historyChecked++];
+                if(string.Join(" ",card.Title,card.Subtitle,card.Video?.Author).Contains(query,StringComparison.OrdinalIgnoreCase))
+                    historyMatches.Add(card);
+            }
+            if(!ReferenceEquals(Tiles.ItemsSource,historyMatches)) Tiles.ItemsSource=historyMatches;
+            MatchCount.Text=$"{historyMatches.Count} 项";
+            return;
+        }
         var matches=items.Where(c=>string.Join(" ",c.Title,c.Subtitle,c.User?.Handle,c.User?.Signature,c.Video?.Author)
             .Contains(query,StringComparison.OrdinalIgnoreCase)).ToList();
         Tiles.ItemsSource=matches;
         MatchCount.Text=$"{matches.Count} 项";
     }
-    void TileSize(object sender, SizeChangedEventArgs e)=>ResizeTiles(e.NewSize.Width);
+    void TileSize(object sender, SizeChangedEventArgs e)
+    {
+        ResizeTiles(e.NewSize.Width);
+        QueueHistoryPage();
+    }
     void ResizeTiles(double viewport)
     {
         if (Tiles.ItemsPanelRoot is not ItemsWrapGrid wrap) return;
@@ -902,6 +961,7 @@ public sealed partial class MainWindow : Window
     }
     void TileRealized(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
+        if(page.Method=="History") return;
         if (args.InRecycleQueue || args.ItemIndex!=items.Count-3 || busy || !hasMore || pageNo==0) return;
         var ct=pageToken.Token;
         DispatcherQueue.TryEnqueue(()=>
