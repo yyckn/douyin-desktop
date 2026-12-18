@@ -5,7 +5,7 @@
  <UserControl.RenderTransform><TranslateTransform x:Name="Placement"/></UserControl.RenderTransform>
  <Grid x:FieldModifier="public" x:Name="Watch" Visibility="Collapsed" ColumnDefinitions="*,Auto,Auto">
   <Grid x:FieldModifier="public" x:Name="VideoArea" RowDefinitions="*,Auto" Margin="12,12,0,12">
-   <Grid CornerRadius="9" Background="Black" x:FieldModifier="public" x:Name="Stage">
+   <Grid CornerRadius="9" Background="Black" RequestedTheme="Dark" x:FieldModifier="public" x:Name="Stage">
     <SystemBackdropElement x:FieldModifier="public" x:Name="VideoMica" IsHitTestVisible="False" Visibility="Collapsed"/>
     <ContentControl x:FieldModifier="public" x:Name="PlayerSlot" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
     <StackPanel x:FieldModifier="public" x:Name="PlaybackHeader" Orientation="Horizontal" Spacing="6" Margin="12" VerticalAlignment="Top" HorizontalAlignment="Left">

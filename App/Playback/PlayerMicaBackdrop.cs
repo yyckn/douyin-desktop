@@ -5,34 +5,22 @@ using Microsoft.UI.Xaml.Media;
 
 namespace MyDouyin;
 
-// Each player surface owns its controller. Never override the window's shared
-// activation state, which still controls the navigation and title bar material.
+// Video surfaces keep their own dark, active material independent of the window.
 internal sealed class PlayerMicaBackdrop : SystemBackdrop
 {
     private MicaController? controller;
-    private SystemBackdropConfiguration? configuration;
+    internal static bool IsSupported => MicaController.IsSupported();
 
     protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop target, XamlRoot root)
     {
         base.OnTargetConnected(target, root);
-        if (!MicaController.IsSupported()) return;
-
-        configuration = new SystemBackdropConfiguration
+        controller = new MicaController { Kind = MicaKind.BaseAlt };
+        controller.SetSystemBackdropConfiguration(new SystemBackdropConfiguration
         {
             IsInputActive = true,
-            Theme = GetDefaultSystemBackdropConfiguration(target, root).Theme
-        };
-        controller = new MicaController { Kind = MicaKind.BaseAlt };
-        controller.SetSystemBackdropConfiguration(configuration);
+            Theme = SystemBackdropTheme.Dark
+        });
         controller.AddSystemBackdropTarget(target);
-    }
-
-    protected override void OnDefaultSystemBackdropConfigurationChanged(
-        ICompositionSupportsSystemBackdrop target, XamlRoot root)
-    {
-        base.OnDefaultSystemBackdropConfigurationChanged(target, root);
-        if (configuration != null)
-            configuration.Theme = GetDefaultSystemBackdropConfiguration(target, root).Theme;
     }
 
     protected override void OnTargetDisconnected(ICompositionSupportsSystemBackdrop target)
@@ -40,7 +28,6 @@ internal sealed class PlayerMicaBackdrop : SystemBackdrop
         controller?.RemoveSystemBackdropTarget(target);
         controller?.Dispose();
         controller = null;
-        configuration = null;
         base.OnTargetDisconnected(target);
     }
 }

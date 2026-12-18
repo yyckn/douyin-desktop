@@ -48,7 +48,7 @@ public sealed partial class MainWindow
     void SetPlaybackBackground(Grid host, ref PreviewCover? blur, BitmapImage? image, SystemBackdropElement? mica = null)
     {
         mica ??= VideoMica;
-        bool useMica = prefs.PlayerBackground == 1;
+        bool useMica = prefs.PlayerBackground == 1 && PlayerMicaBackdrop.IsSupported;
         host.Background = useMica ? null : new SolidColorBrush(Colors.Black);
         if (useMica)
             mica.SystemBackdrop ??= new PlayerMicaBackdrop();

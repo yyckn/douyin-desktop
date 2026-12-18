@@ -779,7 +779,8 @@ public sealed partial class MainWindow : Window
         bool failed=false;
         Empty.Visibility = More.Visibility = Visibility.Collapsed;
         Progress.Visibility = Visibility.Visible;
-        FeedSurface.Visibility = Show(p.Method == "Feed" && current == null && prefs.PlayerBackground != 1);
+        // Cover the window's light workspace until the first video surface is ready.
+        FeedSurface.Visibility = Show(p.Method == "Feed" && current == null);
         string method = p.Method=="Drama" ? "Picks" : p.Method;
         var query = new {p.Keyword, p.ID, p.SecUID, target=browseCursor, tab=p.Method=="Drama"?300214:p.Tab, page=pageNo, p.Parent, p.Sub};
         try
