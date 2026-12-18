@@ -1802,13 +1802,6 @@ func (c *Client) Search(keyword string) Pager[Video] {
 	return searchPager(c, searchPath, func(offset int) string { return searchQuery(keyword, offset) }, searchVideos)
 }
 
-// SearchRecentlyWatched uses the video search tab's 最近看过 filter.
-func (c *Client) SearchRecentlyWatched(keyword string) Pager[Video] {
-	return searchPager(c, searchPath, func(offset int) string {
-		return fmt.Sprintf("search_channel=aweme_video_web&keyword=%s&search_source=normal_search&query_correct_type=1&filter_duration=&is_filter_search=1&publish_time=0&search_range=1&sort_type=0&offset=%d&count=10", url.QueryEscape(keyword), offset)
-	}, searchVideos)
-}
-
 const generalSearchPath = "/aweme/v1/web/general/search/single/"
 
 func generalSearchQuery(keyword string, offset int) string {
