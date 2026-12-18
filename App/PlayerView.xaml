@@ -26,7 +26,7 @@
             <Grid.RenderTransform>
                 <CompositeTransform x:Name="Zoom"/>
             </Grid.RenderTransform>
-            <Canvas>
+            <Canvas x:Name="VideoLayers" x:Load="False">
                 <MediaPlayerElement x:Name="Screen" Stretch="Uniform" AreTransportControlsEnabled="False">
                     <MediaPlayerElement.RenderTransform>
                         <CompositeTransform x:Name="ScreenTransform"/>

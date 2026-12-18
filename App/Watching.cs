@@ -137,9 +137,18 @@ public sealed partial class MainWindow
         LayoutPlayer();
         RenderInfo(v);
         player.Focus(FocusState.Programmatic);
+        bool needsDetail=PersonalQuery(page) && inner==null && index>=0 && v.PlayURL.Length==0 && v.Album==null;
+        bool needsLive=v.Live is { WebRID.Length: > 0, HLS.Length: 0, H264HLS.Length: 0, Streams.Length: 0 };
+        if(needsDetail || needsLive)
+        {
+            preview??=PlayerView.PrepareCover(v,null);
+            player.ShowPreview(v,preview,player,prefs.DefaultQuality,Prev.IsEnabled,Next.IsEnabled,
+                reopen && bottomDrawer ? Aside.Height : 0,mini);
+            if(reopen)ShowThread(tab:sideTab,waitForLive:needsLive);
+        }
         Run(async () =>
         {
-            if (PersonalQuery(page) && inner==null && index>=0 && v.PlayURL.Length==0 && v.Album==null)
+            if (needsDetail)
             {
                 try
                 {
@@ -158,10 +167,18 @@ public sealed partial class MainWindow
             }
             if (v.Live is { WebRID.Length: > 0, HLS.Length: 0, H264HLS.Length: 0, Streams.Length: 0 } live)
             {
-                v = await Api.Call<Video>("LiveRoom", new { id=live.WebRID },ct,trace);
-                ct.ThrowIfCancellationRequested();
-                current = v;
-                RenderInfo(v);
+                try
+                {
+                    v = await Api.Call<Video>("LiveRoom", new { id=live.WebRID },ct,trace);
+                    ct.ThrowIfCancellationRequested();
+                    current = v;
+                    RenderInfo(v);
+                }
+                catch
+                {
+                    if(!ct.IsCancellationRequested)LeavePlayer();
+                    throw;
+                }
             }
             if (prefs.PlayerBackground==2 && preview==null)
             {
@@ -180,7 +197,9 @@ public sealed partial class MainWindow
                 else if (prefs.Positions.TryGetValue(v.ID,out double position)) player.Seek(position);
             }
             BeginBullets();
-            if (reopen) ShowThread(tab:sideTab);
+            if (reopen && !needsDetail && !needsLive) ShowThread(tab:sideTab);
+            else if(discussion!=null && (needsDetail || needsLive))
+                SetPanelContent(ActivePage,v,Math.Max(SideTabs.SelectedIndex,0));
         });
         if (index>=0 && index>=PlaybackCount-3 && PlaybackMore)
         {
@@ -522,34 +541,44 @@ public sealed partial class MainWindow
     }
     void RenderInfo(Video v)
     {
-        var live = v.Live != null;
-        RailPicture.ProfilePicture=Card.Image(v.Avatar,96);
-        RailPicture.DisplayName=v.Author;
-        UpdateRailAuthor(v);
-        AuthorButton.Content = v.Local ? "本地视频" : "@" + v.Author.TrimStart('@');
-        AuthorButton.IsEnabled = !v.Local && v.AuthorID!="";
-        Follow.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
-        Options.Visibility = DownloadButton.Visibility = Show(!live && !v.Local);
-        Created.Text = live ? "直播中  " + v.Live!.Viewers : PublishedTime(v.Created);
-        CaptionMix.Visibility=Show(v.Mix.ID.Length>0 && !live);
-        CaptionMixText.Text="查看合集：" + v.Mix.Name;
-        FormatCaption(v);
-        Like.Visibility=Save.Visibility=Show(!live && !v.Local);
-        Discuss.Visibility=Share.Visibility=Show(!v.Local);
-        RefreshVideoLike(v);
-        DiscussText.Text=live?"聊天":Card.Count(v.Comments);
-        SaveText.Text=Card.Count(v.Collects);
-        ShareText.Text=live?"分享":Card.Count(v.Shares);
-        if (v.Saved) SaveIcon.Foreground=new SolidColorBrush(Windows.UI.Color.FromArgb(255,255,192,31));
-        else SaveIcon.ClearValue(PathIcon.ForegroundProperty);
+        RenderInfo(ActivePage,v);
         UpdateNavigationButtons();
     }
+
+    void RenderInfo(SwipePreview view, Video v)
+    {
+        var live = v.Live != null;
+        view.RailPicture.ProfilePicture=Card.Image(v.Avatar,96);
+        view.RailPicture.DisplayName=v.Author;
+        UpdateRailAuthor(v,view);
+        view.AuthorButton.Content = v.Local ? "本地视频" : "@" + v.Author.TrimStart('@');
+        view.AuthorButton.IsEnabled = !v.Local && v.AuthorID!="";
+        view.Follow.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+        view.Options.Visibility = view.DownloadButton.Visibility = Show(!live && !v.Local);
+        view.Created.Text = live ? "直播中  " + v.Live!.Viewers : PublishedTime(v.Created);
+        view.CaptionMix.Visibility=Show(v.Mix.ID.Length>0 && !live);
+        view.CaptionMixText.Text="查看合集：" + v.Mix.Name;
+        FormatCaption(view.Description,v);
+        view.Like.Visibility=view.Save.Visibility=Show(!live && !v.Local);
+        view.Discuss.Visibility=view.Share.Visibility=Show(!v.Local);
+        RenderLike(view,v);
+        view.DiscussText.Text=live?"聊天":Card.Count(v.Comments);
+        view.SaveText.Text=Card.Count(v.Collects);
+        view.ShareText.Text=live?"分享":Card.Count(v.Shares);
+        if (v.Saved) view.SaveIcon.Foreground=new SolidColorBrush(Windows.UI.Color.FromArgb(255,255,192,31));
+        else view.SaveIcon.ClearValue(PathIcon.ForegroundProperty);
+    }
+
     void RefreshVideoLike(Video v)
     {
-        if(current!=v) return;
-        LikeText.Text=Card.Count(v.Likes);
-        if (v.Liked) LikeIcon.Foreground=new SolidColorBrush(Windows.UI.Color.FromArgb(255,254,44,85));
-        else LikeIcon.ClearValue(PathIcon.ForegroundProperty);
+        if(current==v)RenderLike(ActivePage,v);
+    }
+
+    static void RenderLike(SwipePreview view, Video v)
+    {
+        view.LikeText.Text=Card.Count(v.Likes);
+        if (v.Liked) view.LikeIcon.Foreground=new SolidColorBrush(Windows.UI.Color.FromArgb(255,254,44,85));
+        else view.LikeIcon.ClearValue(PathIcon.ForegroundProperty);
     }
     void UpdateNavigationButtons()
     {
@@ -619,11 +648,6 @@ public sealed partial class MainWindow
 
     bool CaptionExpanded => Description.MaxLines==0;
 
-    void CaptionTrimChanged(RichTextBlock sender, IsTextTrimmedChangedEventArgs args)
-    {
-        CaptionToggle.Visibility=Show(CaptionExpanded || sender.IsTextTrimmed);
-    }
-
     void ToggleCaption(object sender,RoutedEventArgs args) => SetCaptionExpanded(!CaptionExpanded);
 
     void SetCaptionExpanded(bool expanded)
@@ -636,12 +660,12 @@ public sealed partial class MainWindow
         CaptionScroll.ChangeView(null,0,null,true);
     }
 
-    void FormatCaption(Video v)
+    void FormatCaption(RichTextBlock description,Video v)
     {
         var paragraph=new Microsoft.UI.Xaml.Documents.Paragraph();
         WriteCaption(v,paragraph.Inlines);
-        Description.Blocks.Clear();
-        Description.Blocks.Add(paragraph);
+        description.Blocks.Clear();
+        description.Blocks.Add(paragraph);
     }
     void ContextClick(object sender,RoutedEventArgs args) { if (profile!=null) Run(()=>ShowProfile(profile)); }
     void Command(string action)

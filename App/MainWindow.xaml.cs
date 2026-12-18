@@ -281,6 +281,7 @@ public sealed partial class MainWindow : Window
     {
         useMpvAtStartup=prefs.UseMpv;
         InitializeComponent();
+        ConnectActivePage();
         if (prefs.StartPageVersion < 1)
         {
             // Earlier releases used Picks as the implicit default. Upgrade that

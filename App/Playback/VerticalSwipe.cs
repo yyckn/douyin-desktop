@@ -35,10 +35,62 @@ public sealed partial class PlayerView
     internal bool AnimationsEnabled => animationSettings.AnimationsEnabled;
     internal BitmapImage? NeighborCover(Video next, int direction) =>
         PrepareCover(next, direction > 0 ? nextCover : previousCover);
-    internal void MatchPreview(Microsoft.UI.Xaml.Controls.Image image, Microsoft.UI.Xaml.Media.ScaleTransform scale)
+    // Populate the real transport controls without opening media, starting clocks
+    // or registering another Windows media session.
+    internal void ShowPreview(Video item, BitmapImage? cover, PlayerView source, string qualityPreference,
+        bool previous, bool next, double inset, bool mini)
     {
-        image.Stretch = Still.Stretch;
-        scale.ScaleX = scale.ScaleY = PresetZoom;
+        current=item;
+        // The active page may still be resolving stream metadata.
+        Chrome.IsHitTestVisible=false;
+        if(source!=this)
+        {
+            mode=source.mode;
+            speed=source.speed;
+            volume=source.volume;
+            muted=source.muted;
+            DanmakuEnabled=source.DanmakuEnabled;
+            autoNext=source.autoNext;
+            canReverse=source.canReverse;
+            reverse=source.reverse;
+            SetPresentation(source.clean,source.systemFull,true,source.clean?source.Comments.Margin.Top:0,mini);
+        }
+        hasPrevious=previous;
+        hasNext=next;
+        duration=Album ? item.Album!.Photos.Length*PhotoSeconds : item.Duration/Nanoseconds;
+        position=0;
+        Still.Source=cover;
+        Surface.Visibility=Visibility.Visible;
+        Still.Margin=new(0,0,0,inset);
+        if(Album)PhotoIndex.Text=$"1 / {item.Album!.Photos.Length}";
+        definitions.Clear();
+        definitions.Add(("智能",[]));
+        if(item.Live is {} live)
+        {
+            foreach(var stream in live.Streams)
+                if(stream.URL.Length>0)definitions.Add((stream.Name,[]));
+        }
+        else if(!Album)
+        {
+            foreach(var q in item.Qualities)
+                if(!string.IsNullOrWhiteSpace(q.URL))definitions.Add((q.Name,[]));
+        }
+        DefinitionText.Text=qualityPreference is "智能" or "最高" ? qualityPreference :
+            definitions[Resolution.Resolve(qualityPreference,definitions.Select(d=>d.Name).ToArray())].Name;
+        ApplyVolume();
+        ApplyScale();
+        ShowChrome();
+        UpdateButtons();
+        RedrawChapters();
+        Progress();
+    }
+
+    internal void ClearPreview()
+    {
+        current=null;
+        Still.Source=null;
+        Still.Margin=new(0);
+        definitions.Clear();
     }
 }
 
@@ -92,18 +144,75 @@ public sealed partial class MainWindow
 
     private void PrepareSwipePage(SwipePreview preview, Video item, int direction)
     {
-        var tab = (inner == null ? 0 : SideTabs.SelectedIndex) switch
+        var active=player!;
+        var index=selected+(active.Reverse?-direction:direction);
+        var before=index>0;
+        var after=index+1<PlaybackCount || PlaybackMore;
+        var showPanel=ShouldOpenThread(item);
+        var cover=active.NeighborCover(item,direction);
+        var controls=preview.Prepare(item,cover,direction*Watch.ActualHeight);
+        preview.VideoMica.CornerRadius=VideoMica.CornerRadius;
+        SetPlaybackBackground(preview.Stage,ref preview.Blur,cover,preview.VideoMica);
+        preview.Prev.IsEnabled=active.Reverse?after:before;
+        preview.Next.IsEnabled=active.Reverse?before:after;
+        controls.ShowPreview(item,cover,active,prefs.DefaultQuality,preview.Prev.IsEnabled,preview.Next.IsEnabled,
+            showPanel && bottomDrawer?Aside.Height:0,mini);
+        controls.RailHost.Margin=active.RailHost.Margin;
+        preview.Rail.Visibility=Rail.Visibility;
+        preview.StepGroup.Visibility=StepGroup.Visibility;
+        preview.StepGroup.Margin=StepGroup.Margin;
+        preview.StepGroup.Background=StepGroup.Background;
+        preview.StepGroup.BorderBrush=StepGroup.BorderBrush;
+        preview.Prev.Height=preview.Next.Height=Prev.Height;
+        preview.RailAuthor.Margin=RailAuthor.Margin;
+        preview.ActionGroup.Spacing=ActionGroup.Spacing;
+        foreach(Microsoft.UI.Xaml.Controls.Button button in preview.ActionGroup.Children)button.Padding=Like.Padding;
+        preview.LikeText.Visibility=preview.DiscussText.Visibility=preview.SaveText.Visibility=preview.ShareText.Visibility=LikeText.Visibility;
+        preview.Options.Height=Options.Height;
+        preview.Options.Margin=Options.Margin;
+        preview.Caption.Visibility=Caption.Visibility;
+        preview.Caption.Margin=Caption.Margin;
+        preview.CaptionScroll.MaxHeight=CaptionScroll.MaxHeight;
+        preview.Created.Visibility=Created.Visibility;
+        preview.AuthorButton.MaxWidth=AuthorButton.MaxWidth;
+        preview.PlaybackHeader.Visibility=PlaybackHeader.Visibility;
+        preview.ReturnButton.Visibility=ReturnButton.Visibility;
+        preview.OpenSearch.Visibility=OpenSearch.Visibility;
+        preview.OverlayListTitle.Text=OverlayListTitle.Text;
+        preview.OverlayListTitle.MaxWidth=OverlayListTitle.MaxWidth;
+        RenderInfo(preview,item);
+        preview.Aside.Visibility=Show(showPanel);
+        if(showPanel)
         {
-            1 => "作者",
-            2 when item.Mix.ID.Length > 0 => "合集",
-            3 => "相关推荐",
-            _ => $"评论  {Card.Count(item.Comments)}"
-        };
-        preview.Prepare(player!, item, direction, Watch.ActualHeight, PublishedTime(item.Created),
-            mini, ShouldOpenThread(item) ? Aside : null, bottomDrawer, AsideContent.Padding, tab);
-        preview.Mica.CornerRadius = VideoMica.CornerRadius;
-        SetPlaybackBackground(preview.Host, ref preview.Blur, preview.Poster, preview.Mica);
-        preview.Visibility = Visibility.Visible;
+            int tab=inner==null?0:Math.Max(0,SideTabs.SelectedIndex);
+            PreparePanel(preview,item,tab);
+        }
+        preview.Visibility=Visibility.Visible;
+    }
+
+    private void PreparePanel(SwipePreview view, Video item, int tab)
+    {
+        var panel=view.Aside;
+        Microsoft.UI.Xaml.Controls.Grid.SetColumn(panel,bottomDrawer?0:2);
+        Microsoft.UI.Xaml.Controls.Grid.SetColumnSpan(panel,bottomDrawer?3:1);
+        panel.VerticalAlignment=Aside.VerticalAlignment;
+        panel.HorizontalAlignment=Aside.HorizontalAlignment;
+        panel.Height=Aside.Height;
+        panel.Width=Aside.Width;
+        panel.CornerRadius=Aside.CornerRadius;
+        panel.BorderThickness=Aside.BorderThickness;
+        panel.Style=Aside.Style;
+        view.AsideContent.Width=AsideContent.Width;
+        view.AsideContent.Padding=AsideContent.Padding;
+        view.AsideBodyFill.Visibility=Show(!bottomDrawer && item.Live==null);
+        tab=SetPanelContent(view,item,tab);
+        view.CommentProgress.Visibility=Show(tab==0 && item.Live==null);
+        if(tab==1)
+        {
+            view.SideAvatar.ProfilePicture=Card.Image(item.Avatar,96);
+            view.SideAvatar.DisplayName=item.Author;
+            view.SideName.Text="@"+item.Author;
+        }
     }
 
     private void DragSwipe(double offset)

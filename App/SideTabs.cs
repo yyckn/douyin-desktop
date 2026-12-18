@@ -35,19 +35,32 @@ public sealed partial class MainWindow
         if (discussion != null && SideTabs.SelectedIndex >= 0) SelectSideTab(SideTabs.SelectedIndex);
     }
 
+    static int SetPanelContent(SwipePreview view, Video v, int tab)
+    {
+        bool live=v.Live!=null;
+        if(live)tab=0;
+        view.MixTab.Visibility=Show(v.Mix.ID.Length>0 && !live);
+        if(tab==2 && view.MixTab.Visibility==Visibility.Collapsed)tab=3;
+        view.SideTabs.Visibility=Show(!live);
+        view.AsideTitle.Visibility=view.Gift.Visibility=Show(live);
+        view.AsideTitle.Text=live?"直播互动":$"评论  {Card.Count(v.Comments)}";
+        view.Bullet.Visibility=Show(!live && v.Album==null);
+        view.Picture.Visibility=Show(!live);
+        view.Input.PlaceholderText=live?"和主播聊一聊":"写下你的评论";
+        if(view.SideTabs.SelectedIndex!=tab)view.SideTabs.SelectedIndex=tab;
+        view.Composer.Visibility=view.DraftRow.Visibility=view.Thread.Visibility=Show(tab==0);
+        view.AuthorPanel.Visibility=Show(tab==1);
+        view.SideMix.Visibility=Show(tab==2);
+        view.SideRelated.Visibility=Show(tab==3);
+        return tab;
+    }
+
     void SelectSideTab(int tab)
     {
         if (discussion == null || current is not { } v) return;
-        MixTab.Visibility = Show(v.Mix.ID.Length > 0 && v.Live == null);
-        if (tab == 2 && MixTab.Visibility == Visibility.Collapsed) tab = 3;
-        if (SideTabs.SelectedIndex != tab) SideTabs.SelectedIndex = tab;
+        tab=SetPanelContent(ActivePage,v,tab);
         account.SetRepliesActive(tab==0 && v.Live==null && hasExpandableReplies);
         UpdateCommentProgress();
-        Composer.Visibility = DraftRow.Visibility = Thread.Visibility = Show(tab == 0);
-        AuthorPanel.Visibility = Show(tab == 1);
-        SideMix.Visibility = Show(tab == 2 && v.Mix.ID.Length > 0 && v.Live == null);
-        const int relatedTab = 3;
-        SideRelated.Visibility = Show(tab == relatedTab);
         if (tab == 0)
         {
             if (v.Live == null && Thread.Footer == null)

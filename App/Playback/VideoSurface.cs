@@ -32,6 +32,7 @@ public sealed partial class PlayerView
 
     private void UpdateVideoSurface()
     {
+        if(previewOnly)return;
         var width = Stage.ActualWidth;
         var height = Math.Max(0, Stage.ActualHeight - DrawerInset.Y);
         if (width <= 0 || height <= 0) return;

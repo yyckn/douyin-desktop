@@ -1,60 +1,174 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace MyDouyin;
 
-// Only the active page owns a player and a discussion session.
+// All three positions use the same compiled page. Only the active one is interactive.
 public sealed partial class SwipePreview : UserControl
 {
     public SwipePreview() => InitializeComponent();
     internal PreviewCover? Blur;
-    internal Grid Host => Picture;
-    internal SystemBackdropElement Mica => BackdropLayer;
     internal Video? Item { get; private set; }
-    internal BitmapImage? Poster => Cover.Source as BitmapImage;
+    internal BitmapImage? Poster { get; private set; }
+    internal PlayerView? PreviewPlayer { get; private set; }
 
-    private void PictureSized(object sender, SizeChangedEventArgs args) =>
-        BoundsClip.Rect = new(0, 0, args.NewSize.Width, args.NewSize.Height);
-
-    internal void Prepare(PlayerView player, Video item, int direction, double height, string published,
-        bool mini, Border? aside, bool drawer, Thickness padding, string tab)
+    void CaptionTrimChanged(RichTextBlock sender, IsTextTrimmedChangedEventArgs args)
     {
-        Placement.Y = direction * height;
-        Item = item;
-        Cover.Source = player.NeighborCover(item, direction);
-        player.MatchPreview(Cover, CoverZoom);
-        Author.Text = item.Local ? "本地视频" : "@" + item.Author.TrimStart('@');
-        Published.Text = item.Live == null ? published : "直播中";
-        Caption.Text = item.Desc;
-        Details.Visibility = mini ? Visibility.Collapsed : Visibility.Visible;
-        Rail.Visibility = !item.Local && !mini && item.Live == null && height >= 420
-            ? Visibility.Visible : Visibility.Collapsed;
-        Avatar.DisplayName = item.Author;
-        Avatar.ProfilePicture = Rail.Visibility == Visibility.Visible ? Card.Image(item.Avatar,96) : null;
-        Likes.Text = Card.Count(item.Likes);
-        Comments.Text = Card.Count(item.Comments);
-        Saves.Text = Card.Count(item.Collects);
-        Shares.Text = Card.Count(item.Shares);
-        PanelPreview.Visibility = aside == null ? Visibility.Collapsed : Visibility.Visible;
-        Cover.Margin = new(0,0,0,drawer && aside != null ? aside.Height : 0);
-        if (aside == null) return;
-        Grid.SetColumn(PanelPreview, drawer ? 0 : 1);
-        PanelPreview.VerticalAlignment = aside.VerticalAlignment;
-        PanelPreview.Height = aside.Height;
-        PanelPreview.Width = aside.Width;
-        PanelPreview.CornerRadius = aside.CornerRadius;
-        PanelPreview.BorderThickness = aside.BorderThickness;
-        PanelPreview.Background = aside.Background;
-        Header.Margin = padding;
-        PanelTitle.Text = item.Live != null ? "直播互动" : tab;
+        CaptionToggle.Visibility=sender.MaxLines==0 || sender.IsTextTrimmed ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    internal PlayerView Prepare(Video item, BitmapImage? cover, double offset)
+    {
+        Item=item;
+        Poster=cover;
+        Placement.Y=offset;
+        if(PreviewPlayer==null)
+        {
+            PreviewPlayer=new PlayerView(previewOnly:true);
+            PlayerSlot.Content=PreviewPlayer;
+            Stage.CornerRadius=new(0);
+            VideoArea.Margin=new(0);
+            AuthorButton.Foreground=new SolidColorBrush(Microsoft.UI.Colors.White);
+            Rail.Margin=new(0);
+            foreach(var (element,host) in new (FrameworkElement,Grid)[]{
+                (Caption,PreviewPlayer.CaptionHost),(Rail,PreviewPlayer.RailHost),(PlaybackHeader,PreviewPlayer.BackHost)})
+            {
+                ((Panel)element.Parent).Children.Remove(element);
+                Grid.SetRow(element,0);
+                Grid.SetColumn(element,0);
+                host.Children.Add(element);
+            }
+        }
+        Watch.Visibility=Visibility.Visible;
+        return PreviewPlayer;
     }
 
     internal void Clear()
     {
-        Visibility = Visibility.Collapsed;
-        Item = null;
-        Cover.Source = Avatar.ProfilePicture = null;
-        if (Blur != null) Blur.Source = null;
+        Visibility=Visibility.Collapsed;
+        Item=null;
+        Poster=null;
+        PreviewPlayer?.ClearPreview();
+        RailPicture.ProfilePicture=SideAvatar.ProfilePicture=null;
+        Description.Blocks.Clear();
+        if(Blur!=null) Blur.Source=null;
     }
+}
+
+public sealed partial class MainWindow
+{
+    // Route input from the active page only. Neighboring controls have no handlers
+    // that can start network requests, change tabs or act on the playing video.
+    void ConnectActivePage()
+    {
+        Watch.SizeChanged+=WatchLayoutChanged;
+        ReturnButton.Click+=Act;
+        OpenSearch.Click+=ExpandSearch;
+        AuthorButton.Click+=Act;
+        CaptionToggle.Click+=ToggleCaption;
+        CaptionMix.Click+=OpenCaptionMix;
+        Follow.Click+=Act;
+        Prev.Click+=Act;
+        Next.Click+=Act;
+        AvatarButton.Click+=Act;
+        FollowPlus.Click+=Act;
+        Like.Click+=Act;
+        Discuss.Click+=Act;
+        Save.Click+=Act;
+        Share.Click+=Act;
+        DownloadButton.Click+=Act;
+        Options.Click+=Act;
+        Aside.SizeChanged+=AsideSizeChanged;
+        SideTabs.SelectionChanged+=SideTabChanged;
+        Gift.Click+=Act;
+        CloseAside.Click+=Act;
+        SideProfile.Click+=OpenSideProfile;
+        ReplyTo.Click+=CancelReply;
+        Attachment.Click+=RemovePicture;
+        Input.KeyDown+=InputKey;
+        Input.DragOver+=DragPicture;
+        Input.Drop+=DropPicture;
+        Input.Paste+=PastePicture;
+        Picture.Click+=Act;
+        Smiles.Click+=Act;
+        Bullet.Click+=BulletChanged;
+        Send.Click+=SendClicked;
+        foreach(Button action in ActionGroup.Children)
+            ((Grid)action.Content).SizeChanged+=RailFaceSized;
+        ((Grid)Options.Content).SizeChanged+=RailFaceSized;
+    }
+
+    Grid Watch => ActivePage.Watch;
+    Grid VideoArea => ActivePage.VideoArea;
+    Grid Stage => ActivePage.Stage;
+    SystemBackdropElement VideoMica => ActivePage.VideoMica;
+    ContentControl PlayerSlot => ActivePage.PlayerSlot;
+    StackPanel PlaybackHeader => ActivePage.PlaybackHeader;
+    Button ReturnButton => ActivePage.ReturnButton;
+    Button OpenSearch => ActivePage.OpenSearch;
+    TextBlock OverlayListTitle => ActivePage.OverlayListTitle;
+    Grid Caption => ActivePage.Caption;
+    HyperlinkButton AuthorButton => ActivePage.AuthorButton;
+    TextBlock Created => ActivePage.Created;
+    ScrollViewer CaptionScroll => ActivePage.CaptionScroll;
+    RichTextBlock Description => ActivePage.Description;
+    Button CaptionToggle => ActivePage.CaptionToggle;
+    FontIcon CaptionToggleIcon => ActivePage.CaptionToggleIcon;
+    TextBlock CaptionToggleText => ActivePage.CaptionToggleText;
+    Button CaptionMix => ActivePage.CaptionMix;
+    TextBlock CaptionMixText => ActivePage.CaptionMixText;
+    Button Follow => ActivePage.Follow;
+    StackPanel Rail => ActivePage.Rail;
+    StackPanel StepGroup => ActivePage.StepGroup;
+    Button Prev => ActivePage.Prev;
+    Button Next => ActivePage.Next;
+    Grid RailAuthor => ActivePage.RailAuthor;
+    Button AvatarButton => ActivePage.AvatarButton;
+    PersonPicture RailPicture => ActivePage.RailPicture;
+    Button FollowPlus => ActivePage.FollowPlus;
+    StackPanel ActionGroup => ActivePage.ActionGroup;
+    Button Like => ActivePage.Like;
+    PathIcon LikeIcon => ActivePage.LikeIcon;
+    TextBlock LikeText => ActivePage.LikeText;
+    Button Discuss => ActivePage.Discuss;
+    TextBlock DiscussText => ActivePage.DiscussText;
+    Button Save => ActivePage.Save;
+    PathIcon SaveIcon => ActivePage.SaveIcon;
+    TextBlock SaveText => ActivePage.SaveText;
+    Button Share => ActivePage.Share;
+    TextBlock ShareText => ActivePage.ShareText;
+    Button DownloadButton => ActivePage.DownloadButton;
+    Button Options => ActivePage.Options;
+    Border Aside => ActivePage.Aside;
+    TranslateTransform DrawerOffset => ActivePage.DrawerOffset;
+    Grid AsideContent => ActivePage.AsideContent;
+    Border AsideBodyFill => ActivePage.AsideBodyFill;
+    TabView SideTabs => ActivePage.SideTabs;
+    TabViewItem MixTab => ActivePage.MixTab;
+    TextBlock AsideTitle => ActivePage.AsideTitle;
+    Button Gift => ActivePage.Gift;
+    Button CloseAside => ActivePage.CloseAside;
+    ProgressBar CommentProgress => ActivePage.CommentProgress;
+    ListView Thread => ActivePage.Thread;
+    Grid AuthorPanel => ActivePage.AuthorPanel;
+    PersonPicture SideAvatar => ActivePage.SideAvatar;
+    TextBlock SideName => ActivePage.SideName;
+    Button SideProfile => ActivePage.SideProfile;
+    TextBlock SideStats => ActivePage.SideStats;
+    ListView SideWorks => ActivePage.SideWorks;
+    ListView SideMix => ActivePage.SideMix;
+    ListView SideRelated => ActivePage.SideRelated;
+    Grid DraftRow => ActivePage.DraftRow;
+    Button ReplyTo => ActivePage.ReplyTo;
+    TextBlock ReplyAuthor => ActivePage.ReplyAuthor;
+    Button Attachment => ActivePage.Attachment;
+    Grid Composer => ActivePage.Composer;
+    TextBox Input => ActivePage.Input;
+    Button Picture => ActivePage.Picture;
+    Button Smiles => ActivePage.Smiles;
+    ToggleButton Bullet => ActivePage.Bullet;
+    Button Send => ActivePage.Send;
 }

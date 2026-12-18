@@ -198,7 +198,7 @@ public sealed partial class MainWindow
         if (!closing) LayoutPlayer();
     }
 
-    void ShowThread(bool animate=false, int tab=0)
+    void ShowThread(bool animate=false, int tab=0, bool waitForLive=false)
     {
         if (current is not { Local: false } v || discussion != null) return;
         DiagnosticsLog.Log($"side.open play={playbackId} tab={tab} animate={animate}");
@@ -211,15 +211,8 @@ public sealed partial class MainWindow
         bool live = v.Live != null;
         Aside.Visibility = Visibility.Visible;
         Aside.IsHitTestVisible=true;
-        AsideTitle.Text = live ? "直播互动" : $"评论  {Card.Count(v.Comments)}";
-        SideTabs.Visibility = Show(!live);
-        AsideTitle.Visibility = Show(live);
         SelectSideTab(live ? 0 : tab);
         player?.Focus(FocusState.Programmatic);
-        Gift.Visibility = Show(live);
-        Bullet.Visibility = Show(!live && v.Album == null);
-        Picture.Visibility = Show(!live);
-        Input.PlaceholderText = live ? "和主播聊一聊" : "写下你的评论";
         Input.MaxLength = live ? 50 : 1000;
         Input.IsEnabled = Send.IsEnabled = Smiles.IsEnabled = Bullet.IsEnabled = Attachment.IsEnabled = ReplyTo.IsEnabled = !sending;
         LayoutPlayer();
@@ -227,7 +220,7 @@ public sealed partial class MainWindow
         if (live)
         {
             Thread.Footer = new TextBlock { Text = "正在接收直播消息…", Opacity = .7 };
-            if (bulletSession == null || player?.DanmakuEnabled!=true) BeginBullets();
+            if (!waitForLive && (bulletSession == null || player?.DanmakuEnabled!=true)) BeginBullets();
         }
     }
 

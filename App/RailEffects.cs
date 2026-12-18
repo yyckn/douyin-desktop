@@ -62,13 +62,14 @@ public sealed partial class MainWindow
     private bool CanFollow(Video v) => !v.Local && v.AuthorUID.Length > 0 && v.AuthorID.Length > 0 &&
         v.AuthorUID != self?.UID && v.AuthorID != self?.ID && page.Method != "MyPosts";
 
-    private void UpdateRailAuthor(Video v)
+    private void UpdateRailAuthor(Video v, SwipePreview? view=null)
     {
+        view??=ActivePage;
         var available = Root.ActualHeight - (Bar.Visibility == Visibility.Visible ? Bar.Height : 0);
         var inRail = railOverVideo && !v.Local && v.AuthorID.Length > 0 && available >= 540 && available - (player?.RailHost.Margin.Bottom ?? 0) >= 375;
-        RailAuthor.Visibility = Show(inRail);
-        FollowPlus.Visibility = Show(inRail && v.AuthorFollow == 0 && CanFollow(v));
-        Follow.Visibility = Show(CanFollow(v) && !inRail && v.AuthorFollow == 0 && captionWidth > 490);
+        view.RailAuthor.Visibility = Show(inRail);
+        view.FollowPlus.Visibility = Show(inRail && v.AuthorFollow == 0 && CanFollow(v));
+        view.Follow.Visibility = Show(CanFollow(v) && !inRail && v.AuthorFollow == 0 && captionWidth > 490);
     }
 
     private double captionWidth;
