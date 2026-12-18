@@ -1,20 +1,20 @@
 [CmdletBinding()]
-param([switch]$MpvTest)
+param([switch]$WithMpv, [switch]$MpvTest)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $published = Join-Path $root 'dist\MyDouyin'
 $outputDir = Join-Path $root 'dist'
 foreach ($component in 'DouyinMpv.dll','libmpv-2.dll') {
-    if ((Test-Path -LiteralPath (Join-Path $published $component) -PathType Leaf) -ne $MpvTest.IsPresent) {
-        throw '播放器组件与打包选项不匹配。实验版请先运行 build.ps1 -WithMpv，再用 -MpvTest 打包。普通版请重新运行 build.ps1。'
+    if ((Test-Path -LiteralPath (Join-Path $published $component) -PathType Leaf) -ne ($WithMpv -or $MpvTest)) {
+        throw '播放器组件与打包选项不匹配。双引擎版请在构建和打包时均指定 -WithMpv。仅原生版请重新运行 build.ps1。'
     }
 }
 if ($MpvTest) {
     $outputDir = Join-Path $outputDir 'libmpv-test'
     New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
 }
-foreach ($file in 'MyDouyin.exe', 'core.exe', 'MyDouyin.pri', 'MainWindow.xbf', 'Assets\MyDouyin.ico', 'LICENSE', 'NOTICE') {
+foreach ($file in 'MyDouyin.exe', 'core.exe', 'MyDouyin.pri', 'MainWindow.xbf', 'PlayerView.xbf', 'SwipePreview.xbf', 'SharePanel.xbf', 'QRCoder.dll', 'Assets\MyDouyin.ico', 'LICENSE', 'NOTICE') {
     if (!(Test-Path -LiteralPath (Join-Path $published $file) -PathType Leaf)) {
         throw "发布文件缺少 $file。请先运行 build.ps1。"
     }
