@@ -397,6 +397,18 @@ public sealed partial class MainWindow
         Row("\uE700","导航栏显示的内容","",edit);
         Row("\uE72E","自动弹出安全验证","关闭后可通过「去验证」或「管理账号 → 账号验证」手动打开。",Toggle(prefs.AutoVerification,x=>prefs.AutoVerification=x));
         Heading("播放");
+        bool hasMpv=MpvBridge.Available;
+        var engine=new ComboBox { ItemsSource=new[]{"libmpv（高性能）","Windows原生（兼容性好）"},
+            SelectedIndex=prefs.UseMpv && hasMpv?0:1, MinWidth=216, IsEnabled=hasMpv };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(engine,"播放引擎");
+        engine.SelectionChanged+=(_,_)=>{
+            if(engine.SelectedIndex<0) return;
+            prefs.UseMpv=engine.SelectedIndex==0;
+            prefs.Save();
+        };
+        Row("\uE714","播放引擎",hasMpv
+            ? "下次打开视频时生效。直播、图文和独立音轨回放使用 Windows 原生引擎。"
+            : "当前安装未包含 libmpv 组件。",engine);
         var backdrop=new ComboBox { ItemsSource=new[]{"黑色","Mica Alt（云母）","封面模糊"},
             SelectedIndex=Math.Clamp(prefs.PlayerBackground,0,2), MinWidth=144 };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(backdrop,"播放器背景");

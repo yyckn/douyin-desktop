@@ -36,6 +36,13 @@ public sealed partial class PlayerView
         var height = Math.Max(0, Stage.ActualHeight - DrawerInset.Y);
         if (width <= 0 || height <= 0) return;
 
+        if (mpvSelected)
+        {
+            if (videoAspect > 0 && MpvScreen.Width > 0 && MpvScreen.Height > 0)
+                FitVideoSurface(MpvTransform, MpvScreen.Width, MpvScreen.Height, width, height);
+            return;
+        }
+
         if (!stableScreen || videoAspect <= 0)
         {
             Screen.Stretch = Still.Stretch;
@@ -54,7 +61,13 @@ public sealed partial class PlayerView
         Screen.Stretch = Stretch.Fill;
         if (Screen.Width != surfaceWidth) Screen.Width = surfaceWidth;
         if (Screen.Height != surfaceHeight) Screen.Height = surfaceHeight;
+        FitVideoSurface(ScreenTransform, surfaceWidth, surfaceHeight, width, height);
+    }
 
+    private void FitVideoSurface(CompositeTransform transform, double surfaceWidth, double surfaceHeight,
+        double width, double height)
+    {
+        double aspect = videoAspect;
         double displayWidth = Still.Stretch switch
         {
             Stretch.Uniform => Math.Min(width, height * aspect),
@@ -62,10 +75,10 @@ public sealed partial class PlayerView
             _ => width
         };
         double displayHeight = Still.Stretch == Stretch.Fill ? height : displayWidth / aspect;
-        ScreenTransform.ScaleX = displayWidth / surfaceWidth;
-        ScreenTransform.ScaleY = displayHeight / surfaceHeight;
-        ScreenTransform.TranslateX = (width - displayWidth) / 2;
-        ScreenTransform.TranslateY = DrawerInset.Y > 0 && displayHeight < height
+        transform.ScaleX = displayWidth / surfaceWidth;
+        transform.ScaleY = displayHeight / surfaceHeight;
+        transform.TranslateX = (width - displayWidth) / 2;
+        transform.TranslateY = DrawerInset.Y > 0 && displayHeight < height
             ? height - displayHeight : (height - displayHeight) / 2;
     }
     internal readonly TranslateTransform DrawerInset = new();

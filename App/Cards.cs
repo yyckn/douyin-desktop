@@ -56,6 +56,7 @@ internal sealed class Preferences
     public Dictionary<string,string> Accounts { get; set; } = new() { [""] = "默认账号" };
     public Dictionary<string,string> AccountAvatars { get; set; } = [];
     public bool AutoVerification { get; set; } = true;
+    public bool UseMpv { get; set; } = true;
     public int PlayerBackground { get; set; }
     public string DoubleTapAction { get; set; } = "点赞";
     public string DefaultQuality { get; set; } = "智能";

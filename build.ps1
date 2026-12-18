@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$SkipTests, [switch]$Zip)
+param([switch]$SkipTests, [switch]$Zip, [switch]$WithMpv)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -35,6 +35,15 @@ try {
     }
     foreach ($name in 'coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll', 'System.Private.CoreLib.dll') {
         if (Test-Path -LiteralPath (Join-Path $output $name)) { throw "发布目录仍含旧版 .NET 运行时文件 $name" }
+    }
+    if ($WithMpv) {
+        & "$PSScriptRoot\Native\Build-Mpv.ps1"
+        Copy-Item .tools\mpv\DouyinMpv.dll,.tools\mpv\libmpv-2.dll -Destination $output -Force
+    } else {
+        foreach ($name in 'DouyinMpv.dll','libmpv-2.dll') {
+            $stale=Join-Path $output $name
+            if(Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale }
+        }
     }
     if ($Zip) {
         tar.exe -a -c -f dist\MyDouyin-win-x64.zip -C dist MyDouyin
