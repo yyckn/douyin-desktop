@@ -297,6 +297,10 @@
    </Grid>
    </Border>
   </Grid>
-  <InfoBar x:Name="Notice" IsOpen="False" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,24" MaxWidth="660"/>
+  <!-- The informational InfoBar fill is translucent. Give this floating bar its own opaque surface. -->
+  <Border Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,24" MaxWidth="660"
+          Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}" CornerRadius="{ThemeResource ControlCornerRadius}">
+   <InfoBar x:Name="Notice" IsOpen="False"/>
+  </Border>
  </Grid>
 </Window>
