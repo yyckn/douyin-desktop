@@ -70,6 +70,11 @@ public sealed partial class PlayerView
             }
             finally { CreationGate.Release(); }
             Screen.Visibility=Visibility.Collapsed;
+            // SwapChainPanel maps a buffer pixel to one local XAML unit. Keep
+            // that mapping fixed and scale the whole visual into the viewport.
+            MpvScreen.Width=w;
+            MpvScreen.Height=h;
+            if(videoAspect<=0) videoAspect=(double)w/h;
             MpvScreen.Visibility=Visibility.Visible;
             UpdateVideoSurface();
             int attach=MpvBridge.engine_attach(handle,PanelPointer);
