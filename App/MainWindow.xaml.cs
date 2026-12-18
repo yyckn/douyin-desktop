@@ -373,6 +373,14 @@ public sealed partial class MainWindow : Window
     void Error(Exception e)
     {
         if (e is OperationCanceledException || closing) return;
+        if(e is ApiException {NeedLogin:true,Verify:false} && signedIn && !authActive)
+        {
+            signedIn=false;
+            savedFeed=null;
+            UpdateAccount();
+            PromptLoginOnce();
+            return;
+        }
         Toast(e.Message, InfoBarSeverity.Warning, e is ApiException { Verify: true });
     }
     async void Run(Func<Task> action)
@@ -408,16 +416,18 @@ public sealed partial class MainWindow : Window
         bool expired = false;
         try
         {
-            if (await Api.Call<bool>("SignedIn")) user = await Api.Call<Profile>("Self");
+            var key=Api.Profile;
+            user=await RestoreAccount(key,account);
+            expired=user==null && prefs.AccountAvatars.ContainsKey(key);
         }
-        catch (ApiException e) when (e.NeedLogin) { expired = true; }
+        catch (ApiException e) when (e.NeedLogin && !e.Verify) { expired = true; }
         catch (Exception e) { Error(e); }
         if (closing || revision!=accountRevision) return;
         signedIn = user!=null;
         UpdateAccount(user);
         if (waitForProfile && !initialToken.IsCancellationRequested) Start();
         else if (signedIn && page.Method=="Settings") Settings();
-        if (expired) Toast("登录状态已失效，请点击右上角的登录按钮重新登录。",InfoBarSeverity.Warning);
+        if (expired) PromptLoginOnce();
     }
 
     int accountRevision;
@@ -451,7 +461,7 @@ public sealed partial class MainWindow : Window
                 if (page.NeedsLogin) { savedFeed = null; origins.Clear(); history.Clear(); Navigate(new("Picks","精选"),false); }
                 else if (page.Method=="Settings") Settings();
                 else if (page.Method is "LiveRooms" or "LivePartitionRooms") Navigate(page,false);
-                Toast("登录状态已失效，请点击右上角的登录按钮重新登录。", InfoBarSeverity.Warning);
+                PromptLoginOnce();
                 return;
             }
             if (closing || revision!=accountRevision || !signedIn || Api.Profile != profileKey) return;

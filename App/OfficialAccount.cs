@@ -10,6 +10,8 @@ namespace MyDouyin;
 internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKey=null)
 {
     private const string LoginUrl = "https://www.douyin.com/user/self";
+    // Bind the existing user-data folder once, before any asynchronous work.
+    private readonly string userDataFolder = Path.Combine(App.Folder, "Official" + (profileKey ?? Api.Profile));
     private WebView2? view;
     private readonly SemaphoreSlim gate = new(1, 1);
     private CancellationTokenSource? idle;
@@ -44,11 +46,24 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
     {
         idle?.Cancel();
         if (view?.CoreWebView2 is { } existing) return existing;
-        var env = await CoreWebView2Environment.CreateWithOptionsAsync(null, Path.Combine(App.Folder, "Official" + (profileKey ?? Api.Profile)), null);
+        Directory.CreateDirectory(userDataFolder);
+        var env = await CoreWebView2Environment.CreateWithOptionsAsync(null, userDataFolder, null);
+        if (retired) throw new OperationCanceledException();
+        var options = env.CreateCoreWebView2ControllerOptions();
+        options.IsInPrivateModeEnabled = false;
         var control = new WebView2();
         host.Children.Add(control);
         view = control;
-        await control.EnsureCoreWebView2Async(env);
+        try
+        {
+            await control.EnsureCoreWebView2Async(env, options);
+            if (view != control || retired) throw new OperationCanceledException();
+        }
+        catch
+        {
+            if (view == control) Close();
+            throw;
+        }
         var web = control.CoreWebView2;
         web.Settings.AreDevToolsEnabled = false;
         web.Settings.AreDefaultContextMenusEnabled = false;
@@ -198,7 +213,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         {
             if (!visible || generation != attempt || retired) return false;
             var web = await Ensure();
-            if (!verify || loaded == "") await Load(web, LoginUrl);
+            if (!verify || loaded == "") await Load(web, LoginUrl, force: !verify);
         }
         finally { gate.Release(); }
         if (!verify || !visible || generation != attempt) return false;

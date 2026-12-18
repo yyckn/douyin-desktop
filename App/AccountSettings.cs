@@ -110,10 +110,45 @@ public sealed partial class MainWindow
 
         prefs.Save();
         savedFeed = null; origins.Clear(); history.Clear();
-        signedIn=await Api.Call<bool>("SignedIn");
+        var selected=Api.Profile;
+        var selectedAccount=account;
+        signedIn=false;
         UpdateAccount();
+        var revision=accountRevision;
+        Profile? restored=null;
+        bool prompt=add;
+        if(!add)
+        {
+            try
+            {
+                restored=await RestoreAccount(selected,selectedAccount);
+                prompt=restored==null;
+            }
+            catch(ApiException e) when(e.NeedLogin && !e.Verify){prompt=true;}
+            catch(Exception e){if(account==selectedAccount && !closing) Error(e);}
+        }
+        if(closing || selectedAccount!=account || revision!=accountRevision) return;
+        signedIn=restored!=null;
+        if(signedIn) UpdateAccount(restored);
         Navigate(new("Picks","精选"),false);
-        if (add || !signedIn) ShowLogin(false);
+        if (prompt) PromptLoginOnce();
+    }
+
+    async Task<Profile?> RestoreAccount(string key,OfficialAccount owner)
+    {
+        if(!await Api.Call<bool>("SignedIn")) return null;
+        if(closing || owner!=account || key!=Api.Profile) throw new OperationCanceledException();
+        var user=await Api.Call<Profile>("Self");
+        if(closing || owner!=account || key!=Api.Profile) throw new OperationCanceledException();
+        return user;
+    }
+
+    int promptedRevision=-1;
+    void PromptLoginOnce()
+    {
+        if(closing || authActive || promptedRevision==accountRevision) return;
+        promptedRevision=accountRevision;
+        ShowLogin(false);
     }
 
     void EmptyAuth(object sender, RoutedEventArgs args) => ShowLogin(EmptyLogin.Tag is true);
