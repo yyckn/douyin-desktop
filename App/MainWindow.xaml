@@ -241,11 +241,23 @@
          <HyperlinkButton x:Name="AuthorButton" Tag="author" Click="Act" FontSize="16" FontWeight="SemiBold" Padding="0" MaxWidth="208"/>
          <TextBlock x:Name="Created" Style="{StaticResource Secondary}" VerticalAlignment="Center"/>
         </StackPanel>
-         <RichTextBlock x:Name="Description" MaxLines="3" LineHeight="21" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" SizeChanged="CaptionResized"/>
+        <ScrollViewer x:Name="CaptionScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled"
+                      HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" IsTabStop="False">
+         <RichTextBlock x:Name="Description" MaxLines="2" LineHeight="21" LineStackingStrategy="BlockLineHeight"
+                        TextWrapping="Wrap" TextTrimming="CharacterEllipsis" IsTextTrimmedChanged="CaptionTrimChanged"/>
+        </ScrollViewer>
        </StackPanel>
-       <Button x:Name="CaptionMix" Grid.Row="1" HorizontalAlignment="Left" Style="{StaticResource DefaultButtonStyle}" Margin="0,4,0,0" Visibility="Collapsed" Click="OpenCaptionMix">
-        <TextBlock x:Name="CaptionMixText" TextTrimming="CharacterEllipsis"/>
-       </Button>
+       <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
+        <Button x:Name="CaptionToggle" Style="{StaticResource DefaultButtonStyle}" Margin="0,4,8,0" Visibility="Collapsed" Click="ToggleCaption">
+         <StackPanel Orientation="Horizontal" Spacing="6">
+          <FontIcon x:Name="CaptionToggleIcon" Glyph="&#xE70E;" FontSize="14"/>
+          <TextBlock x:Name="CaptionToggleText" Text="展开全部简介"/>
+         </StackPanel>
+        </Button>
+        <Button x:Name="CaptionMix" Grid.Column="1" HorizontalAlignment="Left" Style="{StaticResource DefaultButtonStyle}" Margin="0,4,0,0" Visibility="Collapsed" Click="OpenCaptionMix">
+         <TextBlock x:Name="CaptionMixText" TextTrimming="CharacterEllipsis"/>
+        </Button>
+       </Grid>
        <StackPanel Grid.Column="1" Grid.Row="0" Spacing="4" Orientation="Horizontal">
         <Button x:Name="Follow" Tag="follow" Click="Act" Content="关注"/>
        </StackPanel>

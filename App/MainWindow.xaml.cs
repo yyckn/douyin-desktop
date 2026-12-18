@@ -1057,23 +1057,22 @@ public sealed partial class MainWindow : Window
     {
         if(SearchBox.Text.Length!=0 || SearchBox.FocusState==FocusState.Unfocused &&
            FocusManager.GetFocusedElement(Root.XamlRoot) is not TextBox) return;
-        var history=prefs.SearchHistory.GetValueOrDefault(Api.Profile);
-        bool hasHistory=history?.Count>0;
+        var profileKey=Api.Profile;
         SearchBox.ItemsSource=hot;
-        SearchBox.IsSuggestionListOpen=hot.Length>0 || hasHistory;
+        SearchBox.IsSuggestionListOpen=hot.Length>0 || prefs.SearchHistory.GetValueOrDefault(profileKey)?.Count>0;
         DispatcherQueue.TryEnqueue(()=>
         {
-            if(SearchBox.Text.Length!=0 || !SearchBox.IsSuggestionListOpen) return;
+            if(profileKey!=Api.Profile || SearchBox.Text.Length!=0 || !SearchBox.IsSuggestionListOpen) return;
             if(FindSuggestions(SearchBox) is not ListView list) return;
             historyList=list;
             var header=new StackPanel {Spacing=7,Margin=new(12,8,12,4)};
-            if(hasHistory)
+            if(prefs.SearchHistory.GetValueOrDefault(profileKey) is { Count: >0 } history)
             {
                 header.Children.Add(new TextBlock {Text="搜索历史",FontWeight=Microsoft.UI.Text.FontWeights.SemiBold});
                 var row=new StackPanel {Orientation=Orientation.Horizontal,Spacing=6};
                 header.Children.Add(row);
                 double used=0, available=Math.Max(96,SearchBox.ActualWidth-48);
-                foreach(var term in history!.Take(12))
+                foreach(var term in history.Take(12))
                 {
                     var tag=new Button { Content=new TextBlock {Text=term,TextTrimming=TextTrimming.CharacterEllipsis},
                         CornerRadius=new(15),Padding=new(10,3,10,3),MaxWidth=Math.Min(available,180) };
@@ -1092,9 +1091,11 @@ public sealed partial class MainWindow : Window
                     row.Children.Add(tag);
                     used+=tag.DesiredSize.Width+6;
                 }
-                var clear=new Button { Content="清空搜索历史",Style=(Style)Application.Current.Resources["SubtleButtonStyle"] };
+                var clear=new Button { Content="清空搜索历史",Style=(Style)Application.Current.Resources["SubtleButtonStyle"],
+                    AllowFocusOnInteraction=false,ClickMode=ClickMode.Press };
                 clear.Click+=(_,_)=>{
-                    prefs.SearchHistory.Remove(Api.Profile);
+                    if(profileKey!=Api.Profile)return;
+                    prefs.SearchHistory.Remove(profileKey);
                     prefs.Save();
                     list.Header=null;
                     ShowSearchHome();

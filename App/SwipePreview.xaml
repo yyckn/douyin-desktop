@@ -21,7 +21,7 @@
       <TextBlock x:Name="Author" FontWeight="SemiBold" FontSize="16" TextTrimming="CharacterEllipsis"/>
       <TextBlock x:Name="Published" Grid.Column="1" VerticalAlignment="Center" Opacity=".8" FontSize="12"/>
      </Grid>
-     <TextBlock x:Name="Caption" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
+     <TextBlock x:Name="Caption" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
     </StackPanel>
     <StackPanel x:Name="Rail" Grid.Column="1" Spacing="8" VerticalAlignment="Bottom" Margin="0,0,0,22">
      <PersonPicture x:Name="Avatar" Width="42" Height="42"/>

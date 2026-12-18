@@ -242,23 +242,19 @@ public sealed partial class MainWindow
         Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"]
     };
 
-    void WriteCaption(Video v, InlineCollection inlines, Action<Action> Select, int limit = int.MaxValue)
+    void WriteCaption(Video v, InlineCollection inlines)
     {
-        int remaining = limit;
         void Link(string text, Action action)
         {
-            if (remaining <= 0) return;
             var link = AccentLink();
-            link.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = text[..Math.Min(remaining, text.Length)] });
-            remaining -= text.Length;
-            link.Click += (_, _) => Select(action);
+            link.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = text });
+            link.Click += (_, _) => action();
             inlines.Add(link);
         }
         void Plain(string value)
         {
-            if (remaining <= 0 || value.Length == 0) return;
-            inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = value[..Math.Min(remaining, value.Length)] });
-            remaining -= value.Length;
+            if (value.Length == 0) return;
+            inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = value });
         }
         void Format(string part)
         {
@@ -272,7 +268,7 @@ public sealed partial class MainWindow
             }
             Plain(part[last..]);
         }
-        var bytes = Encoding.UTF8.GetBytes(v.Desc);
+        var bytes = Encoding.UTF8.GetBytes(v.Desc.TrimEnd());
         int cursor = 0;
         foreach (var mention in v.Mentions.OrderBy(m => m.Start))
         {
@@ -282,52 +278,6 @@ public sealed partial class MainWindow
             cursor = mention.End;
         }
         Format(Encoding.UTF8.GetString(bytes, cursor, bytes.Length - cursor));
-    }
-
-    async Task Detail(Video v)
-    {
-        var body = new StackPanel { Spacing = 12 };
-        var dialog = new ContentDialog
-        {
-            Title = v.Local ? "本地视频" : v.Live != null ? "直播详情" : "视频简介",
-            XamlRoot = Root.XamlRoot, CloseButtonText = "关闭", Content = new ScrollViewer
-            {
-                MaxHeight = Math.Max(160, Root.ActualHeight - 280), Content = body
-            }
-        };
-        Action? next = null;
-        void Select(Action action) { next = action; dialog.Hide(); }
-        void Author(string name, string avatar, string id, string role)
-        {
-            var button = new Button
-            {
-                Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
-                Content = AuthorRow(name, avatar, role), HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new(2), IsEnabled = id.Length != 0
-            };
-            button.Click += (_, _) => Select(() => GoUser(id));
-            body.Children.Add(button);
-        }
-        if (!v.Local) Author(v.Author, v.Avatar, v.AuthorID,
-            v.Created.Year > 1971 ? v.Created.LocalDateTime.ToString("yyyy年M月d日  HH:mm") : "作者");
-        var description = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, LineHeight = 23 };
-        WriteCaption(v, description.Inlines, Select);
-        body.Children.Add(description);
-        if (v.CoCreators.Length > 0)
-        {
-            body.Children.Add(new TextBlock { Text = "共同创作", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-            foreach (var creator in v.CoCreators) Author(creator.Name, creator.Avatar, creator.ID, creator.Role);
-        }
-        if (!v.Local && v.Live == null)
-            body.Children.Add(new TextBlock
-            {
-                Text = $"{Card.Count(v.Likes)} 赞    {Card.Count(v.Comments)} 评论    {Card.Count(v.Collects)} 收藏    {Card.Count(v.Shares)} 分享",
-                TextWrapping = TextWrapping.Wrap, Opacity = .72, FontSize = 12
-            });
-        if (v.Mix.ID != "")
-            body.Children.Add(ActionButton("合集  " + v.Mix.Name, () => Select(() => Navigate(new("MixVideos", v.Mix.Name, ID: v.Mix.ID)))));
-        await dialog.ShowAsync();
-        next?.Invoke();
     }
 
     async Task ShowProfile(Profile u)

@@ -209,6 +209,7 @@ public sealed partial class MainWindow
             while (prefs.Positions.Count>200) prefs.Positions.Remove(prefs.Positions.Keys.First());
         }
         videoToken.Cancel();
+        SetCaptionExpanded(false);
         CloseShare();
         sideLists.Clear();
         sidePages.Clear();
@@ -351,7 +352,7 @@ public sealed partial class MainWindow
                 backHost.Children.Add(PlaybackHeader);
             }
             LayoutRail(overlay, immersive, topInset);
-            // Use one live caption so author, follow and details still work in both layouts.
+            // Reuse the caption across presentation modes.
             var host = overlay ? player.CaptionHost : VideoArea;
             if (!mini && !host.Children.Contains(Caption))
             {
@@ -386,6 +387,7 @@ public sealed partial class MainWindow
         UpdateAsideBackdrop(Aside.ActualWidth);
         if (current!=null)
         {
+            CaptionScroll.MaxHeight=Math.Max(56,Watch.ActualHeight-236);
             var pane = immersive ? 0 : Nav.DisplayMode==NavigationViewDisplayMode.Expanded && Nav.IsPaneOpen ? Nav.OpenPaneLength : Nav.CompactPaneLength;
             var available = Root.ActualWidth - (discussion != null && !drawer ? panelWidth : 0) - pane
                 - (overlay ? Math.Max(62, Rail.ActualWidth) : 85);
@@ -458,9 +460,9 @@ public sealed partial class MainWindow
         RestorePresenter();
         if (entering)
         {
-            EndThread();
             if (kind == AppWindowPresenterKind.CompactOverlay)
             {
+                EndThread();
                 var normal = (OverlappedPresenter)AppWindow.Presenter;
                 wasMaximized = normal.State == OverlappedPresenterState.Maximized;
                 if (wasMaximized) normal.Restore();
@@ -615,67 +617,31 @@ public sealed partial class MainWindow
         }
     }
 
-    private bool captionQueued;
-    void CaptionResized(object sender, SizeChangedEventArgs e)
+    bool CaptionExpanded => Description.MaxLines==0;
+
+    void CaptionTrimChanged(RichTextBlock sender, IsTextTrimmedChangedEventArgs args)
     {
-        if (captionQueued || Math.Abs(e.NewSize.Width - e.PreviousSize.Width) < .5) return;
-        captionQueued = true;
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            captionQueued = false;
-            if (current != null && !closing) FormatCaption(current);
-        });
+        CaptionToggle.Visibility=Show(CaptionExpanded || sender.IsTextTrimmed);
+    }
+
+    void ToggleCaption(object sender,RoutedEventArgs args) => SetCaptionExpanded(!CaptionExpanded);
+
+    void SetCaptionExpanded(bool expanded)
+    {
+        if(expanded==CaptionExpanded)return;
+        Description.MaxLines=expanded?0:2;
+        CaptionToggleIcon.Glyph=expanded?"\uE70D":"\uE70E";
+        CaptionToggleText.Text=expanded?"收起简介":"展开全部简介";
+        CaptionToggle.Visibility=Show(expanded || Description.IsTextTrimmed);
+        CaptionScroll.ChangeView(null,0,null,true);
     }
 
     void FormatCaption(Video v)
     {
-        var width = Description.ActualWidth;
-        var probe = new RichTextBlock
-        {
-            FontSize = Description.FontSize, FontFamily = Description.FontFamily,
-            TextWrapping = TextWrapping.Wrap, LineHeight = Description.LineHeight,
-            LineStackingStrategy = Description.LineStackingStrategy
-        };
-        Microsoft.UI.Xaml.Documents.Paragraph Build(int limit, bool expand)
-        {
-            var p = new Microsoft.UI.Xaml.Documents.Paragraph();
-            WriteCaption(v, p.Inlines, action => action(), limit);
-            if (expand)
-            {
-                var link = AccentLink();
-                link.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = string.Join("\u2060", "查看全部简介".ToCharArray()) });
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(link, "查看全部简介");
-                link.Click += (_, _) => Run(() => Detail(v));
-                p.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "…\u00A0" });
-                p.Inlines.Add(link);
-            }
-            return p;
-        }
-        bool Fits(int limit, bool expand)
-        {
-            probe.Blocks.Clear();
-            probe.Blocks.Add(Build(limit, expand));
-            probe.Measure(new(width, double.PositiveInfinity));
-            return probe.DesiredSize.Height <= 3 * Description.LineHeight + 1;
-        }
-
-        int cut = v.Desc.Length;
-        bool trimmed = width > 0 && !Fits(cut, false);
-        if (trimmed)
-        {
-            // Break only at grapheme boundaries, including emoji sequences.
-            var starts = System.Globalization.StringInfo.ParseCombiningCharacters(v.Desc);
-            int lo = 0, hi = starts.Length;
-            while (lo + 1 < hi)
-            {
-                int mid = (lo + hi) / 2;
-                if (Fits(starts[mid], true)) lo = mid;
-                else hi = mid;
-            }
-            cut = starts.Length == 0 ? 0 : v.Desc[..starts[lo]].TrimEnd().Length;
-        }
+        var paragraph=new Microsoft.UI.Xaml.Documents.Paragraph();
+        WriteCaption(v,paragraph.Inlines);
         Description.Blocks.Clear();
-        Description.Blocks.Add(Build(cut, trimmed));
+        Description.Blocks.Add(paragraph);
     }
     void ContextClick(object sender,RoutedEventArgs args) { if (profile!=null) Run(()=>ShowProfile(profile)); }
     void Command(string action)
@@ -715,7 +681,9 @@ public sealed partial class MainWindow
                     LayoutPlayer();
                     break;
                 case "exit":
-                    if (parents.Count > 0 || PlaybackTitle.Length > 0) GoBack();
+                    if (mini || AppWindow.Presenter.Kind==AppWindowPresenterKind.FullScreen) Present(AppWindowPresenterKind.Default);
+                    else if (clean) Command("restore");
+                    else if (parents.Count > 0 || PlaybackTitle.Length > 0) GoBack();
                     else if (discussion!=null) EndThread(true);
                     else GoBack();
                     break;
@@ -739,7 +707,6 @@ public sealed partial class MainWindow
                 case "followAdd":
                     if (v.AuthorFollow == 0 && CanFollow(v)) Run(()=>Interact(v,"follow"));
                     break;
-                case "details": Run(()=>Detail(v)); break;
                 case "share": if(!v.Local) ShareMenu(v); break;
                 case "downloadMenu":
                     if (v.Local || v.Live != null) break;
