@@ -15,7 +15,9 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
     private WebView2? view;
     private readonly SemaphoreSlim gate = new(1, 1);
     private CancellationTokenSource? idle;
-    private bool visible, retired;
+    private bool visible, retired, repliesActive, preparingReplies;
+    private long retryPreparationAt;
+    private bool recentlyUsedForReplies;
     private int generation;
     private string loaded = "";
 
@@ -26,10 +28,13 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         {
             try
             {
+                var queued=Environment.TickCount64;
                 await gate.WaitAsync();
                 try
                 {
                     if (retired) throw new OperationCanceledException();
+                    var wait=Environment.TickCount64-queued;
+                    if (wait>=100) DiagnosticsLog.Log($"browser.queue method={DiagnosticsLog.Name(method)} ms={wait}");
                     t.TrySetResult(await Execute(method, args));
                 }
                 finally { gate.Release(); ScheduleClose(); }
@@ -171,9 +176,12 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
                     secure = c.IsSecure, httpOnly = c.IsHttpOnly
                 }).ToArray();
             case "Eval":
-                if (loaded == "") await Load(web, LoginUrl);
+                var cold=loaded=="";
+                if (cold) await Load(web, LoginUrl);
                 if (!Official(web.Source)) throw new ApiException("请重新登录抖音。");
-                return await Evaluate(web, args.GetProperty("js").GetString()!);
+                var started=Environment.TickCount64;
+                try { return await Evaluate(web, args.GetProperty("js").GetString()!); }
+                finally { DiagnosticsLog.Log($"browser.eval cold={cold} script_ms={Environment.TickCount64-started}"); }
             default: throw new ApiException("不支持的账户操作");
         }
     }
@@ -227,17 +235,57 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         ScheduleClose();
     }
 
+    // Prepare the existing official page, never the reply lists. All navigation
+    // shares the account gate with login, verification and browser callbacks.
+    public void SetRepliesActive(bool active)
+    {
+        if (retired || repliesActive==active) return;
+        repliesActive=active;
+        if (!active) { ScheduleClose(); return; }
+        recentlyUsedForReplies=true;
+        idle?.Cancel();
+        if (preparingReplies || visible || loaded!="" || Environment.TickCount64<retryPreparationAt) return;
+        preparingReplies=true;
+        _=PrepareReplies();
+    }
+
+    private async Task PrepareReplies()
+    {
+        await Task.Yield();
+        await gate.WaitAsync();
+        try
+        {
+            if (!repliesActive || retired || visible || loaded!="") return;
+            var started=Environment.TickCount64;
+            var web=await Ensure();
+            if (retired || visible || !repliesActive) return;
+            await Load(web,LoginUrl);
+            DiagnosticsLog.Log($"browser.prepare_replies result=ok ms={Environment.TickCount64-started}");
+        }
+        catch (Exception ex)
+        {
+            retryPreparationAt=Environment.TickCount64+60000;
+            DiagnosticsLog.Log($"browser.prepare_replies result={DiagnosticsLog.Outcome(ex)}");
+        }
+        finally
+        {
+            preparingReplies=false;
+            gate.Release();
+            ScheduleClose();
+        }
+    }
+
     private async void ScheduleClose()
     {
         idle?.Cancel();
-        if (visible) return;
+        if (visible || retired || repliesActive || view==null) return;
         idle = new();
         var token = idle.Token;
         try
         {
-            await Task.Delay(15000, token);
+            await Task.Delay(recentlyUsedForReplies ? 90000 : 15000, token);
             await gate.WaitAsync(token);
-            try { if (!token.IsCancellationRequested && !visible) Close(); }
+            try { if (!token.IsCancellationRequested && !visible && !repliesActive) Close(); }
             finally { gate.Release(); }
         }
         catch (OperationCanceledException) { }
@@ -270,6 +318,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         host.Children.Clear();
         if (!visible) Overlay.Visibility=Visibility.Collapsed;
         view = null;
+        recentlyUsedForReplies=false;
         loaded = "";
     }
 }

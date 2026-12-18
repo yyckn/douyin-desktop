@@ -41,6 +41,7 @@ public sealed partial class MainWindow
         MixTab.Visibility = Show(v.Mix.ID.Length > 0 && v.Live == null);
         if (tab == 2 && MixTab.Visibility == Visibility.Collapsed) tab = 3;
         if (SideTabs.SelectedIndex != tab) SideTabs.SelectedIndex = tab;
+        account.SetRepliesActive(tab==0 && v.Live==null && hasExpandableReplies);
         UpdateCommentProgress();
         Composer.Visibility = DraftRow.Visibility = Thread.Visibility = Show(tab == 0);
         AuthorPanel.Visibility = Show(tab == 1);

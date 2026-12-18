@@ -158,8 +158,11 @@ public sealed partial class MainWindow
         motion.Begin();
     }
 
+    bool hasExpandableReplies;
     void EndThread(bool animate=false)
     {
+        hasExpandableReplies=false;
+        account.SetRepliesActive(false);
         var from = Aside.ActualWidth;
         discussion?.Cancel();
         discussion?.Dispose();
@@ -286,6 +289,11 @@ public sealed partial class MainWindow
             var received=Environment.TickCount64;
             ct.ThrowIfCancellationRequested();
             commentPage++;
+            if (!hasExpandableReplies && list.Any(c=>c.Replies>0))
+            {
+                hasExpandableReplies=true;
+                if (SideTabs.SelectedIndex==0) account.SetRepliesActive(true);
+            }
             int added = 0;
             foreach (var c in list)
             {
@@ -363,9 +371,12 @@ public sealed partial class MainWindow
                 UpdateCommentProgress();
                 try
                 {
+                    var start=Environment.TickCount64;
+                    int pageIndex=nextPage;
                     var batch = await ReadSidePage<Comment[]>("Replies",
                         new { current.ID, commentID = c.ID, page = nextPage }, ct);
                     ct.ThrowIfCancellationRequested();
+                    var received=Environment.TickCount64;
                     int old = replies.Count;
                     foreach (var r in batch)
                     {
@@ -377,6 +388,7 @@ public sealed partial class MainWindow
                     nextPage = old == replies.Count || replies.Count >= c.Replies ? -1 : nextPage + 1;
                     expanded = replies.Count > 0;
                     RefreshReplies();
+                    DiagnosticsLog.Log($"replies.added play={playbackId} page={pageIndex} added={replies.Count-old} wait_ms={received-start} insert_ms={Environment.TickCount64-received}");
                 }
                 finally
                 {
