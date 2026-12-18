@@ -153,12 +153,14 @@ public sealed partial class MainWindow
             FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox or RichEditBox or PasswordBox) return;
         var chord=Chord(args.Key);
         var action=ShortcutBindings.FirstOrDefault(b=>prefs.Shortcuts.GetValueOrDefault(b.Id,b.Default)==chord)?.Id;
-        if(current==null)
+        if(action=="refresh")
         {
-            if(action=="refresh" && !args.KeyStatus.WasKeyDown) {Navigate(page,false,refresh:true);args.Handled=true;}
+            if(current!=null && page.Method!="Feed") return;
+            args.Handled=true;
+            if(!args.KeyStatus.WasKeyDown) Navigate(page,false,refresh:true);
             return;
         }
-        if(player==null || action is null or "refresh") return;
+        if(current==null || player==null || action==null) return;
         if(action is "delete" or "category" && !current.Local) return;
         args.Handled=true;
         if(args.KeyStatus.WasKeyDown && action!="back") return;

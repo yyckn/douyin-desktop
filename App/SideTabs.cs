@@ -122,8 +122,9 @@ public sealed partial class MainWindow
     {
         bool works = list == SideWorks;
         int tab = works ? 1 : list == SideMix ? 2 : 3;
-        var source = tab == 3 ? null :
-            inner?.Tab == tab && inner.Key == (works ? owner.AuthorID : owner.Mix.ID) ? inner : CurrentSideList(owner, tab);
+        // Related pages stay anchored to the video that started the list.
+        var source = inner?.Tab == tab && (tab == 3 || inner.Key == (works ? owner.AuthorID : owner.Mix.ID))
+            ? inner : CurrentSideList(owner, tab);
         var seenIds = new HashSet<string>();
         Grid? row = null;
         int pageIndex = 0;
@@ -137,11 +138,15 @@ public sealed partial class MainWindow
                     row.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
                 list.Items.Add(row);
             }
-            var button = SideVideoButton(video, works, owner.ID == video.ID, tab, source);
+            var button = SideVideoButton(video, works, owner.ID == video.ID, source);
             Grid.SetColumn(button,row.Children.Count);
             row.Children.Add(button);
         }
-        if (source == null) Append(owner);
+        if (tab == 3 && source != inner)
+        {
+            source.Append(owner);
+            Append(owner);
+        }
         Button Pager(string label)
         {
             var button = new Button { Content=label, HorizontalAlignment=HorizontalAlignment.Center, Margin=new(0,8,0,8) };
@@ -154,26 +159,17 @@ public sealed partial class MainWindow
             list.Footer = new ProgressRing { IsActive=true, Width=24, Height=24 };
             try
             {
-                bool more;
-                if (source != null)
+                if (source.Videos.Count == seenIds.Count && source.More)
                 {
-                    if (source.Videos.Count == seenIds.Count && source.More)
-                        await source.Load(videoToken.Token).WaitAsync(pageToken.Token);
-                    ct.ThrowIfCancellationRequested();
-                    foreach (var video in source.Videos.Skip(seenIds.Count)) Append(video);
-                    more = source.More;
-                    if (inner == source) { UpdateNavigationButtons(); WarmNeighbors(); }
+                    // A click can promote this list to the player while its next page loads.
+                    var lifetime = inner == source || pageIndex > 0 ? pageToken.Token : videoToken.Token;
+                    await source.Load(lifetime).WaitAsync(ct);
                 }
-                else
-                {
-                    var batch = await ReadSidePage<Video[]>("Related",new {owner.ID,page=pageIndex},ct);
-                    ct.ThrowIfCancellationRequested();
-                    int before = seenIds.Count;
-                    foreach (var video in batch) Append(video);
-                    more = seenIds.Count > before;
-                }
+                ct.ThrowIfCancellationRequested();
+                foreach (var video in source.Videos.Skip(seenIds.Count)) Append(video);
+                if (inner == source) { UpdateNavigationButtons(); WarmNeighbors(); }
                 pageIndex++;
-                list.Footer = more ? Pager("加载更多") :
+                list.Footer = source.More ? Pager("加载更多") :
                     new TextBlock { Text=works?"暂时没有更多作品":list==SideMix?"暂无更多合集作品":"暂时没有更多推荐", Opacity=.65, Margin=new(0,10,0,10),
                                     HorizontalAlignment=HorizontalAlignment.Center };
             }
@@ -184,7 +180,7 @@ public sealed partial class MainWindow
                 {
                     foreach (var item in items)
                         if (item.Video is { Live:null } known && known.AuthorID == owner.AuthorID)
-                            { source!.Append(known); Append(known); }
+                            { source.Append(known); Append(known); }
                 }
                 list.Footer = Pager(works ? "重新加载作者作品" : list==SideMix ? "重新加载合集" : "重新加载推荐");
                 throw;
@@ -193,7 +189,7 @@ public sealed partial class MainWindow
         Run(More);
     }
 
-    Button SideVideoButton(Video video, bool works, bool playing, int tab, VideoList? source)
+    Button SideVideoButton(Video video, bool works, bool playing, VideoList source)
     {
         var card = new Card { Video=video };
         var button = new Button
@@ -254,13 +250,7 @@ public sealed partial class MainWindow
                 Padding=new(4,2,4,2), RequestedTheme=ElementTheme.Dark, Background=new SolidColorBrush(Windows.UI.Color.FromArgb(150,0,0,0)),
                 Child=works ? SideLikes(video) : new TextBlock { Text=card.Badge,FontSize=11,Foreground=new SolidColorBrush(Colors.White) } };
             if (works || card.Badge.Length>0) cover.Children.Add(badge);
-            button.Click += (_,_) =>
-            {
-                if (source != null) { EnterList(source, video); return; }
-                if (inner != null) { parents.Push(CapturePoint()); inner = null; }
-                var index = items.IndexOf(items.FirstOrDefault(item=>item.Video?.ID == video.ID)!);
-                OpenVideo(video,index >= 0 ? index : -1,sideTab:tab);
-            };
+            button.Click += (_,_) => EnterList(source, video);
         }
         return button;
     }

@@ -6,8 +6,13 @@ public sealed partial class MainWindow
     sealed class VideoList(Video owner, int tab)
     {
         public readonly int Tab = tab;
-        public readonly string Key = tab == 1 ? owner.AuthorID : owner.Mix.ID;
-        public readonly string Title = tab == 1 ? $"@{owner.Author.TrimStart('@')} 的视频列表" : $"合集 {owner.Mix.Name}";
+        public readonly string Key = tab switch { 1 => owner.AuthorID, 2 => owner.Mix.ID, _ => owner.ID };
+        public readonly string Title = tab switch
+        {
+            1 => $"@{owner.Author.TrimStart('@')} 的视频列表",
+            2 => $"合集 {owner.Mix.Name}",
+            _ => "相关推荐"
+        };
         public readonly List<Video> Videos = [];
         readonly HashSet<string> ids = [];
         readonly string target = Guid.NewGuid().ToString("N");
@@ -36,7 +41,7 @@ public sealed partial class MainWindow
             {
                 var batch = Tab == 1
                     ? await Api.Call<Video[]>("Posts", new { SecUID = Key, page = number, target }, token)
-                    : await Api.Call<Video[]>("MixVideos", new { ID = Key, page = number, target }, token);
+                    : await Api.Call<Video[]>(Tab == 2 ? "MixVideos" : "Related", new { ID = Key, page = number, target }, token);
                 token.ThrowIfCancellationRequested();
                 number++;
                 More = batch.Length != 0;
