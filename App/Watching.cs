@@ -50,10 +50,10 @@ public sealed partial class MainWindow
         mica ??= VideoMica;
         bool useMica = prefs.PlayerBackground == 1 && PlayerMicaBackdrop.IsSupported;
         host.Background = useMica ? null : new SolidColorBrush(Colors.Black);
+        // Keep the backdrop attached for the lifetime of this stage. Detaching it
+        // during a mode switch can tear down the controller while WinUI still uses it.
         if (useMica)
             mica.SystemBackdrop ??= new PlayerMicaBackdrop();
-        else
-            mica.SystemBackdrop = null;
         mica.Visibility = Show(useMica);
         if (prefs.PlayerBackground == 2 && image != null)
         {
