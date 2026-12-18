@@ -96,6 +96,13 @@ public sealed partial class MainWindow
     private Storyboard? panelMotion;
     private ScrollViewer? commentScroll;
     private bool commentLoading, commentHasMore = true;
+    private int pendingReplyLoads;
+
+    private void UpdateCommentProgress()
+    {
+        CommentProgress.Visibility = Show(discussion != null && SideTabs.SelectedIndex == 0 &&
+            (commentLoading || pendingReplyLoads > 0));
+    }
 
     private void FinishPanelMotion()
     {
@@ -157,6 +164,8 @@ public sealed partial class MainWindow
         discussion?.Cancel();
         discussion?.Dispose();
         discussion = null;
+        pendingReplyLoads = 0;
+        UpdateCommentProgress();
         if (Aside.Visibility == Visibility.Collapsed) return;
         Aside.IsHitTestVisible=false;
         panelMotion?.Stop();
@@ -277,7 +286,7 @@ public sealed partial class MainWindow
         if (commentLoading || !commentHasMore) return;
         ct.ThrowIfCancellationRequested();
         commentLoading=true;
-        CommentProgress.Visibility=Show(SideTabs.SelectedIndex==0);
+        UpdateCommentProgress();
         try
         {
             var pending=ReadSidePage<Comment[]>("Comments", new { v.ID, page = commentPage }, ct);
@@ -308,7 +317,7 @@ public sealed partial class MainWindow
             if (discussion?.Token==ct)
             {
                 commentLoading=false;
-                CommentProgress.Visibility=Visibility.Collapsed;
+                UpdateCommentProgress();
             }
         }
     }
@@ -357,6 +366,8 @@ public sealed partial class MainWindow
             {
                 if (current == null || ct.IsCancellationRequested || nextPage < 0) return;
                 toggle.IsEnabled = more.IsEnabled = false;
+                pendingReplyLoads++;
+                UpdateCommentProgress();
                 try
                 {
                     var batch = await ReadSidePage<Comment[]>("Replies",
@@ -374,7 +385,15 @@ public sealed partial class MainWindow
                     expanded = replies.Count > 0;
                     RefreshReplies();
                 }
-                finally { toggle.IsEnabled = more.IsEnabled = true; }
+                finally
+                {
+                    if (discussion?.Token == ct)
+                    {
+                        pendingReplyLoads--;
+                        UpdateCommentProgress();
+                        toggle.IsEnabled = more.IsEnabled = true;
+                    }
+                }
             }
 
             toggle.Click += (_, _) =>
