@@ -173,7 +173,7 @@
                             <TextBlock x:Name="BulletText" Text="弹幕"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="Loop" Style="{StaticResource Transport}" Tag="auto" Click="Act" ToolTipService.ToolTip="自动连播">
+                    <Button x:Name="Loop" Style="{StaticResource Transport}" Click="OrderMenu" ToolTipService.ToolTip="播放顺序">
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <Grid Width="18" Height="18">
                                 <FontIcon x:Name="LoopIcon" Glyph="&#xE8ED;" FontSize="16"/>

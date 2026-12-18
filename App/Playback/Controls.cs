@@ -36,6 +36,7 @@ public sealed partial class PlayerView
         Command?.Invoke("orderChanged");
         UpdateButtons();
     }
+    private void OrderMenu(object sender, RoutedEventArgs e) => Menu(sender, OrderItems());
     private IEnumerable<MenuFlyoutItem> OrderItems()
     {
         yield return Entry("单条循环", () => SetOrder(false, false), !AutoNext);
@@ -51,6 +52,7 @@ public sealed partial class PlayerView
     {
         hasPrevious = previous;
         hasNext = next;
+        SyncMediaControls();
         UpdateButtons();
     }
     private void VolumeWheel(object sender, PointerRoutedEventArgs e)
@@ -251,7 +253,7 @@ public sealed partial class PlayerView
         flip.ScaleY = Reverse ? -1 : 1;
         LoopIcon.Visibility = Visible(!AutoNext);
         BulletIcon.Opacity = DanmakuEnabled ? 1 : .6;
-        ToolTipService.SetToolTip(Loop, canReverse ? OrderLabel + " · 播放顺序" : AutoNext ? "切换到单条循环" : "切换到顺序播放");
+        ToolTipService.SetToolTip(Loop, "播放顺序 · " + OrderLabel);
         ToolTipService.SetToolTip(Bullets, "弹幕设置");
         AudioButton.Opacity = listening ? 1 : .9;
         ToolTipService.SetToolTip(AudioButton, listening ? "退出听抖音" : "听抖音");
@@ -293,8 +295,7 @@ public sealed partial class PlayerView
                 saveAt = Now + 400;
                 break;
             case "auto":
-                if (canReverse && Loop.Visibility == Visibility.Visible) Menu(Loop, OrderItems());
-                else if (canReverse) SetOrder(!Reverse, AutoNext && !Reverse);
+                if (canReverse) SetOrder(!Reverse, AutoNext && !Reverse);
                 else SetOrder(!AutoNext, false);
                 break;
             case "audio":
@@ -545,7 +546,7 @@ public sealed partial class PlayerView
         if (AudioButton.Visibility == Visibility.Collapsed)
             options.Add(Entry("听抖音", () => Handle("audio"), listening));
         if (Loop.Visibility == Visibility.Collapsed && !LiveNow)
-            options.Add(canReverse ? Sub("播放顺序", OrderItems()) : Entry("自动连播", () => Handle("auto"), AutoNext));
+            options.Add(Sub("播放顺序", OrderItems()));
         if (Bullets.Visibility == Visibility.Collapsed && current?.Local != true)
             options.Add(Entry("弹幕设置", () => DispatcherQueue.TryEnqueue(()=>OpenBulletSettings(sender,e))));
         if (TransportPrev.Visibility == Visibility.Collapsed && hasPrevious)

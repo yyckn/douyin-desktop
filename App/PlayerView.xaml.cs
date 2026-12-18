@@ -50,6 +50,7 @@ public sealed partial class PlayerView : UserControl
     {
         Stop();
         current = video;
+        PublishMedia(video);
         retriedStall = false;
         stableScreen = feed && video.Live == null && video.Album == null;
         videoAspect = stableScreen && video.W > 0 && video.H > 0 ? (double)video.W / video.H : 0;
@@ -114,6 +115,7 @@ public sealed partial class PlayerView : UserControl
     public void Stop()
     {
         pulse.Stop();
+        CloseMediaControls();
         PrepareNeighbors(null, null);
         CancelGestures();
         CloseMotion();
@@ -214,6 +216,7 @@ public sealed partial class PlayerView : UserControl
     {
         source = media;
         player = new MediaPlayer { AutoPlay = false, RealTimePlayback = LiveNow };
+        player.CommandManager.IsEnabled = false;
         player.MediaOpened += Opened;
         player.MediaFailed += Failed;
         player.MediaEnded += Ended;
@@ -261,6 +264,7 @@ public sealed partial class PlayerView : UserControl
         if (FallbackFromUhd()) return;
         if (Album) return; // A silent photo carousel is still usable.
         failed = true;
+        SyncMediaControls();
         Spinner.IsActive = false;
         Still.Source = null;
         FailureText.Text = LiveNow ? "直播已结束或暂无可用线路" : "播放失败，请检查网络或刷新播放地址。";
@@ -274,6 +278,7 @@ public sealed partial class PlayerView : UserControl
         ready = true;
         ResetClockWatch();
         failed = false;
+        SyncMediaControls();
         bufferStart = 0;
         Spinner.IsActive = false;
         if (!Album)
@@ -459,6 +464,7 @@ public sealed partial class PlayerView : UserControl
             try
             {
                 audio = new MediaPlayer { AutoPlay = false };
+                audio.CommandManager.IsEnabled = false;
                 audio.MediaFailed += AudioFailed;
                 audio.MediaOpened += (sender, _) => DispatcherQueue.TryEnqueue(() =>
                 {
@@ -576,6 +582,7 @@ public sealed partial class PlayerView : UserControl
     private void Pause(bool pause)
     {
         paused = pause;
+        SyncMediaControls();
         ResetClockWatch();
         FreezeBullets(pause);
         previousTick = Now;
