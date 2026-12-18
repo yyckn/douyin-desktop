@@ -159,8 +159,8 @@ public sealed partial class PlayerView
         {
             var x = chapter.At / Nanoseconds * span / duration;
             if (x <= 1 || x >= span - 1) continue;
-            var dot = new Ellipse { Width = 5, Height = 5, Fill = new SolidColorBrush(Colors.White) };
-            Canvas.SetLeft(dot, thumbInset + x - 2.5);
+            var dot = new Ellipse { Width = Markers.Height, Height = Markers.Height, Fill = new SolidColorBrush(Colors.White) };
+            Canvas.SetLeft(dot, thumbInset + x - dot.Width / 2);
             Markers.Children.Add(dot);
         }
     }

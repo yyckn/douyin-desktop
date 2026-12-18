@@ -154,7 +154,7 @@
                 <Slider x:Name="SeekSlider" AutomationProperties.Name="播放进度" Minimum="0" Maximum="1"
                         StepFrequency="0.01" SmallChange="1" LargeChange="5" IsThumbToolTipEnabled="False"
                         AllowFocusOnInteraction="False" Loaded="SeekSliderLoaded"/>
-                <Canvas x:Name="Markers" Height="5" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                <Canvas x:Name="Markers" Height="7" VerticalAlignment="Center" IsHitTestVisible="False"/>
                 <Grid x:Name="AlbumTrack" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed"/>
             </Grid>
             <Grid x:Name="TransportRow" Grid.Row="2" ColumnSpacing="3" SizeChanged="TransportResized">
