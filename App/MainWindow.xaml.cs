@@ -793,7 +793,7 @@ public sealed partial class MainWindow : Window
                 if (row.Video is {Live:not null} && prefs.SkipLive && p.Method is "Picks" or "Feed" or "FollowFeed" or "FriendFeed") continue;
                 if (row.Key.Length>0 && !seen.Add(row.Key)) continue;
                 if (method == "WatchLater" && row.Video != null) row.Video.Later = true;
-                row.Landscape=page.Method=="Picks";
+                row.Landscape=LandscapeCards;
                 items.Add(row);
             }
             pageNo++;
@@ -994,13 +994,20 @@ public sealed partial class MainWindow : Window
         ResizeTiles(e.NewSize.Width);
         QueueHistoryPage();
     }
+    bool LandscapeCards => page.Method is "Picks" or "SearchGeneralElseVideos" or "Search";
+    void ResizeUsers(object sender, RoutedEventArgs e)
+    {
+        if(UserResults.ItemsPanelRoot is not ItemsWrapGrid wrap || UserResults.ActualWidth<=0) return;
+        var width=Math.Max(1,UserResults.ActualWidth-16);
+        wrap.ItemWidth=Math.Floor(width/Math.Max(1,(int)(width/300)));
+    }
     void ResizeTiles(double viewport)
     {
         if (Tiles.ItemsPanelRoot is not ItemsWrapGrid wrap) return;
         double width = Math.Max(140,viewport - 16);
         int count = Math.Max(1, (int)(width / (width < 670 ? 184 : 216)));
         wrap.ItemWidth = Math.Floor(width/count);
-        wrap.ItemHeight = Math.Round((wrap.ItemWidth - 16) * (page.Method=="Picks" ? .68 : 4d/3)) + 93;
+        wrap.ItemHeight = Math.Round((wrap.ItemWidth - 16) * (LandscapeCards ? .68 : 4d/3)) + 93;
     }
     void TileRealized(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
@@ -1106,7 +1113,6 @@ public sealed partial class MainWindow : Window
         {
             SearchBox.Text=term;
             SearchBox.IsSuggestionListOpen=false;
-            RememberTerm(term);
             Run(()=>Search(term));
         });
     }
@@ -1156,11 +1162,13 @@ public sealed partial class MainWindow : Window
         suggestToken.Cancel();
         var keyword=(args.ChosenSuggestion as string ?? args.QueryText).Trim();
         if (keyword.Length==0 || args.ChosenSuggestion is FrameworkElement) { sender.Text=""; ShowSearchHome(); return; }
-        RememberTerm(keyword);
         Run(()=>Search(keyword));
     }
     async Task Search(string text)
     {
+        text=text.Trim();
+        if(text.Length==0) return;
+        RememberTerm(text);
         var shortLink=Regex.Match(text,@"https://v\.douyin\.com/[\w-]+/?");
         if (shortLink.Success) text=await Api.Call<string>("ResolveShortLink", new{url=shortLink.Value});
         var match=Regex.Match(text,@"(?:https?://(?:www\.|www\.ies)?douyin\.com/(?:share/)?(video|note|user|vsdetail)/|https?://(live)\.douyin\.com/)([\w-]+)");

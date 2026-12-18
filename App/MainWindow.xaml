@@ -21,7 +21,7 @@
     <Grid RowDefinitions="*,Auto" Padding="4,4,4,10" RowSpacing="9" ToolTipService.ToolTip="{x:Bind Title}">
      <Grid CornerRadius="8" Background="{ThemeResource ControlFillColorSecondaryBrush}">
       <FontIcon Glyph="{x:Bind Glyph}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" FontSize="30"/>
-      <Image Source="{x:Bind TilePoster}" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw"/>
+      <local:PreviewCover Source="{x:Bind TilePoster}" AutomationProperties.AccessibilityView="Raw"/>
       <Border VerticalAlignment="Bottom" HorizontalAlignment="Left" Padding="6,2" Margin="6" Background="#B0000000" CornerRadius="4" Visibility="{x:Bind LikesVisible}">
        <StackPanel Orientation="Horizontal" Spacing="4">
         <FontIcon Glyph="&#xEB52;" FontSize="12" Foreground="White"/>
@@ -149,19 +149,20 @@
       <StackPanel x:Name="Filters" Orientation="Horizontal" Spacing="8" Margin="0,1,0,5"/>
      </ScrollViewer>
      <Grid Grid.Row="2">
-      <ListView x:Name="UserResults" Visibility="Collapsed" SelectionMode="None"
+      <GridView x:Name="UserResults" Visibility="Collapsed" SelectionMode="None" Loaded="ResizeUsers" SizeChanged="ResizeUsers"
                 IsItemClickEnabled="True" ItemClick="TileSelected" ItemTemplate="{StaticResource UserResult}"
                 ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-       <ListView.ItemContainerStyle>
-        <Style TargetType="ListViewItem">
+       <GridView.ItemContainerStyle>
+        <Style TargetType="GridViewItem">
          <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
          <Setter Property="VerticalContentAlignment" Value="Center"/>
          <Setter Property="Padding" Value="0"/>
          <Setter Property="MinHeight" Value="68"/>
          <Setter Property="CornerRadius" Value="8"/>
         </Style>
-       </ListView.ItemContainerStyle>
-      </ListView>
+       </GridView.ItemContainerStyle>
+       <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal" ItemWidth="300" ItemHeight="76"/></ItemsPanelTemplate></GridView.ItemsPanel>
+      </GridView>
       <GridView x:Name="Tiles" Margin="-5,0,0,0" ItemTemplate="{StaticResource Tile}" IsItemClickEnabled="True" SelectionMode="None"
         ItemClick="TileSelected" SizeChanged="TileSize" ContainerContentChanging="TileRealized" IsMultiSelectCheckBoxEnabled="False">
        <GridView.Footer>

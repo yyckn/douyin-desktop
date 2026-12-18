@@ -194,7 +194,7 @@ public sealed partial class MainWindow
         var cover = new Grid { CornerRadius=new(8), Background=new SolidColorBrush(Windows.UI.Color.FromArgb(75,55,55,55)) };
         root.Children.Add(cover);
         button.Content = root;
-        var image = new Image { Stretch=Stretch.UniformToFill };
+        var image = new PreviewCover();
         cover.Children.Add(image);
         image.Loaded += (_,_) => image.Source ??= works && video.Cover.Length>0 ? Card.Image(video.Cover,256) : card.Poster;
         image.Unloaded += (_,_) => image.Source=null;

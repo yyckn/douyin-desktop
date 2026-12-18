@@ -363,6 +363,7 @@ public sealed partial class PlayerView
         if (reveal) SearchVisibilityChanged?.Invoke();
         ThinProgress.Visibility = Visibility.Collapsed;
         PhotoBadge.Visibility = PhotoBar.Visibility = Visible(Album && !listening);
+        if (wasHidden || hidingChrome) AnimateChrome(true,wasHidden);
     }
 
     private void Hint(string text)
@@ -376,13 +377,9 @@ public sealed partial class PlayerView
     private void ChromeTick(long now)
     {
         if (now > chromeUntil && !hovering && !dragging && !editingSearch && (!paused || hasOverlay) &&
-            !failed && Chrome.Visibility == Visibility.Visible)
+            !failed && !hidingChrome && Chrome.Visibility == Visibility.Visible)
         {
-            ChromeChanged?.Invoke(false);
-            MoveNotice.Visibility = Visibility.Collapsed;
-            Chrome.Visibility = OverlayTools.Visibility = Preview.Visibility = PhotoBadge.Visibility = PhotoBar.Visibility = Visibility.Collapsed;
-            if (clean) SearchVisibilityChanged?.Invoke();
-            ThinProgress.Visibility = Visible(!LiveNow);
+            AnimateChrome(false);
         }
         if (hintUntil != 0 && now >= hintUntil)
         {
