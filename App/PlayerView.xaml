@@ -98,11 +98,11 @@
             <Grid x:Name="OverlayBack" HorizontalAlignment="Left" VerticalAlignment="Top"
                   PointerEntered="HoverChrome" PointerExited="LeaveChrome"/>
             <Grid x:Name="OverlayRail" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                  Margin="0,46,16,140" Background="Transparent"
+                  Margin="0,46,6,76" Background="Transparent" SizeChanged="RailResized"
                   PointerEntered="HoverChrome" PointerExited="LeaveChrome"/>
         </Grid>
 
-        <Grid x:Name="Chrome" SizeChanged="ChromeResized" VerticalAlignment="Bottom" Padding="10,8,10,8"
+        <Grid x:Name="Chrome" VerticalAlignment="Bottom" Padding="10,8,10,8"
               PointerEntered="HoverChrome" PointerExited="LeaveChrome" RowSpacing="1">
             <Grid.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -129,7 +129,7 @@
                     <Ellipse.RenderTransform><TranslateTransform x:Name="KnobLocation" X="-5.5"/></Ellipse.RenderTransform>
                 </Ellipse>
             </Grid>
-            <Grid Grid.Row="2" ColumnSpacing="3">
+            <Grid Grid.Row="2" ColumnSpacing="3" SizeChanged="TransportResized">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>

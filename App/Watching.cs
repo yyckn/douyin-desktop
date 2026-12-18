@@ -322,7 +322,8 @@ public sealed partial class MainWindow
         if (current!=null)
         {
             var pane = immersive ? 0 : Nav.DisplayMode==NavigationViewDisplayMode.Expanded && Nav.IsPaneOpen ? Nav.OpenPaneLength : Nav.CompactPaneLength;
-            var available = Root.ActualWidth - (discussion != null && !drawer ? panelWidth : 0) - pane - (overlay ? 0 : 85);
+            var available = Root.ActualWidth - (discussion != null && !drawer ? panelWidth : 0) - pane
+                - (overlay ? Math.Max(62, Rail.ActualWidth) : 85);
             captionWidth = available;
             UpdateRailAuthor(current);
             Created.Visibility = Show(available >= 420);

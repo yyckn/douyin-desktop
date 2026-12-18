@@ -106,12 +106,18 @@ public sealed partial class PlayerView
     private static Visibility Visible(bool yes) => yes ? Visibility.Visible : Visibility.Collapsed;
 
     internal Grid CaptionHost => OverlayCaption;
-    private void ChromeResized(object sender, SizeChangedEventArgs args)
+    private void TransportResized(object sender, SizeChangedEventArgs args)
     {
         if (OverlayRail == null || args.NewSize.Height <= 0) return;
         var margin = OverlayRail.Margin;
-        OverlayRail.Margin = new(0, margin.Top, 6, args.NewSize.Height + 6);
+        var bottom = Chrome.Padding.Bottom + args.NewSize.Height + Chrome.RowSpacing + Track.Height + 4;
+        OverlayRail.Margin = new(0, margin.Top, 6, bottom);
         RailSpaceChanged?.Invoke();
+    }
+    private void RailResized(object sender, SizeChangedEventArgs args)
+    {
+        if (OverlayCaption == null) return;
+        OverlayCaption.Margin = new(0, 0, args.NewSize.Width, 0);
     }
     internal event Action? RailSpaceChanged;
     internal Grid RailHost => OverlayRail;
