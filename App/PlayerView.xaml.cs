@@ -48,10 +48,13 @@ public sealed partial class PlayerView : UserControl
         UpdateButtons();
     }
 
-    public void Play(Video video, BitmapImage? preview = null, string? prefetched = null, bool feed = false, string preference = "智能")
+    public void Play(Video video, BitmapImage? preview = null, string? prefetched = null, bool feed = false, string preference = "智能", long trace = 0)
     {
         Stop();
         current = video;
+        playbackTrace = trace;
+        sourceAttempt = 0;
+        playbackStarted=Now;
         PublishMedia(video);
         retriedStall = false;
         // Size the video surface to the picture so live streams also expose the chosen backdrop.
@@ -118,6 +121,7 @@ public sealed partial class PlayerView : UserControl
     public void Stop()
     {
         pulse.Stop();
+        if(current!=null) PlaybackDiagnostic("stop");
         CloseMediaControls();
         PrepareNeighbors(null, null);
         CancelGestures();
@@ -218,6 +222,11 @@ public sealed partial class PlayerView : UserControl
     private void StartSource(MediaSource media)
     {
         source = media;
+        sourceStarted=Now;
+        sourceAttempt++;
+        firstPlaying=false;
+        bufferingSince=0;
+        PlaybackDiagnostic("source_open");
         player = new MediaPlayer { AutoPlay = false, RealTimePlayback = LiveNow };
         player.CommandManager.IsEnabled = false;
         player.MediaOpened += Opened;
@@ -243,6 +252,7 @@ public sealed partial class PlayerView : UserControl
             try
             {
                 activeAddress = address;
+                PlaybackDiagnostic($"route kind={(uri.IsFile?"file":uri.IsLoopback?"loopback":"remote")}");
                 if (!LiveNow && !Album && quality>0 && !definitions[quality].Urls.Contains(address))
                 {
                     int fallback=definitions.FindIndex(1, d=>d.Urls.Contains(address));
@@ -262,7 +272,7 @@ public sealed partial class PlayerView : UserControl
                 StartSource(MediaSource.CreateFromUri(uri));
                 return;
             }
-            catch (Exception) { ReleasePlayer(); }
+            catch (Exception ex) { PlaybackDiagnostic($"source_error type={DiagnosticsLog.Outcome(ex)}"); ReleasePlayer(); }
         }
         if (FallbackFromUhd()) return;
         if (Album) return; // A silent photo carousel is still usable.
@@ -279,6 +289,8 @@ public sealed partial class PlayerView : UserControl
     {
         if (player != sender || current == null) return;
         ready = true;
+        var session=sender.PlaybackSession;
+        PlaybackDiagnostic($"opened ms={Now-sourceStarted} width={session.NaturalVideoWidth} height={session.NaturalVideoHeight}");
         ResetClockWatch();
         failed = false;
         SyncMediaControls();
@@ -324,20 +336,12 @@ public sealed partial class PlayerView : UserControl
         lastMediaTime = position;
     }
 
-    private void PlaybackDiagnostic(string reason)
-    {
-        var message = $"{DateTime.UtcNow:O} {reason} at {position:F1}s, quality {quality}, remaining {remaining.Count}\n";
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                var path = System.IO.Path.Combine(App.Folder, "playback-errors.log");
-                if (File.Exists(path) && new FileInfo(path).Length > 131072) File.WriteAllText(path, message);
-                else File.AppendAllText(path, message);
-            }
-            catch (Exception) { }
-        });
-    }
+    private long playbackTrace, playbackStarted, sourceStarted, bufferingSince;
+    private int sourceAttempt;
+    private bool firstPlaying;
+
+    private void PlaybackDiagnostic(string reason) =>
+        DiagnosticsLog.Log($"play.{reason} play={playbackTrace} attempt={sourceAttempt} position_ms={(long)(position*1000)} quality_index={quality} remaining={remaining.Count} elapsed_ms={Now-playbackStarted}");
 
     private bool RecoverStall(MediaPlaybackState state)
     {
@@ -355,7 +359,7 @@ public sealed partial class PlayerView : UserControl
             return false;
         }
         if (Now - lastAdvance < (state == MediaPlaybackState.Buffering ? 8000 : 5500)) return false;
-        PlaybackDiagnostic("stalled " + state);
+        PlaybackDiagnostic($"stalled state={state} idle_ms={Now-lastAdvance}");
         resumeAt = Math.Max(position,time);
         if (!retriedStall && activeAddress != null && remaining.Count == 0)
         {
@@ -380,6 +384,7 @@ public sealed partial class PlayerView : UserControl
         string target = definitions[quality].Name == "4K" ? "2K" : "1080P";
         int next = Resolution.Resolve(target, definitions.Select(d => d.Name).ToArray());
         if (next == 0 && string.IsNullOrEmpty(current?.PlayURL)) return false;
+        PlaybackDiagnostic($"quality_fallback target_index={next}");
         selectedResolution = definitions[next].Name;
         DefinitionText.Text = selectedResolution;
         Hint($"当前清晰度播放失败，已切换到{selectedResolution}");
@@ -390,7 +395,7 @@ public sealed partial class PlayerView : UserControl
     private void Failed(MediaPlayer sender, MediaPlayerFailedEventArgs args) => DispatcherQueue.TryEnqueue(() =>
     {
         if (player != sender) return;
-        PlaybackDiagnostic($"media error {args.Error} {args.ExtendedErrorCode?.HResult:X8}");
+        PlaybackDiagnostic($"error type={args.Error} hresult={args.ExtendedErrorCode?.HResult:X8}");
         if (!LiveNow && !Album && ready) resumeAt = position;
         if (args.ExtendedErrorCode?.HResult == unchecked((int)0xC00D5212) && FallbackFromUhd()) return;
         if (direct != null) _ = WithReferrer(direct);
@@ -406,6 +411,7 @@ public sealed partial class PlayerView : UserControl
         bufferStart = Now;
         retry = new CancellationTokenSource(TimeSpan.FromSeconds(7));
         var attempt = retry;
+        PlaybackDiagnostic("proxy_retry");
         try
         {
             if (LiveNow)
@@ -422,7 +428,7 @@ public sealed partial class PlayerView : UserControl
             }
             else
             {
-                var proxy = await Api.Call<string>("MediaProxy", new { url = uri.AbsoluteUri }, attempt.Token);
+                var proxy = await Api.Call<string>("MediaProxy", new { url = uri.AbsoluteUri }, attempt.Token, playbackTrace);
                 if (retry != attempt) return;
                 if (Uri.TryCreate(proxy, UriKind.Absolute, out var local) && local.IsLoopback && local.Scheme == "http")
                 {
@@ -431,7 +437,7 @@ public sealed partial class PlayerView : UserControl
                 }
             }
         }
-        catch (Exception) { if (retry != attempt) return; }
+        catch (Exception ex) { if (retry != attempt) return; PlaybackDiagnostic($"proxy_error type={DiagnosticsLog.Outcome(ex)}"); }
         OpenNext();
     }
 
@@ -507,6 +513,7 @@ public sealed partial class PlayerView : UserControl
     {
         if (current == null) return;
         var now = Now;
+        if(!paused && now-previousTick>1000) PlaybackDiagnostic($"ui_gap ms={now-previousTick}");
         var delta = Math.Clamp((now - previousTick) / 1000d, 0, 1);
         previousTick = now;
         ChromeTick(now);
@@ -533,6 +540,11 @@ public sealed partial class PlayerView : UserControl
         {
             var state = player.PlaybackSession.PlaybackState;
             SyncAudio();
+            if (ready && state==MediaPlaybackState.Buffering && bufferingSince==0)
+            {
+                bufferingSince=now;
+                PlaybackDiagnostic("buffer_start");
+            }
             if (RecoverStall(state)) return;
             if (!ready || state == MediaPlaybackState.Buffering)
             {
@@ -540,6 +552,7 @@ public sealed partial class PlayerView : UserControl
                 Spinner.IsActive = now - bufferStart > 300;
                 if (now - bufferStart > (remaining.Count > 0 ? 12_000 : 24_000))
                 {
+                    PlaybackDiagnostic($"timeout state={state} ms={now-bufferStart}");
                     if (!LiveNow) resumeAt = position;
                     OpenNext();
                 }
@@ -549,6 +562,16 @@ public sealed partial class PlayerView : UserControl
             bufferStart = 0;
             if (state != MediaPlaybackState.Playing) return;
             position = player.PlaybackSession.Position.TotalSeconds;
+            if (!firstPlaying)
+            {
+                firstPlaying=true;
+                PlaybackDiagnostic($"playing ms={now-sourceStarted}");
+            }
+            if (bufferingSince!=0)
+            {
+                PlaybackDiagnostic($"buffer_end ms={now-bufferingSince}");
+                bufferingSince=0;
+            }
         }
         if (!dragging) Progress();
         watchTime += delta;

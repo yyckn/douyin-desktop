@@ -28,6 +28,8 @@ type envelope struct {
 }
 
 type response struct {
+	QueueMs   int64  `json:"queueMs"`
+	WorkMs    int64  `json:"workMs"`
 	ID        int64  `json:"id"`
 	Result    any    `json:"result"`
 	Error     string `json:"error"`
@@ -119,6 +121,7 @@ func (s *server) serve(in io.Reader) {
 
 func (s *server) handle(ctx context.Context, cancel context.CancelFunc, m envelope) {
 	defer cancel()
+	started := time.Now()
 	defer s.pending.Delete(m.ID)
 	defer func() {
 		if recover() != nil {
@@ -141,6 +144,7 @@ func (s *server) handle(ctx context.Context, cancel context.CancelFunc, m envelo
 	if ctx.Err() != nil {
 		return
 	}
+	work := time.Now()
 	v, err := s.dispatch(ctx, m.Method, m.Args)
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return
@@ -153,7 +157,7 @@ func (s *server) handle(ctx context.Context, cancel context.CancelFunc, m envelo
 			s.videos.add(value)
 		}
 	}
-	r := response{ID: m.ID, Result: v}
+	r := response{ID: m.ID, Result: v, QueueMs: work.Sub(started).Milliseconds(), WorkMs: time.Since(work).Milliseconds()}
 	if err != nil {
 		r.Result = nil
 		r.Error = publicError(err)

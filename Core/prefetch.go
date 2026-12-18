@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"douyin/internal/diag"
 )
 
 const prefixBytes = 1536 << 10
@@ -88,7 +90,7 @@ func (p *mediaProxy) videoRange(ctx context.Context, address string, start, end 
 	if tag != "" {
 		req.Header.Set("If-Range", tag)
 	}
-	return p.client.Do(req)
+	return diag.Media("range", p.client, req)
 }
 
 // ServeContent handles HEAD, byte ranges and seeks. Open a CDN connection

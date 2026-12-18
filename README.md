@@ -38,6 +38,15 @@ Set-Location douyin-desktop
 
 程序安装在 `%LOCALAPPDATA%\Programs\MyDouyin.WinUI`。独立数据目录 `%LOCALAPPDATA%\MyDouyin.WinUI` 保存账号、设置、播放进度和下载路径。核心登录数据使用 Windows DPAPI 保护。覆盖安装和卸载会保留数据。反馈问题时请移除账号、私信、Cookie 和本地路径等个人信息。
 
+### 本地诊断日志
+
+在「设置 → 关于 → 诊断日志」打开日志文件夹。程序默认在 `%LOCALAPPDATA%\MyDouyin.WinUI\Diagnostics` 写入 `diagnostics.log`，约 2 MiB 后轮换为 `diagnostics.previous.log`，仅保留这两份文件。日志不自动上传。反馈时请说明发生时间和操作，检查后仅分享相关时间段，避免分享整个应用数据目录。
+
+- 时间戳带本地时区。`session` 区分启动会话，`play` 是会话内的播放序号，0 表示未关联播放。`req` 关联客户端请求与核心处理时间。HTTP 和浏览器辅助事件需结合时间及接口类别判断，并发时无法仅按相邻行确定归属。
+- `play.resolved` 记录准备耗时和预取状态。`play.opened` 表示媒体已打开，`play.playing` 表示首次观察到播放状态，无法证明首帧已经显示。`play.ui_gap` 表示界面定时器间隔超过 1 秒。`play.buffer_start`、`play.buffer_end`、`play.stalled` 和 `play.error` 分别记录缓冲、进度停滞与播放错误。
+- `side.wait` 区分缓存命中、等待已有请求和新请求。`comments.added` 将取数等待与插入列表耗时分开，插入耗时不含之后的屏幕绘制。
+- `http` 记录核心直连、网页辅助请求及本地媒体代理的状态。0 表示未取得有效 HTTP 状态。代理仅记录慢响应头和失败请求，播放器直连 CDN 时可能只能取得媒体错误码。日志不保存请求正文、地址、Cookie、账号标识或评论内容。
+
 ## 来源与许可
 
 本项目基于 [margbug01/mydouyin](https://github.com/margbug01/mydouyin/tree/6ff210c112a6850ce1596547161bee71aea7e8fb) 的抖音功能改编。Windows 端重写了界面、播放、账号宿主和进程通信，调整了媒体源选择与缓存。代码采用 [Apache License 2.0](LICENSE)，保留[上游及第三方声明](NOTICE)。抖音名称、标志及平台内容归各自权利人所有。本项目与抖音官方无隶属关系。

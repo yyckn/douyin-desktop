@@ -196,13 +196,8 @@ func TestPlayURLAndVideosKeepDirectCDNBackupURLsAndLiveFetchedAt(t *testing.T) {
 		H:    1080,
 		Size: 100,
 	}
-	a.Video.Gears = []struct {
-		Name   string `json:"gear_name"`
-		H265   int    `json:"is_h265"`
-		Format string
-		Addr   addr `json:"play_addr"`
-	}{
-		{
+	a.Video.Gears = []videoGear{
+		{PlayGear: PlayGear{
 			Name:   "normal_1080_0",
 			Format: "mp4",
 			Addr: addr{
@@ -215,7 +210,7 @@ func TestPlayURLAndVideosKeepDirectCDNBackupURLsAndLiveFetchedAt(t *testing.T) {
 				H:    1080,
 				Size: 80,
 			},
-		},
+		}},
 	}
 	vs := videos([]aweme{a})
 	if len(vs) != 1 {

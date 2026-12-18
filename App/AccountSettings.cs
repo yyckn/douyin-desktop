@@ -449,6 +449,12 @@ public sealed partial class MainWindow
         Row("\uE896","静默自动更新","后台下载并安装，重启应用后生效。",silent);
         Row("\uE72C","当前版本 "+CurrentBuild,"从 GitHub 检查可用版本。",ActionButton("检查更新",()=>Run(()=>CheckRelease(true))));
         Heading("关于");
+        Row("\uE9D9","诊断日志","仅保存在本机，记录播放、评论和请求耗时及错误状态。保留最近约 4 MB。",ActionButton("打开日志文件夹",()=>Run(async ()=>
+        {
+            Directory.CreateDirectory(DiagnosticsLog.Folder);
+            var folder=await Windows.Storage.StorageFolder.GetFolderFromPathAsync(DiagnosticsLog.Folder);
+            if(!await Windows.System.Launcher.LaunchFolderAsync(folder)) Toast("无法打开日志文件夹");
+        })));
         Row("\uE946","抖音 Desktop","独立第三方抖音客户端，基于 margbug01/MyDouyin 的原生服务。",ActionButton("开源许可",()=>Run(async ()=>
         {
             var txt = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"NOTICE"));

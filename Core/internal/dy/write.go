@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"douyin/internal/diag"
 )
 
 // Writes (likes, saves, 稍后再看, bullet comments, shares) go through Web,
@@ -197,6 +199,7 @@ func (e *PassportError) Resend(ctx context.Context) ([]byte, error) {
 	if !e.CanResend() || e.c.web == nil {
 		return nil, errNoWeb
 	}
+	started := time.Now()
 	b, err := e.c.web.Eval(ctx, e.js)
 	if err != nil {
 		return nil, err
@@ -205,6 +208,7 @@ func (e *PassportError) Resend(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	diag.HTTP("write", "", r.HTTP, started, len(r.Text))
 	text, err := r.outcome()
 	switch pe, _ := err.(*PassportError); {
 	case err == nil:
@@ -344,6 +348,7 @@ return { http: r.status, code, text: code === 0 ? t : t.slice(0, 300), passport:
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		var b []byte
+		started := time.Now()
 		b, err = c.web.Eval(ctx, js)
 		cancel()
 		if err == nil {
@@ -352,6 +357,11 @@ return { http: r.status, code, text: code === 0 ? t : t.slice(0, 300), passport:
 		if err != nil {
 			continue
 		}
+		var path string
+		if u, parseErr := url.Parse(endpoint); parseErr == nil {
+			path = u.Path
+		}
+		diag.HTTP("write", path, r.HTTP, started, len(r.Text))
 		text, out := r.outcome()
 		switch pe, _ := out.(*PassportError); {
 		case out == nil:
@@ -392,6 +402,7 @@ func (c *Client) pageGet(path, query string) ([]byte, error) {
 
 // The collection list is a read-only form POST. Never retry account mutations.
 func (c *Client) pageRead(path, query, form string) ([]byte, error) {
+	started := time.Now()
 	writeGate.lock(true)
 	defer writeGate.unlock()
 	if c.web == nil {
@@ -460,6 +471,7 @@ return await new Promise((resolve, reject) => {
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, err
 	}
+	diag.HTTP("page", path, r.HTTP, started, len(r.Text))
 	switch {
 	case r.Verify:
 		return nil, ErrVerify // hidden page mounted or stalled on verification captcha

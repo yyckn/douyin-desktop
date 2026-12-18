@@ -198,6 +198,7 @@ public sealed partial class MainWindow
     void ShowThread(bool animate=false, int tab=0)
     {
         if (current is not { Local: false } v || discussion != null) return;
+        DiagnosticsLog.Log($"side.open play={playbackId} tab={tab} animate={animate}");
         var from = Aside.Visibility==Visibility.Visible ? Aside.ActualWidth : 0;
         FinishPanelMotion();
         discussion = CancellationTokenSource.CreateLinkedTokenSource(videoToken.Token);
@@ -275,7 +276,7 @@ public sealed partial class MainWindow
         {
             await Task.Delay(1000,ct);
             if (current!=video || authActive || discussion!=null || player?.IsPlaying!=true) return;
-            await ReadSidePage<Comment[]>("Comments",new {video.ID,page=0},ct);
+            await ReadSidePage<Comment[]>("Comments",new {video.ID,page=0},ct,preload:true);
         }
         catch(OperationCanceledException) {}
         catch(Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
@@ -289,9 +290,12 @@ public sealed partial class MainWindow
         UpdateCommentProgress();
         try
         {
+            var start=Environment.TickCount64;
+            DiagnosticsLog.Log($"comments.begin play={playbackId} page={commentPage}");
             var pending=ReadSidePage<Comment[]>("Comments", new { v.ID, page = commentPage }, ct);
             if (commentPage == 0) _ = LoadSmiles(CancellationToken.None);
             var list=await pending;
+            var received=Environment.TickCount64;
             ct.ThrowIfCancellationRequested();
             commentPage++;
             int added = 0;
@@ -304,6 +308,7 @@ public sealed partial class MainWindow
             commentHasMore = added > 0 && list.Length > 0;
             Thread.Footer = commentHasMore ? null :
                 new TextBlock { Text = Thread.Items.Count == 0 ? "还没有评论" : "已显示全部评论", Opacity = .68, Margin = new(6) };
+            DiagnosticsLog.Log($"comments.added play={playbackId} page={commentPage-1} received={list.Length} added={added} wait_ms={received-start} insert_ms={Environment.TickCount64-received}");
             DispatcherQueue.TryEnqueue(EnsureCommentsFill);
         }
         catch

@@ -27,6 +27,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"douyin/internal/diag"
 	"douyin/internal/media"
 	"douyin/internal/sign"
 )
@@ -1029,8 +1030,10 @@ func (c *Client) callWithLoginContext(ctx context.Context, l login, method, path
 			req.Header[k] = v
 		}
 	}
+	start := time.Now()
 	resp, err := c.http.Do(req)
 	if err != nil {
+		diag.HTTP("api", path, 0, start, -1)
 		return nil, err
 	}
 	defer resp.Body.Close()
@@ -1040,6 +1043,7 @@ func (c *Client) callWithLoginContext(ctx context.Context, l login, method, path
 		}
 	}
 	b, err := io.ReadAll(resp.Body)
+	diag.HTTP("api", path, resp.StatusCode, start, len(b))
 	switch {
 	case err != nil:
 	case resp.StatusCode == http.StatusForbidden && path == videoDetailPath:
@@ -1194,6 +1198,14 @@ func playURL(top addr, gears []struct {
 	return u, best, qs
 }
 
+type videoGear struct {
+	PlayGear
+	HDRType json.RawMessage `json:"hdr_type"`
+	IsHDR   json.RawMessage `json:"is_hdr"`
+	HDRBit  json.RawMessage `json:"hdr_bit"`
+	ByteVC1 int             `json:"is_bytevc1"`
+}
+
 type PlayGear = struct {
 	Name   string `json:"gear_name"`
 	H265   int    `json:"is_h265"`
@@ -1333,13 +1345,7 @@ type aweme struct {
 		Origin   addr   `json:"origin_cover"`
 		Wide     addr   `json:"universal_cover_horizontal169_big"`
 		PlayAddr addr   `json:"play_addr"`
-		Gears    []struct {
-			PlayGear
-			HDRType json.RawMessage `json:"hdr_type"`
-			IsHDR   json.RawMessage `json:"is_hdr"`
-			HDRBit  json.RawMessage `json:"hdr_bit"`
-			ByteVC1 int             `json:"is_bytevc1"`
-		} `json:"bit_rate"`
+		Gears    []videoGear `json:"bit_rate"`
 		Thumbs []media.BigThumb `json:"big_thumbs"` // read 2026-12-07: a 5:57 video had 119 frames of 136×240 every 3.003 s on 5 sheets of 5×5
 	}
 	Mix *struct {

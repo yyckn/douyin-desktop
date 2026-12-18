@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"douyin/internal/diag"
 )
 
 // Only an opaque, random path can address a registered media file.
@@ -115,7 +117,7 @@ func (p *mediaProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			req.Header.Set(h, v)
 		}
 	}
-	resp, err := p.client.Do(req)
+	resp, err := diag.Media("media", p.client, req)
 	if err != nil {
 		w.WriteHeader(http.StatusBadGateway)
 		return

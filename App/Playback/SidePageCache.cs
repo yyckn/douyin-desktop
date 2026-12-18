@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     }
     private readonly Dictionary<(Type,string,string),Task> sidePages = new();
 
-    private async Task<T> ReadSidePage<T>(string method, object? args = null, CancellationToken ct = default)
+    private async Task<T> ReadSidePage<T>(string method, object? args = null, CancellationToken ct = default, bool preload=false)
     {
         ct.ThrowIfCancellationRequested();
         var owner = videoToken.Token;
@@ -31,14 +31,27 @@ public sealed partial class MainWindow
             }));
         }
         var key = (typeof(T), method, JsonSerializer.Serialize(args));
-        if (!sidePages.TryGetValue(key, out var request) || request.IsCanceled || request.IsFaulted)
+        var start=Environment.TickCount64;
+        var trace=playbackId;
+        var miss=!sidePages.TryGetValue(key, out var request) || request.IsCanceled || request.IsFaulted;
+        var cache=miss?"miss":request!.IsCompletedSuccessfully?"hit":"pending";
+        if (miss)
         {
-            request = Api.Call<T>(method, args, owner);
+            request = Api.Call<T>(method, args, owner, trace);
             sidePages[key] = request;
         }
-        var result = await ((Task<T>)request).WaitAsync(ct);
-        ct.ThrowIfCancellationRequested();
-        owner.ThrowIfCancellationRequested();
-        return result;
+        var result="ok";
+        try
+        {
+            var data = await ((Task<T>)request!).WaitAsync(ct);
+            ct.ThrowIfCancellationRequested();
+            owner.ThrowIfCancellationRequested();
+            return data;
+        }
+        catch(Exception ex) { result=DiagnosticsLog.Outcome(ex); throw; }
+        finally
+        {
+            DiagnosticsLog.Log($"side.wait play={trace} method={DiagnosticsLog.Name(method)} preload={preload} cache={cache} result={result} ms={Environment.TickCount64-start}");
+        }
     }
 }

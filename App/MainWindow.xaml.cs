@@ -381,6 +381,7 @@ public sealed partial class MainWindow : Window
             account.Close();
             prefs.Save();
             Api.Close();
+            DiagnosticsLog.Close();
         };
     }
 

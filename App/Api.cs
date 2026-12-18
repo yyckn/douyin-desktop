@@ -51,8 +51,11 @@ internal static class Api
                 StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8
             };
             start.Environment["MYDOUYIN_PROFILE"] = Profile;
+            start.Environment["MYDOUYIN_DIAGNOSTICS"]="1";
             var p = Process.Start(start) ?? throw new ApiException("无法启动抖音服务");
+            p.ErrorDataReceived += (_,e) => DiagnosticsLog.Worker(e.Data);
             p.BeginErrorReadLine();
+            DiagnosticsLog.Log($"core.start version={typeof(App).Assembly.GetName().Version} os={Environment.OSVersion.Version}");
             process = p;
             _ = Task.Run(() => Read(p));
             return p;
@@ -72,6 +75,8 @@ internal static class Api
                     continue;
                 }
                 if (!msg.TryGetProperty("id", out var id) || !Pending.TryRemove(id.GetInt64(), out var promise)) continue;
+                if (msg.TryGetProperty("workMs",out var work))
+                    DiagnosticsLog.Log($"core.done req={id.GetInt64()} queue_ms={msg.GetProperty("queueMs").GetInt64()} work_ms={work.GetInt64()}");
                 if (msg.TryGetProperty("error", out var err) && err.GetString() is { Length: > 0 } detail)
                     promise.TrySetException(new ApiException(detail,
                         msg.TryGetProperty("verify", out var v) && v.ValueKind == JsonValueKind.True,
@@ -98,6 +103,8 @@ internal static class Api
 
     private static async Task Reply(Process p, long callback, string method, JsonElement args)
     {
+        long started=Environment.TickCount64;
+        string outcome="ok";
         object? result = null;
         string error = "";
         try
@@ -106,7 +113,8 @@ internal static class Api
             var handler = Browser ?? throw new ApiException("请先登录");
             result = await handler(method, args);
         }
-        catch (Exception ex) { error = ex.Message; }
+        catch (Exception ex) { outcome=DiagnosticsLog.Outcome(ex); error = ex.Message; }
+        finally { DiagnosticsLog.Log($"browser callback={callback} method={DiagnosticsLog.Name(method)} result={outcome} ms={Environment.TickCount64-started}"); }
         try { await Write(p, new { callback, result, error }); }
         catch (Exception ex) when (ex is IOException or InvalidOperationException) { }
     }
@@ -119,11 +127,15 @@ internal static class Api
         finally { Writer.Release(); }
     }
 
-    public static async Task<T> Call<T>(string method, object? args = null, CancellationToken ct = default)
+    public static async Task<T> Call<T>(string method, object? args = null, CancellationToken ct = default, long playId = 0)
     {
         ct.ThrowIfCancellationRequested();
         long id = Interlocked.Increment(ref sequence);
+        long started=Environment.TickCount64;
+        string label=$"req={id} play={playId} method={DiagnosticsLog.Name(method)}";
+        string outcome="ok";
         var p = Start();
+        DiagnosticsLog.Log($"api.begin {label}");
         var waiter = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         Pending.TryAdd(id, waiter);
         try
@@ -134,10 +146,12 @@ internal static class Api
                 return typeof(T).IsArray ? (T)(object)Array.CreateInstance(typeof(T).GetElementType()!, 0) : default!;
             return value.Deserialize<T>(Json)!;
         }
-        catch (TimeoutException) { throw new ApiException("请求超时，请检查网络后重试。"); }
-        catch (JsonException) { throw new ApiException("抖音返回的数据格式有变，请更新客户端。"); }
+        catch (TimeoutException) { outcome="timeout"; throw new ApiException("请求超时，请检查网络后重试。"); }
+        catch (JsonException) { outcome="invalid_json"; throw new ApiException("抖音返回的数据格式有变，请更新客户端。"); }
+        catch (Exception ex) { outcome=DiagnosticsLog.Outcome(ex); throw; }
         finally
         {
+            DiagnosticsLog.Log($"api.end {label} result={outcome} ms={Environment.TickCount64-started}");
             if (Pending.TryRemove(id, out _) && !closed)
                 try { await Write(p, new { method = "cancel", args = new { request = id } }).ConfigureAwait(false); }
                 catch (Exception e) when (e is InvalidOperationException or IOException) { }

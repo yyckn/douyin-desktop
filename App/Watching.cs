@@ -15,6 +15,7 @@ namespace MyDouyin;
 public sealed partial class MainWindow
 {
     Video? current;
+    long playbackId;
     PlayerView? player;
     int selected = -1;
     bool clean, stepping, paneWasOpen;
@@ -101,6 +102,9 @@ public sealed partial class MainWindow
         StopWatching();
         videoToken = new();
         var ct = videoToken.Token;
+        var trace=++playbackId;
+        var started=Environment.TickCount64;
+        DiagnosticsLog.Log($"play.select play={trace} type={(v.Live!=null?"live":v.Album!=null?"album":v.Local?"local":"video")}");
         current = v;
         if(prefs.PlayerBackground==2) preview ??= PlayerView.PrepareCover(v,null);
         SetPlaybackBackground(Stage,ref playbackBlur,preview);
@@ -135,7 +139,7 @@ public sealed partial class MainWindow
             {
                 try
                 {
-                    var detail=await Api.Call<Video>("Video",new {id=v.ID},ct);
+                    var detail=await Api.Call<Video>("Video",new {id=v.ID},ct,trace);
                     ct.ThrowIfCancellationRequested();
                     if(detail.ID!=v.ID) throw new ApiException("未能获取该作品的播放信息。");
                     current=v=detail;
@@ -150,7 +154,7 @@ public sealed partial class MainWindow
             }
             if (v.Live is { WebRID.Length: > 0, HLS.Length: 0, H264HLS.Length: 0, Streams.Length: 0 } live)
             {
-                v = await Api.Call<Video>("LiveRoom", new { id=live.WebRID },ct);
+                v = await Api.Call<Video>("LiveRoom", new { id=live.WebRID },ct,trace);
                 ct.ThrowIfCancellationRequested();
                 current = v;
                 RenderInfo(v);
@@ -161,7 +165,9 @@ public sealed partial class MainWindow
                 SetPlaybackBackground(Stage,ref playbackBlur,preview);
             }
             player.SetFullViewportWidth(SwipeViewport.ActualWidth);
-            player.Play(v, preview, clips.GetValueOrDefault(Resolution.Source(v,prefs.DefaultQuality))?.Local, feed: true, preference: prefs.DefaultQuality);
+            var warm=clips.GetValueOrDefault(Resolution.Source(v,prefs.DefaultQuality));
+            DiagnosticsLog.Log($"play.resolved play={trace} cache={(warm==null?"miss":warm.Local==null?"pending":"hit")} ms={Environment.TickCount64-started}");
+            player.Play(v, preview, warm?.Local, feed: true, preference: prefs.DefaultQuality, trace:trace);
             if (authActive) { authResume=true; player.Handle("pause"); }
             WarmNeighbors();
             if (page.Method=="History" && inner==null && index>=0 && v.Live==null && prefs.Resume)
