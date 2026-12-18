@@ -68,6 +68,7 @@ public sealed partial class PlayerView
             template.FindName("HorizontalThumb") is Thumb thumb)
         {
             thumbInset=thumb.Width/2;
+            HeatCurve.Margin = new(Track.Margin.Left+thumbInset,0,Track.Margin.Right+thumbInset,HeatCurve.Margin.Bottom);
             RedrawChapters();
         }
     }
@@ -268,9 +269,17 @@ public sealed partial class PlayerView
         Array.Clear(lanes);
     }
 
+    private void ApplyBulletOpacity(Grid line)
+    {
+        line.Children[1].Opacity = bulletOpacity / 100d;
+        // Flatten the eight overlapping outlines and the shadow before fading.
+        // This makes the shadow's effective opacity 0.85 * the slider value.
+        if (ElementCompositionPreview.GetElementChildVisual(line.Children[0]) is LayerVisual layer)
+            layer.Opacity = bulletOpacity / 100f;
+    }
+
     // One text layout supplies the glyph mask for the outline and the shadow.
-    // The visual tree moves with the line, without re-rendering text on each tick.
-    private static void DrawDanmakuEffects(object sender, RoutedEventArgs args)
+    private void DrawDanmakuEffects(object sender, RoutedEventArgs args)
     {
         var line = (Grid)sender;
         line.Loaded -= DrawDanmakuEffects;
@@ -281,7 +290,8 @@ public sealed partial class PlayerView
         var outline = compositor.CreateMaskBrush();
         outline.Mask = mask;
         outline.Source = compositor.CreateColorBrush(Windows.UI.Color.FromArgb(215, 0, 0, 0));
-        var layer = compositor.CreateContainerVisual();
+        var layer = compositor.CreateLayerVisual();
+        layer.Size = new((float)label.ActualWidth, (float)label.ActualHeight);
         var shadow = compositor.CreateDropShadow();
         shadow.Mask = mask;
         shadow.Color = Colors.Black;
@@ -299,6 +309,7 @@ public sealed partial class PlayerView
             layer.Children.InsertAtTop(edge);
         }
         ElementCompositionPreview.SetElementChildVisual(effects, layer);
+        ApplyBulletOpacity(line);
     }
 
     // The compositor scrolls text without UI ticks.
@@ -316,7 +327,7 @@ public sealed partial class PlayerView
         if (lane < 0) return;
         var label = new TextBlock
         {
-            Text = text.ReplaceLineEndings(" "), Foreground = new SolidColorBrush(Colors.White),
+            Text = text.ReplaceLineEndings(" "), Foreground = new SolidColorBrush(Colors.White), Opacity = bulletOpacity / 100d,
             MaxWidth = Math.Max(180, viewport), TextTrimming = TextTrimming.CharacterEllipsis,
             FontSize = bulletSize, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
         };

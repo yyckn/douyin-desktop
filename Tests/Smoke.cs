@@ -218,6 +218,8 @@ public sealed partial class MainWindow
             Navigate(new("Picks","精选"),false);
             await CheckPreview();
             Log("Image preview decode, zoom, replacement and close OK");
+            new PlayerView(previewOnly:true).CheckHeatCurve();
+            Log("Danmaku density threshold, seek and reset OK");
             for(int i=0;i<128 && items.Count==0;i++) await Task.Delay(250);
             await Task.Delay(1400);
             Log($"Home {items.Count} cards. Area {Root.ActualWidth} × {Root.ActualHeight}, {Nav.DisplayMode}, status {EmptyReason.Text} {Notice.Message}");
@@ -764,6 +766,24 @@ public sealed partial class MessagesView
 
 public sealed partial class PlayerView
 {
+    internal void CheckHeatCurve()
+    {
+        duration=64;
+        var first=Enumerable.Range(0,MinimumHeatComments-1)
+            .Select(_=>new Danmaku{At=16_000_000_000,Text="峰值"}).ToArray();
+        SetHeatWindow(0,first);
+        SetHeatWindow(0,first);
+        if(HeatCurve.Visibility!=Visibility.Collapsed) throw new Exception("Repeated window counted twice");
+        SetHeatWindow(32_000_000_000,[new Danmaku{At=48_000_000_000,Text="测试"}]);
+        if(HeatCurve.Visibility!=Visibility.Visible || HeatCurve.Data is not PathGeometry geometry ||
+            Math.Abs(HeatCurve.Fill.Opacity-.3)>.001 || HeatBase.Color.A!=0)
+            throw new Exception("Missing heat curve or gradient");
+        var peak=geometry.Figures[0].Segments.Cast<BezierSegment>().MinBy(s=>s.Point3.Y)!.Point3;
+        if(Math.Abs(peak.X/1000*duration-16)>1) throw new Exception("Incorrect danmaku peak");
+        ClearHeat();
+        if(HeatCurve.Visibility!=Visibility.Collapsed || HeatCurve.Data!=null) throw new Exception("Stale heat curve");
+    }
+
     internal async Task CheckDanmaku()
     {
         // Old text may still be off-screen to the right after the window narrows.
@@ -772,6 +792,7 @@ public sealed partial class PlayerView
             prior.Available(0, 1920, 320) || !prior.Available(200, 1920, 320))
             throw new Exception("New danmaku would overlap after resize");
         bool enabled=DanmakuEnabled;
+        int savedOpacity=bulletOpacity;
         try
         {
             ClearBullets();
@@ -785,6 +806,11 @@ public sealed partial class PlayerView
                 !layer.Children.OfType<Microsoft.UI.Composition.SpriteVisual>().All(v=>v.Brush is Microsoft.UI.Composition.CompositionMaskBrush {Mask:not null}) ||
                 !layer.Children.OfType<Microsoft.UI.Composition.SpriteVisual>().Any(v=>v.Shadow is Microsoft.UI.Composition.DropShadow {Mask:not null}))
                 throw new Exception("Missing transparent danmaku outline or shadow");
+            SetBulletOpacity(30);
+            if (Math.Abs(layer.Opacity-.3)>.001 || Math.Abs(line.Children[1].Opacity-.3)>.001 ||
+                Comments.Opacity!=1)
+                throw new Exception("Danmaku effects must fade with the text");
+            SetBulletOpacity(savedOpacity);
             if(!bulletAnimations.TryGetValue(line,out var controller)) throw new Exception("Danmaku controller missing");
             var oldExit=lanes[0].ExitAt;
             Pause(true);
@@ -804,6 +830,7 @@ public sealed partial class PlayerView
         finally
         {
             ClearBullets();
+            SetBulletOpacity(savedOpacity);
             DanmakuEnabled=enabled;
         }
     }

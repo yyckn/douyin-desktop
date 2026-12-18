@@ -821,6 +821,13 @@ public sealed partial class MainWindow
                 var at = (long)((player?.PositionSeconds ?? 0) * 1e9);
                 await Api.Call<bool>("SendDanmaku", new { v.ID, text, at, uid = self?.UID ?? "" }, ct);
                 ct.ThrowIfCancellationRequested();
+                var start = at / BulletInterval * BulletInterval;
+                if (bulletWindows.TryGetValue(start, out var window))
+                {
+                    var updated = window.Append(new Danmaku { At = at, Text = text }).OrderBy(x => x.At).ToArray();
+                    bulletWindows[start] = updated;
+                    player?.SetHeatWindow(start, updated);
+                }
                 player?.ShowDanmaku(text);
             }
             else
@@ -915,10 +922,19 @@ public sealed partial class MainWindow
         var ask=new ContentDialog{XamlRoot=Root.XamlRoot,Title="删除这条弹幕？",Content=selectedLine.Text,CloseButtonText="取消",PrimaryButtonText="删除",DefaultButton=ContentDialogButton.Close};
         if(await ask.ShowAsync()!=ContentDialogResult.Primary || ct.IsCancellationRequested)return;
         await Api.Call<bool>("DeleteDanmaku",new{selectedLine.ID},ct);
+        ct.ThrowIfCancellationRequested();
+        var start = selectedLine.At / BulletInterval * BulletInterval;
+        if (bulletWindows.Remove(start, out var window))
+        {
+            var removed = Array.FindIndex(window, line => line.At == selectedLine.At && line.Text == selectedLine.Text);
+            player?.SetHeatWindow(start, window.Where((_, index) => index != removed).ToArray());
+        }
         BeginBullets();
         Toast("弹幕已删除");
     }
 
+    const long BulletInterval = 32_000_000_000L;
+    readonly Dictionary<long, Danmaku[]> bulletWindows = new();
     long nextBackgroundVerification;
     void BeginBullets()
     {
@@ -926,7 +942,7 @@ public sealed partial class MainWindow
         bulletSession?.Dispose();
         bulletSession = null;
         if (current is not { Local: false, Album: null } v || player == null || videoToken.IsCancellationRequested) return;
-        if (!player.DanmakuEnabled && (v.Live == null || discussion == null)) return;
+        if (!player.DanmakuEnabled && v.Live != null && discussion == null) return;
         if (Environment.TickCount64 < nextBackgroundVerification && discussion == null) return;
         bulletSession = CancellationTokenSource.CreateLinkedTokenSource(videoToken.Token);
         var ct = bulletSession.Token;
@@ -941,39 +957,82 @@ public sealed partial class MainWindow
             {
                 if (ct.IsCancellationRequested || authActive || closing) return;
                 nextBackgroundVerification=Environment.TickCount64+300_000;
+                if (v.Live == null && !player.DanmakuEnabled) return;
                 Toast("弹幕或直播互动需要验证，视频可继续播放。",InfoBarSeverity.Warning,verify:true,automatic:false);
+            }
+            catch (Exception ex) when (v.Live == null && !player.DanmakuEnabled && ex is ApiException or TimeoutException)
+            {
+                DiagnosticsLog.Log($"heat.load result={DiagnosticsLog.Outcome(ex)}");
             }
         });
     }
 
     async Task BulletLoop(Video video, PlayerView view, CancellationToken ct)
     {
-        const long interval = 32_000_000_000L;
+        // With overlay text off, skip short visits and fetch only for the graph.
+        if (!view.DanmakuEnabled && bulletWindows.Count == 0) await Task.Delay(2000, ct);
+        async Task<Danmaku[]> Load(long from)
+        {
+            if (bulletWindows.TryGetValue(from, out var cached)) return cached;
+            var list = await Api.Call<Danmaku[]>("Danmaku",
+                new { video.ID, length = video.Duration, from, to = from + BulletInterval }, ct);
+            ct.ThrowIfCancellationRequested();
+            var sorted = list.OrderBy(x => x.At).ToArray();
+            if (bulletWindows.Count >= 8) bulletWindows.Remove(bulletWindows.Keys.First());
+            bulletWindows[from] = sorted;
+            view.SetHeatWindow(from, sorted);
+            return sorted;
+        }
+
+        // Limit speculative traffic to one request at a time. Share that task
+        // with playback if it reaches the same window during the request.
+        long ahead = -1, nextScan = Environment.TickCount64 + 2000;
+        Task<Danmaku[]>? pending = null;
         long previous = -1, loaded = -1;
         Danmaku[] lines = [];
         int next = 0;
-        while (!ct.IsCancellationRequested && view.DanmakuEnabled)
+        while (!ct.IsCancellationRequested)
         {
             long at = (long)(view.PositionSeconds * 1e9);
-            long start = at / interval * interval;
+            long start = at / BulletInterval * BulletInterval;
             if (loaded != start)
             {
-                var list = await Api.Call<Danmaku[]>("Danmaku",
-                    new { video.ID, length = video.Duration, from = start, to = start + interval }, ct);
+                lines = await (ahead == start && pending != null ? pending : Load(start));
                 ct.ThrowIfCancellationRequested();
                 loaded = start;
-                lines = list.OrderBy(x => x.At).ToArray();
                 previous = -1;
+            }
+            if (pending?.IsCompleted == true)
+            {
+                if (pending.IsFaulted)
+                {
+                    nextScan = long.MaxValue;
+                    if (pending.Exception?.GetBaseException() is ApiException { Verify: true })
+                        nextBackgroundVerification = Environment.TickCount64 + 300_000;
+                }
+                pending = null;
+            }
+            if (pending == null && view.IsPlaying && Environment.TickCount64 >= nextScan)
+            {
+                nextScan = Environment.TickCount64 + 2000;
+                for (int i = 1; i <= 4; i++)
+                {
+                    ahead = start + i * BulletInterval;
+                    if (ahead >= video.Duration) break;
+                    if (view.HasHeatWindow(ahead)) continue;
+                    pending = Load(ahead);
+                    break;
+                }
             }
             if (previous == -1 || at < previous || at - previous > 1_500_000_000)
             {
                 next = 0;
                 while (next < lines.Length && lines[next].At < at - 350_000_000) next++;
             }
-            if (view.IsPlaying)
+            if (view.IsPlaying && view.DanmakuEnabled)
                 while (next < lines.Length && lines[next].At <= at) view.ShowDanmaku(lines[next++].Text);
             previous = at;
-            await Task.Delay(view.IsPlaying ? 165 : 500, ct);
+            await Task.Delay(view.IsPlaying && view.DanmakuEnabled ? 165 : 500, ct);
         }
     }
 

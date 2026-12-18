@@ -78,13 +78,12 @@ public sealed partial class PlayerView
                 AutoNext = p.Auto;
                 DanmakuEnabled = p.Bullet;
                 bulletArea=Math.Clamp(p.Area,0,4);
-                bulletOpacity=Math.Clamp(p.Alpha,10,100);
+                SetBulletOpacity(p.Alpha);
                 bulletSize=Math.Clamp(p.Size,12,36);
                 bulletMotion=Math.Clamp(p.Motion,0,4);
                 syncBullets=p.Sync;
                 bulletFont=string.IsNullOrWhiteSpace(p.BulletFont) ? null : new FontFamily(p.BulletFont);
                 alternateRate=Rates.Contains(p.Alternate)&&p.Alternate!=1?p.Alternate:1.5;
-                Comments.Opacity=bulletOpacity/100d;
                 mode = Math.Clamp(p.Mode, 0, Modes.Length - 1);
                 speed = Rates.Contains(p.Rate) ? p.Rate : 1;
                 Volume.Value = (volume = Math.Clamp(p.Volume, 0, 1)) * 100;
@@ -111,9 +110,15 @@ public sealed partial class PlayerView
     internal Grid CaptionHost => OverlayCaption;
     private void TransportResized(object sender, SizeChangedEventArgs args)
     {
-        if (OverlayRail == null || args.NewSize.Height <= 0) return;
+        UpdateRailInset();
+    }
+    private void UpdateRailInset()
+    {
+        if (OverlayRail == null || TransportRow == null || TransportRow.ActualHeight <= 0) return;
         var margin = OverlayRail.Margin;
-        var bottom = Chrome.Padding.Bottom + args.NewSize.Height + Chrome.RowSpacing + Track.Height + 4;
+        var bottom = Chrome.Padding.Bottom + TransportRow.ActualHeight + Chrome.RowSpacing + Track.Height + 4;
+        if (HeatCurve.Visibility == Visibility.Visible) bottom += HeatCurve.Height + HeatCurve.Margin.Bottom;
+        if (margin.Bottom == bottom) return;
         OverlayRail.Margin = new(0, margin.Top, 6, bottom);
         RailSpaceChanged?.Invoke();
     }

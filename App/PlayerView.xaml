@@ -135,7 +135,20 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <Grid x:Name="OverlayCaption" Margin="0" RequestedTheme="Dark"/>
+            <Grid RowDefinitions="Auto,Auto">
+                <Grid x:Name="OverlayCaption" RequestedTheme="Dark"/>
+                <Path x:Name="HeatCurve" Grid.Row="1" Height="26" Margin="8,0,8,-12" Visibility="Collapsed"
+                      HorizontalAlignment="Stretch" Stretch="Fill" StrokeThickness="1.5" StrokeLineJoin="Round"
+                      Stroke="{ThemeResource AccentFillColorDefaultBrush}" IsHitTestVisible="False"
+                      AutomationProperties.AccessibilityView="Raw">
+                    <Path.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1" Opacity="0.3">
+                            <GradientStop x:Name="HeatPeak" Offset="0"/>
+                            <GradientStop x:Name="HeatBase" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Path.Fill>
+                </Path>
+            </Grid>
             <Grid x:Name="Track" Grid.Row="1" Height="32" Background="Transparent" Margin="8,0"
                   PointerExited="TrackExited" SizeChanged="TrackSized">
                 <Slider x:Name="SeekSlider" AutomationProperties.Name="播放进度" Minimum="0" Maximum="1"
@@ -144,7 +157,7 @@
                 <Canvas x:Name="Markers" Height="5" VerticalAlignment="Center" IsHitTestVisible="False"/>
                 <Grid x:Name="AlbumTrack" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed"/>
             </Grid>
-            <Grid Grid.Row="2" ColumnSpacing="3" SizeChanged="TransportResized">
+            <Grid x:Name="TransportRow" Grid.Row="2" ColumnSpacing="3" SizeChanged="TransportResized">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>

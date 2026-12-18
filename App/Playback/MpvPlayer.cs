@@ -111,6 +111,7 @@ public sealed partial class PlayerView
                     ApplyRate();
                     ApplyListening();
                     SyncMediaControls();
+                    RedrawHeat();
                     RedrawChapters();
                     SetMpvPause(paused);
                     PlaybackDiagnostic($"first_frame engine=libmpv submit_ms={snapshot.FirstMs} source_ms={Now-sourceStarted} hwdec={Hardware(snapshot)} width={snapshot.Width} height={snapshot.Height}");

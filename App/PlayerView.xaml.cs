@@ -139,6 +139,7 @@ public sealed partial class PlayerView : UserControl
         CancelGestures();
         CloseMotion();
         ClearPhotos();
+        ClearHeat();
         current = null;
         ReleasePlayer();
         definitions.Clear();
@@ -346,6 +347,7 @@ public sealed partial class PlayerView : UserControl
             Still.Source = null;
             if (!LiveNow && sender.PlaybackSession.NaturalDuration.TotalSeconds is > 0 and var length)
                 duration = length;
+            RedrawHeat();
             RedrawChapters();
         }
         if (resumeAt > 0 && sender.PlaybackSession.CanSeek)

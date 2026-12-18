@@ -12,6 +12,12 @@ public sealed partial class PlayerView
     Microsoft.UI.Xaml.Media.FontFamily? bulletFont;
     double bulletFactor=1;
 
+    void SetBulletOpacity(int percent)
+    {
+        bulletOpacity=Math.Clamp(percent,10,100);
+        foreach(Grid line in Comments.Children) ApplyBulletOpacity(line);
+    }
+
     void RefreshBulletRate()
     {
         var next=factors[bulletMotion]*(syncBullets?EffectiveRate:1);
@@ -54,7 +60,7 @@ public sealed partial class PlayerView
         }
         Toggle("弹幕总开关",DanmakuEnabled,on=>{if(on!=DanmakuEnabled)Handle("danmaku");});
         Range("显示区域",0,4,bulletArea,n=>areas[n]+"%",n=>{bulletArea=n;ClearBullets();});
-        Range("不透明度",10,100,bulletOpacity,n=>n+"%",n=>{bulletOpacity=n;Comments.Opacity=n/100d;});
+        Range("不透明度",10,100,bulletOpacity,n=>n+"%",SetBulletOpacity);
         Range("弹幕字号",12,36,bulletSize,n=>n.ToString(),n=>{bulletSize=n;ClearBullets();});
         string[] names=["很慢","较慢","正常","较快","很快"];
         Range("弹幕速度",0,4,bulletMotion,n=>names[n],n=>{bulletMotion=n;RefreshBulletRate();});

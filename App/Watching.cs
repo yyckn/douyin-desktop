@@ -228,6 +228,7 @@ public sealed partial class MainWindow
             while (prefs.Positions.Count>200) prefs.Positions.Remove(prefs.Positions.Keys.First());
         }
         videoToken.Cancel();
+        bulletWindows.Clear();
         ActivePage.SetCaptionExpanded(false);
         CloseShare();
         sideLists.Clear();
