@@ -21,6 +21,7 @@ public sealed partial class PlayerView
     private sealed record Preferences(int Mode, double Rate, double Volume, bool Auto, bool Bullet, bool Mute, int Area=1, int Alpha=100, int Size=15, int Motion=2, bool Sync=true, double Alternate=1.5, string? BulletFont=null);
     private int mode;
     private bool clean, systemFull, hasOverlay, hovering, prepped, editingSearch;
+    private const int ChromeHideDelayMs = 1500;
     private long chromeUntil, hintUntil, saveAt, tapAt, spaceAt, boostAt, lastWheel;
     private int wheelDelta;
     private bool hasPrevious, hasNext = true;
@@ -132,7 +133,7 @@ public sealed partial class PlayerView
     {
         editingSearch = clean && active;
         if (editingSearch) ShowChrome();
-        else chromeUntil = Now + 2500;
+        else chromeUntil = Now + ChromeHideDelayMs;
     }
 
     internal void SetPresentation(bool windowFull, bool fullScreen, bool overlay, double topInset, bool mini)
@@ -355,7 +356,7 @@ public sealed partial class PlayerView
     internal bool ChromeShowing => Chrome.Visibility == Visibility.Visible;
     private void ShowChrome()
     {
-        chromeUntil = Now + 2500;
+        chromeUntil = Now + ChromeHideDelayMs;
         var reveal = clean && OverlayTools.Visibility != Visibility.Visible;
         bool wasHidden = !ChromeShowing;
         Chrome.Visibility = Visibility.Visible;
@@ -410,7 +411,7 @@ public sealed partial class PlayerView
     private void LeaveChrome(object sender, PointerRoutedEventArgs args)
     {
         hovering = false;
-        chromeUntil = Now + 2500;
+        chromeUntil = Now + ChromeHideDelayMs;
     }
 
     private void Tap(object sender, TappedRoutedEventArgs e)
