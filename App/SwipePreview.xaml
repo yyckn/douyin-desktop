@@ -21,9 +21,10 @@
       <TextBlock x:FieldModifier="public" x:Name="Created" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
      </StackPanel>
      <ScrollViewer x:FieldModifier="public" x:Name="CaptionScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled"
-                   HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" IsTabStop="False">
-      <RichTextBlock x:FieldModifier="public" x:Name="Description" MaxLines="2" LineHeight="21" LineStackingStrategy="BlockLineHeight"
-                     TextWrapping="Wrap" TextTrimming="CharacterEllipsis" IsTextTrimmedChanged="CaptionTrimChanged"/>
+                   HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" IsTabStop="False"
+                   SizeChanged="CaptionScrollSizeChanged">
+      <RichTextBlock x:FieldModifier="public" x:Name="Description" MaxLines="4" LineHeight="21" LineStackingStrategy="BlockLineHeight"
+                     TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
      </ScrollViewer>
     </StackPanel>
     <Grid Grid.Row="1" ColumnDefinitions="Auto,*">

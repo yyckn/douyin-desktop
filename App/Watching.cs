@@ -228,7 +228,7 @@ public sealed partial class MainWindow
             while (prefs.Positions.Count>200) prefs.Positions.Remove(prefs.Positions.Keys.First());
         }
         videoToken.Cancel();
-        SetCaptionExpanded(false);
+        ActivePage.SetCaptionExpanded(false);
         CloseShare();
         sideLists.Clear();
         sidePages.Clear();
@@ -406,7 +406,7 @@ public sealed partial class MainWindow
         UpdateAsideBackdrop(Aside.ActualWidth);
         if (current!=null)
         {
-            CaptionScroll.MaxHeight=Math.Max(56,Watch.ActualHeight-236);
+            CaptionScroll.MaxHeight=Math.Max(SwipePreview.CaptionLineLimit * Description.LineHeight,Watch.ActualHeight-236);
             var pane = immersive ? 0 : Nav.DisplayMode==NavigationViewDisplayMode.Expanded && Nav.IsPaneOpen ? Nav.OpenPaneLength : Nav.CompactPaneLength;
             var available = Root.ActualWidth - (discussion != null && !drawer ? panelWidth : 0) - pane
                 - (overlay ? Math.Max(62, Rail.ActualWidth) : 85);
@@ -559,6 +559,7 @@ public sealed partial class MainWindow
         view.CaptionMix.Visibility=Show(v.Mix.ID.Length>0 && !live);
         view.CaptionMixText.Text="查看合集：" + v.Mix.Name;
         FormatCaption(view.Description,v);
+        view.UpdateCaptionLimit();
         view.Like.Visibility=view.Save.Visibility=Show(!live && !v.Local);
         view.Discuss.Visibility=view.Share.Visibility=Show(!v.Local);
         RenderLike(view,v);
@@ -644,20 +645,6 @@ public sealed partial class MainWindow
             if (discussion == null) ShowThread(true,2);
             else SelectSideTab(2);
         }
-    }
-
-    bool CaptionExpanded => Description.MaxLines==0;
-
-    void ToggleCaption(object sender,RoutedEventArgs args) => SetCaptionExpanded(!CaptionExpanded);
-
-    void SetCaptionExpanded(bool expanded)
-    {
-        if(expanded==CaptionExpanded)return;
-        Description.MaxLines=expanded?0:2;
-        CaptionToggleIcon.Glyph=expanded?"\uE70D":"\uE70E";
-        CaptionToggleText.Text=expanded?"收起简介":"展开全部简介";
-        CaptionToggle.Visibility=Show(expanded || Description.IsTextTrimmed);
-        CaptionScroll.ChangeView(null,0,null,true);
     }
 
     void FormatCaption(RichTextBlock description,Video v)

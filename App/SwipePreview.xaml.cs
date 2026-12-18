@@ -15,9 +15,37 @@ public sealed partial class SwipePreview : UserControl
     internal BitmapImage? Poster { get; private set; }
     internal PlayerView? PreviewPlayer { get; private set; }
 
-    void CaptionTrimChanged(RichTextBlock sender, IsTextTrimmedChangedEventArgs args)
+    internal const int CaptionLineLimit = 4;
+    bool canFoldCaption, captionExpanded;
+
+    void CaptionScrollSizeChanged(object sender, SizeChangedEventArgs args)
     {
-        CaptionToggle.Visibility=sender.MaxLines==0 || sender.IsTextTrimmed ? Visibility.Visible : Visibility.Collapsed;
+        if (args.NewSize.Width != args.PreviousSize.Width) UpdateCaptionLimit();
+    }
+
+    internal void UpdateCaptionLimit()
+    {
+        double width = CaptionScroll.ActualWidth;
+        if (width <= 0) return;
+        // Measure only through the first overflowing line, with the same runs,
+        // hyperlinks and fixed line height as the displayed caption.
+        Description.MaxLines = CaptionLineLimit + 1;
+        Description.Measure(new Windows.Foundation.Size(width, double.PositiveInfinity));
+        canFoldCaption = Description.DesiredSize.Height > (CaptionLineLimit + .5) * Description.LineHeight;
+        CaptionToggle.Visibility = canFoldCaption ? Visibility.Visible : Visibility.Collapsed;
+        SetCaptionExpanded(canFoldCaption && captionExpanded);
+    }
+
+    internal void ToggleCaption() => SetCaptionExpanded(!captionExpanded);
+
+    internal void SetCaptionExpanded(bool expanded)
+    {
+        Description.MaxLines = !canFoldCaption ? CaptionLineLimit : expanded ? 0 : 2;
+        if (captionExpanded == expanded) return;
+        captionExpanded = expanded;
+        CaptionToggleIcon.Glyph = expanded ? "\uE70D" : "\uE70E";
+        CaptionToggleText.Text = expanded ? "收起简介" : "展开全部简介";
+        CaptionScroll.ChangeView(null, 0, null, true);
     }
 
     internal PlayerView Prepare(Video item, BitmapImage? cover, double offset)
@@ -68,7 +96,7 @@ public sealed partial class MainWindow
         ReturnButton.Click+=Act;
         OpenSearch.Click+=ExpandSearch;
         AuthorButton.Click+=Act;
-        CaptionToggle.Click+=ToggleCaption;
+        ActivePage.CaptionToggle.Click+=(_,_)=>ActivePage.ToggleCaption();
         CaptionMix.Click+=OpenCaptionMix;
         Follow.Click+=Act;
         Prev.Click+=Act;
@@ -115,9 +143,6 @@ public sealed partial class MainWindow
     TextBlock Created => ActivePage.Created;
     ScrollViewer CaptionScroll => ActivePage.CaptionScroll;
     RichTextBlock Description => ActivePage.Description;
-    Button CaptionToggle => ActivePage.CaptionToggle;
-    FontIcon CaptionToggleIcon => ActivePage.CaptionToggleIcon;
-    TextBlock CaptionToggleText => ActivePage.CaptionToggleText;
     Button CaptionMix => ActivePage.CaptionMix;
     TextBlock CaptionMixText => ActivePage.CaptionMixText;
     Button Follow => ActivePage.Follow;
