@@ -448,7 +448,9 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(quality,"默认分辨率");
         quality.SelectionChanged+=(_,_)=>{if(quality.SelectedItem is string value){prefs.DefaultQuality=value;prefs.Save();}};
         SettingsRow("\uE7F4","默认分辨率","没有所选分辨率时，自动选择较低的可用分辨率。",quality);
+        SettingsRow("\uE9D9","显示高能进度条","弹幕数量足够时，在进度条上方显示弹幕热度曲线。",SettingsToggle(prefs.ShowDanmakuHeat,x=>prefs.ShowDanmakuHeat=x));
         SettingsRow("\uE714","跳过直播","推荐、精选和关注中只显示非直播作品。",SettingsToggle(prefs.SkipLive,x=>prefs.SkipLive=x));
+        SettingsRow("\uE893","智能跳过广告 (实验性功能)","根据弹幕、简介标签和章节识别广告，标灰并自动跳过。可手动拖回观看。",SettingsToggle(prefs.SmartSkipAds,x=>prefs.SmartSkipAds=x));
         SettingsRow("\uE823","记住播放进度","在本机保存最近 200 条进度，仅从观看历史打开时续播。",SettingsToggle(prefs.Resume,x=>{prefs.Resume=x;if(!x)prefs.Positions.Clear();}));
         SettingsRow("\uE81C","同步观看历史","登录后视频观看时长满2秒，将同步抖音账号的云端观看历史。",SettingsToggle(prefs.Record,x=>prefs.Record=x));
         var shortcutLink=new Button

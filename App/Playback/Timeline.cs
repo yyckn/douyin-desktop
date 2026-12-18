@@ -68,6 +68,13 @@ public sealed partial class PlayerView
             template.FindName("HorizontalThumb") is Thumb thumb)
         {
             thumbInset=thumb.Width/2;
+            if (seekThumb != thumb)
+            {
+                seekThumb = thumb;
+                adBands = null;
+                AttachAdBands();
+                DrawAdBands(adBands);
+            }
             HeatCurve.Margin = new(Track.Margin.Left+thumbInset,0,Track.Margin.Right+thumbInset,HeatCurve.Margin.Bottom);
             RedrawChapters();
         }

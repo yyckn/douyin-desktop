@@ -942,6 +942,7 @@ public sealed partial class MainWindow
         bulletSession?.Dispose();
         bulletSession = null;
         if (current is not { Local: false, Album: null } v || player == null || videoToken.IsCancellationRequested) return;
+        if (v.Live == null && !player.DanmakuEnabled && !player.NeedsTimelineScan) return;
         if (!player.DanmakuEnabled && v.Live != null && discussion == null) return;
         if (Environment.TickCount64 < nextBackgroundVerification && discussion == null) return;
         bulletSession = CancellationTokenSource.CreateLinkedTokenSource(videoToken.Token);
@@ -993,7 +994,7 @@ public sealed partial class MainWindow
         var pending = new Dictionary<long, Task<Danmaku[]>>();
         long cursor = 0, nextScan = started + 450;
         int failures = 0;
-        bool scanStopped = false;
+        bool scanStopped = !view.NeedsTimelineScan;
         long previous = -1, loaded = -1;
         Danmaku[] lines = [];
         int next = 0;

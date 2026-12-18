@@ -59,6 +59,8 @@ internal sealed class Preferences
     public int PlayerBackground { get; set; }
     public string DoubleTapAction { get; set; } = "点赞";
     public string DefaultQuality { get; set; } = "智能";
+    public bool ShowDanmakuHeat { get; set; } = true;
+    public bool SmartSkipAds { get; set; }
     public string Active { get; set; } = "";
     public string StartPage { get; set; } = "Feed";
     public int StartPageVersion { get; set; }

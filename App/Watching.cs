@@ -128,6 +128,8 @@ public sealed partial class MainWindow
             PlayerSlot.Content = player;
         }
         player.UseMpv=useMpvAtStartup;
+        player.ShowDanmakuHeat=prefs.ShowDanmakuHeat;
+        player.SmartSkipAds=prefs.SmartSkipAds;
         player.DoubleTapAction=prefs.DoubleTapAction;
         player.SetOrderContext(CanReverse);
         TitleBack.IsEnabled = true;

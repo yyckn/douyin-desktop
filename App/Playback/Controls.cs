@@ -369,7 +369,7 @@ public sealed partial class PlayerView
         if (wasHidden) ChromeChanged?.Invoke(true);
         OverlayTools.Visibility = Visible(hasOverlay);
         if (reveal) SearchVisibilityChanged?.Invoke();
-        ThinProgress.Visibility = Visibility.Collapsed;
+        ThinTrack.Visibility = Visibility.Collapsed;
         PhotoBadge.Visibility = PhotoBar.Visibility = Visible(Album && !listening);
         if (wasHidden || hidingChrome) AnimateChrome(true,wasHidden);
     }
