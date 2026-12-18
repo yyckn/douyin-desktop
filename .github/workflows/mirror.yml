@@ -1,0 +1,31 @@
+name: Mirror release to CNB
+on:
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: GitHub Release tag
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: cnb-mirror
+  cancel-in-progress: false
+jobs:
+  mirror:
+    if: github.repository == 'yyckn/douyin-desktop' && (github.event_name == 'release' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify and mirror release
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+          CNB_RELEASE_TOKEN: ${{ secrets.CNB_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: node Packaging/Mirror.mjs

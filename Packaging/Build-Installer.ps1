@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$WithMpv, [switch]$MpvTest)
+param([switch]$WithMpv, [switch]$MpvTest, [string]$ReleaseTag, [switch]$Preview)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -80,6 +80,10 @@ try {
         throw 'EXE 安装包生成失败。'
     }
     Move-Item -LiteralPath $stagedInstaller -Destination $destination -Force
+    if (!$MpvTest -and [Security.Cryptography.CngKey]::Exists('yyckn.douyin-desktop.release.v1')) {
+        if (!$ReleaseTag) { $ReleaseTag = $packageVersion }
+        & "$PSScriptRoot/Sign-Update.ps1" -Installer $destination -Tag $ReleaseTag -Preview:$Preview
+    }
     Get-FileHash -LiteralPath $destination -Algorithm SHA256
 }
 finally {
