@@ -58,7 +58,7 @@ public sealed partial class PlayerView
             MoveNotice.Visibility=Chrome.Visibility=OverlayTools.Visibility=Preview.Visibility=
                 PhotoBadge.Visibility=PhotoBar.Visibility=Visibility.Collapsed;
             if(clean) SearchVisibilityChanged?.Invoke();
-            ThinProgress.Visibility=Visible(!LiveNow);
+            ThinProgress.Visibility=Visible(!LiveNow && !Album);
         }
 
         var batch=animate && !show ? compositor.CreateScopedBatch(CompositionBatchTypes.Animation) : null;

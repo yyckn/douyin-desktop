@@ -43,6 +43,7 @@ public sealed partial class PlayerView : UserControl
         this.previewOnly=previewOnly;
         InitializeComponent();
         if(previewOnly)return;
+        InitializeTimeline();
         // The two off-screen pages only need a poster and the transport controls.
         _=FindName("VideoLayers");
         OverlayBack.SizeChanged += (_,_) => PositionNotices();

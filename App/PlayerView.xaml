@@ -133,17 +133,13 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <Grid x:Name="OverlayCaption" Margin="0" RequestedTheme="Dark"/>
-            <Grid x:Name="Track" Grid.Row="1" Height="24" Background="Transparent" Margin="8,0"
-                  PointerMoved="TrackMoved" PointerPressed="TrackPressed" PointerReleased="TrackReleased"
-                  PointerCaptureLost="TrackLost" PointerExited="TrackExited" SizeChanged="TrackSized">
-                <Grid x:Name="AlbumTrack" Height="4" IsHitTestVisible="False" Visibility="Collapsed"/>
-                <Border x:Name="VideoTrack" Height="4" Background="#60FFFFFF" CornerRadius="2"/>
-                <Border x:Name="Elapsed" Height="4" Width="0" HorizontalAlignment="Left"
-                        Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="2"/>
-                <Canvas x:Name="Markers" IsHitTestVisible="False"/>
-                <Ellipse x:Name="Knob" Width="11" Height="11" Fill="White" HorizontalAlignment="Left">
-                    <Ellipse.RenderTransform><TranslateTransform x:Name="KnobLocation" X="-5.5"/></Ellipse.RenderTransform>
-                </Ellipse>
+            <Grid x:Name="Track" Grid.Row="1" Height="32" Background="Transparent" Margin="8,0"
+                  PointerExited="TrackExited" SizeChanged="TrackSized">
+                <Slider x:Name="SeekSlider" AutomationProperties.Name="播放进度" Minimum="0" Maximum="1"
+                        StepFrequency="0.01" SmallChange="1" LargeChange="5" IsThumbToolTipEnabled="False"
+                        AllowFocusOnInteraction="False" Loaded="SeekSliderLoaded"/>
+                <Canvas x:Name="Markers" Height="5" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                <Grid x:Name="AlbumTrack" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed"/>
             </Grid>
             <Grid Grid.Row="2" ColumnSpacing="3" SizeChanged="TransportResized">
                 <Grid.ColumnDefinitions>
@@ -243,12 +239,12 @@
                 </StackPanel>
             </Grid>
         </Grid>
-        <Border x:Name="ThinProgress" HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                Height="2.5" Background="{ThemeResource AccentFillColorDefaultBrush}" Visibility="Collapsed" IsHitTestVisible="False"/>
+        <ProgressBar x:Name="ThinProgress" VerticalAlignment="Bottom" Maximum="1" Height="3"
+                     AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed" IsHitTestVisible="False"/>
 
         <Border x:Name="Preview" Visibility="Collapsed" IsHitTestVisible="False" VerticalAlignment="Bottom"
                 HorizontalAlignment="Left" Background="#F21B1B1D" Padding="6" CornerRadius="7"
-                BorderBrush="#50FFFFFF" BorderThickness="1" Margin="0,0,0,70">
+                BorderBrush="#50FFFFFF" BorderThickness="1" Margin="0,0,0,78">
             <Border.RenderTransform><TranslateTransform x:Name="PreviewLocation"/></Border.RenderTransform>
             <StackPanel Spacing="5">
                 <Canvas x:Name="Tile" HorizontalAlignment="Center" Visibility="Collapsed">

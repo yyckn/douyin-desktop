@@ -149,6 +149,7 @@ public sealed partial class MainWindow
     void OnKey(object sender,KeyRoutedEventArgs args)
     {
         if (authActive && args.Key==VirtualKey.Escape && !args.Handled) { EndLogin(); args.Handled=true; return; }
+        if (args.Handled && args.OriginalSource is Slider) return;
         if (authActive || editingKeys || videoInfoOpen || args.OriginalSource is TextBox or RichEditBox or PasswordBox ||
             FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox or RichEditBox or PasswordBox) return;
         var chord=Chord(args.Key);

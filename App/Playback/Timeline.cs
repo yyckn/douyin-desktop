@@ -2,6 +2,7 @@ using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -44,11 +45,53 @@ public sealed partial class PlayerView
     private static string Time(double seconds) => TimeSpan.FromSeconds(Math.Max(0, seconds))
         .ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"mm\:ss");
 
+    private uint? timelinePointer;
+    private bool dragging => timelinePointer.HasValue;
+    private bool syncingSlider, seekPending;
+    private double thumbInset;
+
+    private void InitializeTimeline()
+    {
+        // Slider and its Thumb handle the pointer events before the parent sees them.
+        Track.AddHandler(PointerPressedEvent, new PointerEventHandler(TrackPressed), true);
+        Track.AddHandler(PointerMovedEvent, new PointerEventHandler(TrackMoved), true);
+        Track.AddHandler(PointerReleasedEvent, new PointerEventHandler(TrackReleased), true);
+        Track.AddHandler(PointerCaptureLostEvent, new PointerEventHandler(TrackLost), true);
+        Track.AddHandler(PointerCanceledEvent, new PointerEventHandler(TrackLost), true);
+        SeekSlider.ValueChanged += SeekValueChanged;
+    }
+
+    private void SeekSliderLoaded(object sender, RoutedEventArgs args)
+    {
+        if (VisualTreeHelper.GetChildrenCount(SeekSlider)>0 &&
+            VisualTreeHelper.GetChild(SeekSlider,0) is FrameworkElement template &&
+            template.FindName("HorizontalThumb") is Thumb thumb)
+        {
+            thumbInset=thumb.Width/2;
+            RedrawChapters();
+        }
+    }
+
+    private void SeekValueChanged(object sender, RangeBaseValueChangedEventArgs args)
+    {
+        if (syncingSlider || dragging || seekPending || current==null || Album || LiveNow || duration<=0) return;
+        // A click can change Value before PointerPressed bubbles. Allow the pointer
+        // handler to take over, otherwise commit keyboard and automation changes.
+        seekPending=true;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!seekPending) return;
+            seekPending=false;
+            Seek(SeekSlider.Value);
+        });
+    }
+
     private void Progress(double? overrideTime = null)
     {
+        if ((dragging || seekPending) && overrideTime==null) return;
         var seconds = overrideTime ?? position;
         var percent = duration > 0 ? Math.Clamp(seconds / duration, 0, 1) : 0;
-        VideoTrack.Visibility=Elapsed.Visibility=Knob.Visibility=Markers.Visibility=Visible(!Album);
+        SeekSlider.Visibility=Markers.Visibility=Visible(!Album);
         AlbumTrack.Visibility=Visible(Album);
         if (Album)
         {
@@ -59,21 +102,36 @@ public sealed partial class PlayerView
                 AlbumTrack.ColumnDefinitions.Clear();
                 for(int i=0;i<count;i++)
                 {
-                    AlbumTrack.ColumnDefinitions.Add(new Microsoft.UI.Xaml.Controls.ColumnDefinition());
-                    var part=new Microsoft.UI.Xaml.Controls.Border { CornerRadius=new(2) };
-                    Microsoft.UI.Xaml.Controls.Grid.SetColumn(part,i);
+                    AlbumTrack.ColumnDefinitions.Add(new ColumnDefinition());
+                    var part=new ProgressBar { Maximum=1, Height=4 };
+                    Grid.SetColumn(part,i);
                     AlbumTrack.Children.Add(part);
                 }
             }
             AlbumTrack.ColumnSpacing=Math.Min(4,Track.ActualWidth/(count*4));
             int active=Math.Min(count-1,(int)(seconds/PhotoSeconds));
             for(int i=0;i<count;i++)
-                ((Microsoft.UI.Xaml.Controls.Border)AlbumTrack.Children[i]).Background=i<=active ? Elapsed.Background : VideoTrack.Background;
+            {
+                var part=(ProgressBar)AlbumTrack.Children[i];
+                var value=i<=active ? 1 : 0;
+                if (part.Value!=value) part.Value=value;
+            }
         }
-        var x = Track.ActualWidth * percent;
-        KnobLocation.X = x - 5.5;
-        Elapsed.Width = x;
-        ThinProgress.Width = Album ? 0 : Stage.ActualWidth * percent;
+        else if (!LiveNow)
+        {
+            if (!dragging)
+            {
+                syncingSlider=true;
+                try
+                {
+                    var maximum=duration>0 ? duration : 1;
+                    if (SeekSlider.Maximum!=maximum) SeekSlider.Maximum=maximum;
+                    SeekSlider.Value=Math.Clamp(seconds,0,maximum);
+                }
+                finally { syncingSlider=false; }
+            }
+            ThinProgress.Value=percent;
+        }
         var label = LiveNow ? "直播中" : $"{Time(seconds)} / {Time(duration)}";
         if (Clock.Text != label) Clock.Text = label;
     }
@@ -87,21 +145,23 @@ public sealed partial class PlayerView
     private void RedrawChapters()
     {
         Markers.Children.Clear();
-        if (current == null || duration <= 0) return;
+        if (current == null || duration <= 0 || Album || LiveNow) return;
+        double span=Track.ActualWidth-2*thumbInset;
         foreach (var chapter in current.Chapters)
         {
-            var x = chapter.At / Nanoseconds * Track.ActualWidth / duration;
-            if (x <= 1 || x >= Track.ActualWidth - 1) continue;
+            var x = chapter.At / Nanoseconds * span / duration;
+            if (x <= 1 || x >= span - 1) continue;
             var dot = new Ellipse { Width = 5, Height = 5, Fill = new SolidColorBrush(Colors.White) };
-            Canvas.SetLeft(dot, x - 2.5);
-            Canvas.SetTop(dot, 9.5);
+            Canvas.SetLeft(dot, thumbInset + x - 2.5);
             Markers.Children.Add(dot);
         }
     }
 
     private double ToTime(PointerRoutedEventArgs e)
     {
-        double fraction=Math.Clamp(e.GetCurrentPoint(Track).Position.X / Math.Max(1,Track.ActualWidth),0,1);
+        if (dragging && !Album) return SeekSlider.Value;
+        double inset=Album ? 0 : thumbInset;
+        double fraction=Math.Clamp((e.GetCurrentPoint(Track).Position.X-inset) / Math.Max(1,Track.ActualWidth-2*inset),0,1);
         if (!Album) return duration*fraction;
         int count=current!.Album!.Photos.Length;
         return Math.Min(count-1,(int)(fraction*count))*PhotoSeconds;
@@ -109,15 +169,18 @@ public sealed partial class PlayerView
 
     private void TrackPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (!e.GetCurrentPoint(Track).Properties.IsLeftButtonPressed || duration <= 0) return;
-        dragging = Track.CapturePointer(e.Pointer);
+        if (dragging || !e.GetCurrentPoint(Track).Properties.IsLeftButtonPressed || duration <= 0 || LiveNow) return;
+        if (Album && !Track.CapturePointer(e.Pointer)) return;
+        timelinePointer=e.Pointer.PointerId;
+        seekPending=false;
         TrackMoved(sender, e);
-        e.Handled = true;
+        if (Album) e.Handled = true;
     }
 
     private void TrackMoved(object sender, PointerRoutedEventArgs e)
     {
         if (current == null || duration <= 0 || LiveNow) return;
+        if (dragging && timelinePointer!=e.Pointer.PointerId) return;
         var seconds = ToTime(e);
         if (dragging) Progress(seconds);
         var chapter = current.Chapters.LastOrDefault(c => c.At <= seconds * Nanoseconds);
@@ -131,17 +194,24 @@ public sealed partial class PlayerView
 
     private void TrackReleased(object sender, PointerRoutedEventArgs e)
     {
-        if (!dragging) return;
-        dragging = false;
-        Seek(ToTime(e));
-        Track.ReleasePointerCapture(e.Pointer);
+        if (timelinePointer!=e.Pointer.PointerId) return;
+        var seconds=ToTime(e);
+        timelinePointer=null;
+        Seek(seconds);
+        if (Album) Track.ReleasePointerCapture(e.Pointer);
         Preview.Visibility = Visibility.Collapsed;
-        e.Handled = true;
+        if (Album) e.Handled = true;
     }
 
     private void TrackLost(object sender, PointerRoutedEventArgs e)
     {
-        dragging = false;
+        if (timelinePointer!=e.Pointer.PointerId) return;
+        if (!Album && !e.Pointer.IsInContact && !e.GetCurrentPoint(Track).Properties.IsCanceled)
+        {
+            TrackReleased(sender,e);
+            return;
+        }
+        timelinePointer=null;
         Preview.Visibility = Visibility.Collapsed;
         Progress();
     }
