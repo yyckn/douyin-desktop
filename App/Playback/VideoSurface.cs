@@ -36,6 +36,22 @@ public sealed partial class PlayerView
         var height = Math.Max(0, Stage.ActualHeight - DrawerInset.Y);
         if (width <= 0 || height <= 0) return;
 
+        if (mpvSelected && videoAspect>0)
+        {
+            var w=Still.Stretch switch
+            {
+                Stretch.Uniform => Math.Min(width,height*videoAspect),
+                Stretch.UniformToFill => Math.Max(width,height*videoAspect),
+                _ => width
+            };
+            var h=Still.Stretch==Stretch.Fill?height:w/videoAspect;
+            MpvScreen.Width=w;
+            MpvScreen.Height=h;
+            MpvTransform.TranslateX=(width-w)/2;
+            MpvTransform.TranslateY=DrawerInset.Y>0 && h<height?height-h:(height-h)/2;
+            return;
+        }
+
         if (!stableScreen || videoAspect <= 0)
         {
             Screen.Stretch = Still.Stretch;

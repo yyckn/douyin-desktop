@@ -53,6 +53,8 @@ public sealed partial class PlayerView : UserControl
         Stop();
         current = video;
         playbackTrace = trace;
+        mpvSelected=UseMpv && !Album && !LiveNow && video.ReplayAudioURLs.Length==0 && MpvBridge.Available;
+        DiagnosticsLog.Log($"play.engine play={trace} selected={(UseMpv?"libmpv":"windows")} actual={(mpvSelected?"libmpv":"windows")}");
         sourceAttempt = 0;
         playbackStarted=Now;
         PublishMedia(video);
@@ -150,7 +152,7 @@ public sealed partial class PlayerView : UserControl
         int index=Resolution.Resolve(preference,definitions.Select(d=>d.Name).ToArray());
         selectedResolution = preference is "智能" or "最高" ? preference : definitions[index].Name;
         DefinitionText.Text = selectedResolution;
-        if (index==quality && player!=null && !failed) return;
+        if (index==quality && (player!=null || mpvStarting || mpv!=0) && !failed) return;
         SetDefinition(index);
     }
 
@@ -184,6 +186,7 @@ public sealed partial class PlayerView : UserControl
     // ignored even when a rapid wheel gesture selects another item mid-open.
     private void ReleasePlayer()
     {
+        ReleaseMpv();
         retry?.Cancel();
         retry?.Dispose();
         retry = null;
@@ -226,7 +229,7 @@ public sealed partial class PlayerView : UserControl
         sourceAttempt++;
         firstPlaying=false;
         bufferingSince=0;
-        PlaybackDiagnostic("source_open");
+        PlaybackDiagnostic("source_open engine=windows");
         player = new MediaPlayer { AutoPlay = false, RealTimePlayback = LiveNow };
         player.CommandManager.IsEnabled = false;
         player.MediaOpened += Opened;
@@ -261,6 +264,11 @@ public sealed partial class PlayerView : UserControl
                         quality=fallback;
                         DefinitionText.Text=selectedResolution=definitions[fallback].Name;
                     }
+                }
+                if (mpvSelected)
+                {
+                    _=OpenMpv(uri);
+                    return;
                 }
                 if (!LiveNow && !Album && uri.Host == "www.douyin.com" &&
                     uri.AbsolutePath.StartsWith("/aweme/", StringComparison.Ordinal))
@@ -536,6 +544,10 @@ public sealed partial class PlayerView : UserControl
                 player.PlaybackSession.Position.TotalSeconds >= current.Album.MusicEnd / Nanoseconds)
                 RestartMusic();
         }
+        else if (mpvSelected)
+        {
+            if (!TickMpv(now)) return;
+        }
         else if (player != null)
         {
             var state = player.PlaybackSession.PlaybackState;
@@ -608,6 +620,7 @@ public sealed partial class PlayerView : UserControl
     private void Pause(bool pause)
     {
         paused = pause;
+        SetMpvPause(pause);
         SyncMediaControls();
         ResetClockWatch();
         FreezeBullets(pause);
@@ -625,6 +638,11 @@ public sealed partial class PlayerView : UserControl
         if (LiveNow || current == null || !double.IsFinite(seconds)) return;
         position = Math.Clamp(seconds, 0, Math.Max(0, duration - .001));
         if (Album) ShowPhoto((int)(position / PhotoSeconds));
+        else if (ready && mpv!=0)
+        {
+            mpvIgnoreStallUntil=Now+1500;
+            MpvBridge.engine_set(mpv,"time-pos",position);
+        }
         else if (ready && player?.PlaybackSession.CanSeek == true)
         {
             player.PlaybackSession.Position = TimeSpan.FromSeconds(position);
@@ -642,6 +660,7 @@ public sealed partial class PlayerView : UserControl
         if (!ready || LiveNow) return;
         try
         {
+            if (mpv!=0) MpvBridge.engine_set(mpv,"speed",EffectiveRate);
             if (player != null && player.PlaybackSession.PlaybackRate != EffectiveRate)
                 player.PlaybackSession.PlaybackRate = EffectiveRate;
             if (audio != null) audio.PlaybackSession.PlaybackRate = EffectiveRate;
@@ -652,6 +671,7 @@ public sealed partial class PlayerView : UserControl
     private void ApplyVolume()
     {
         var gain = current?.Album?.MusicVolume is > 0 and < 100 and var percent ? percent / 100d : 1d;
+        if (mpv!=0) MpvBridge.engine_set(mpv,"volume",muted?0:volume*100);
         if (player != null) { player.Volume = volume * gain; player.IsMuted = muted; }
         if (audio != null) { audio.Volume = volume; audio.IsMuted = muted; }
         var icon = muted || volume <= 0 ? "\uE74F" : "\uE767";

@@ -34,6 +34,19 @@ Set-Location douyin-desktop
 
 [App](App) 包含 WinUI 界面和播放器，[Core](Core) 提供后台服务，二者通过[标准输入输出协议](Core/protocol.md)通信。[Packaging](Packaging) 包含安装脚本，[Tests](Tests) 包含界面测试脚本。
 
+### libmpv 本地对比测试
+
+实验分支 `codex/libmpv-player` 额外需要 Visual Studio 的 C++ x64 生成工具和 Windows SDK。首次构建会下载并校验 [mpv x64 开发包](https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210)。普通构建仍只使用 Windows 原生引擎。
+
+```powershell
+.\build.ps1 -WithMpv
+.\Packaging\Build-Installer.ps1 -MpvTest
+```
+
+实验安装包输出到 `dist\libmpv-test`，与普通版共用安装位置和用户数据。仅供本地测试，公开分发前需核对该构建中 libmpv、FFmpeg 及其依赖的许可和源码提供要求。
+
+在「设置 → 播放 → 播放引擎」选择 Windows 原生（默认）或 libmpv，下次打开视频时生效。直播、图文和独立音轨回放仍用 Windows 原生。libmpv 出错或长时间无画面时，本条视频会尝试切回原生引擎。对比时可用同一视频和清晰度，按日志中的 `play.engine`、`play.first_frame`、`play.playing` 和 `play.fallback` 核对实际引擎、首帧时间和回退情况。
+
 ## 数据与隐私
 
 程序安装在 `%LOCALAPPDATA%\Programs\MyDouyin.WinUI`。独立数据目录 `%LOCALAPPDATA%\MyDouyin.WinUI` 保存账号、设置、播放进度和下载路径。核心登录数据使用 Windows DPAPI 保护。覆盖安装和卸载会保留数据。反馈问题时请移除账号、私信、Cookie 和本地路径等个人信息。

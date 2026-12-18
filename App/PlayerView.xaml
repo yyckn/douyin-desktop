@@ -32,6 +32,9 @@
                         <CompositeTransform x:Name="ScreenTransform"/>
                     </MediaPlayerElement.RenderTransform>
                 </MediaPlayerElement>
+                <SwapChainPanel x:Name="MpvScreen" Visibility="Collapsed" IsHitTestVisible="False">
+                    <SwapChainPanel.RenderTransform><CompositeTransform x:Name="MpvTransform"/></SwapChainPanel.RenderTransform>
+                </SwapChainPanel>
             </Canvas>
             <Image x:Name="Still" Stretch="Uniform"/>
         </Grid>
