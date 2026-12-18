@@ -24,7 +24,7 @@ public sealed partial class MainWindow
         AccountButton.FontFamily=font;
         Tiles.FontFamily=font;
         SettingsScroll.FontFamily=font;
-        SettingsTitle.FontFamily=SettingsSelector.FontFamily=font;
+        SettingsTitle.FontFamily=SettingsParentTitle.FontFamily=ShortcutTitle.FontFamily=SettingsSelector.FontFamily=font;
     }
 
     internal static IEnumerable<string> InstalledFonts()

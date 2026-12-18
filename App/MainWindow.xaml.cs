@@ -283,6 +283,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         SettingsSelector.SelectedItem=InterfaceSection;
         SettingsSelector.SelectionChanged+=SettingsSectionChanged;
+        SettingsParentLink.Click+=(_,_)=>GoBack();
         ConnectActivePage();
         if (prefs.StartPageVersion < 1)
         {

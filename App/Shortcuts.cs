@@ -43,24 +43,6 @@ public sealed partial class MainWindow
         var note = new TextBlock{TextWrapping=TextWrapping.Wrap,FontSize=13};
         var reset = new Button{Content="恢复默认"};
         editingKeys=false;
-        var path=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4,Margin=new(-9,0,0,0)};
-        Button Crumb(string text,bool currentPage) => new()
-        {
-            Style=(Style)Application.Current.Resources["SubtleButtonStyle"],
-            Content=text,FontSize=28,FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,
-            Padding=new(8,4,8,4),VerticalAlignment=VerticalAlignment.Center,
-            VerticalContentAlignment=VerticalAlignment.Center,
-            IsHitTestVisible=!currentPage,IsTabStop=!currentPage,AllowFocusOnInteraction=!currentPage
-        };
-        var parent=Crumb("设置",false);
-        parent.Opacity=.72;
-        parent.Click+=(_,_)=>GoBack();
-        path.Children.Add(parent);
-        path.Children.Add(new FontIcon{Glyph="\uE76C",FontFamily=new Microsoft.UI.Xaml.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-            FontSize=14,FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,
-            Opacity=.72,IsHitTestVisible=false});
-        path.Children.Add(Crumb("快捷键",true));
-        ShortcutHeader.Children.Add(path);
         SettingsList.Children.Add(note);
         SettingsList.Children.Add(rows);
         SettingsList.Children.Add(reset);

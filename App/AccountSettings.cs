@@ -302,12 +302,12 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetIsTranslationEnabled(SettingsList,true);
         var motion=compositor.CreateScalarKeyFrameAnimation();
         motion.InsertKeyFrame(0,entering?48f:-48f);
-        motion.InsertKeyFrame(1,0,compositor.CreateCubicBezierEasingFunction(new(.1f,.9f),new(.2f,1f)));
-        motion.Duration=TimeSpan.FromMilliseconds(240);
+        motion.InsertKeyFrame(1,0,compositor.CreateCubicBezierEasingFunction(new(.18f,.55f),new(.28f,1f)));
+        motion.Duration=TimeSpan.FromMilliseconds(480);
         var fade=compositor.CreateScalarKeyFrameAnimation();
         fade.InsertKeyFrame(0,0);
         fade.InsertKeyFrame(1,1);
-        fade.Duration=TimeSpan.FromMilliseconds(160);
+        fade.Duration=TimeSpan.FromMilliseconds(320);
         visual.StartAnimation("Translation.X",motion);
         visual.StartAnimation("Opacity",fade);
     }
@@ -323,7 +323,6 @@ public sealed partial class MainWindow
         bool shortcuts=page.Tab==1;
         SettingsHeader.Visibility=Show(!shortcuts);
         ShortcutHeader.Visibility=Show(shortcuts);
-        ShortcutHeader.Children.Clear();
         SettingsList.Children.Clear();
         SettingsList.Spacing=shortcuts ? 9 : 4;
         startPageBox=null;

@@ -223,9 +223,15 @@
     </Grid>
     <ContentControl x:Name="Inbox" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="Collapsed"/>
     <Grid x:Name="SettingsPage" Visibility="Collapsed" RowDefinitions="Auto,*">
+     <Grid.Resources>
+      <Style x:Key="SettingsHeadingStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
+       <Setter Property="FontWeight" Value="Normal"/>
+       <Setter Property="VerticalAlignment" Value="Center"/>
+      </Style>
+     </Grid.Resources>
      <Grid Padding="24,20,24,8">
       <StackPanel x:Name="SettingsHeader" MaxWidth="960" Spacing="8">
-       <TextBlock x:Name="SettingsTitle" Text="设置" Style="{StaticResource TitleTextBlockStyle}"/>
+       <TextBlock x:Name="SettingsTitle" Text="设置" Style="{StaticResource SettingsHeadingStyle}"/>
        <SelectorBar x:Name="SettingsSelector" Margin="-12,0,0,0" AutomationProperties.Name="设置分类">
         <SelectorBarItem x:Name="InterfaceSection" Text="界面"/>
         <SelectorBarItem x:Name="PlaybackSection" Text="播放"/>
@@ -233,7 +239,20 @@
         <SelectorBarItem x:Name="AboutSection" Text="关于"/>
        </SelectorBar>
       </StackPanel>
-      <Grid x:Name="ShortcutHeader" MaxWidth="960" Visibility="Collapsed"/>
+      <StackPanel x:Name="ShortcutHeader" MaxWidth="960" Visibility="Collapsed" Orientation="Horizontal" Spacing="12">
+       <HyperlinkButton x:Name="SettingsParentLink" Padding="0" BorderThickness="0" MinHeight="0" MinWidth="0"
+                        VerticalAlignment="Center" AutomationProperties.Name="返回设置">
+        <HyperlinkButton.Template>
+         <ControlTemplate TargetType="HyperlinkButton">
+          <ContentPresenter Content="{TemplateBinding Content}"/>
+         </ControlTemplate>
+        </HyperlinkButton.Template>
+        <TextBlock x:Name="SettingsParentTitle" Text="设置" Style="{StaticResource SettingsHeadingStyle}"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+       </HyperlinkButton>
+       <FontIcon Glyph="&#xE76C;" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+       <TextBlock x:Name="ShortcutTitle" Text="快捷键" Style="{StaticResource SettingsHeadingStyle}"/>
+      </StackPanel>
      </Grid>
      <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" HorizontalContentAlignment="Stretch"
                    HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">

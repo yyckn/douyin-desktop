@@ -594,14 +594,23 @@ public sealed partial class MainWindow
                         throw new Exception("Narrow settings overflow");
                     SettingsSelector.SelectedItem=PlaybackSection;
                     await Task.Delay(250);
+                    var settingsOrigin=SettingsTitle.TransformToVisual(Root).TransformPoint(new(0,0));
+                    var settingsBaseline=settingsOrigin.Y+SettingsTitle.BaselineOffset;
                     Navigate(page with { Tab=1 });
-                    await Task.Delay(350);
+                    await Task.Delay(550);
                     if (SettingsHeader.Visibility!=Visibility.Collapsed || ShortcutHeader.ActualHeight<=0)
                         throw new Exception("Shortcut header missing");
+                    foreach (var heading in new[]{SettingsParentTitle,ShortcutTitle})
+                    {
+                        var origin=heading.TransformToVisual(Root).TransformPoint(new(0,0));
+                        if (Math.Abs(origin.Y+heading.BaselineOffset-settingsBaseline)>0.5 ||
+                            (heading==SettingsParentTitle && Math.Abs(origin.X-settingsOrigin.X)>0.5))
+                            throw new Exception("Settings breadcrumb alignment");
+                    }
                     SettingsScroll.ChangeView(null,SettingsScroll.ScrollableHeight,null,true);
                     await Task.Delay(200);
                     GoBack();
-                    await Task.Delay(350);
+                    await Task.Delay(550);
                     if (SettingsSelector.SelectedItem!=PlaybackSection || SettingsScroll.VerticalOffset!=0 ||
                         SettingsHeader.ActualHeight<=0 || SettingsList.Children.LastOrDefault() is not Button)
                         throw new Exception("Shortcut return did not restore playback settings");
