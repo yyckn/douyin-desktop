@@ -19,13 +19,19 @@ async function request(url, options = {}, optional = false) {
         throw new Error(options.method + ' ' + new URL(url).host + ' failed: ' + (err.cause?.code || err.name));
     }
     if (optional && response.status === 404) return null;
-    if (!response.ok) throw new Error((options.method || 'GET') + ' ' + new URL(url).host + ' HTTP ' + response.status);
+    if (!response.ok) {
+        const code = (await response.json().catch(()=>({})))?.errcode;
+        throw new Error((options.method || 'GET') + ' ' + new URL(url).host + ' HTTP ' + response.status +
+            (Number.isInteger(code) ? ' API code ' + code : ''));
+    }
     return response;
 }
 
 async function api(base, path, method='GET', data, optional=false) {
     const token = base === gh ? process.env.GH_TOKEN : process.env.CNB_RELEASE_TOKEN;
-    const headers = {'Content-Type':'application/json'};
+    const headers = {Accept:base === gh ? 'application/vnd.github+json' : 'application/vnd.cnb.api+json',
+        'User-Agent':'douyin-desktop-release-mirror'};
+    if (data) headers['Content-Type']='application/json';
     if (token) headers.Authorization = 'Bearer ' + token;
     const response = await request(base + path, {method, headers, body:JSON.stringify(data)}, optional);
     if (!response || response.status === 204) return null;
