@@ -38,6 +38,8 @@ public sealed partial class PlayerView : UserControl
     public PlayerView()
     {
         InitializeComponent();
+        OverlayBack.SizeChanged += (_,_) => PositionNotices();
+        OverlaySearch.SizeChanged += (_,_) => PositionNotices();
         InitializeDrawerInset();
         pulse.Tick += Tick;
         Unloaded += (_, _) => Stop();

@@ -143,7 +143,8 @@ public sealed partial class PlayerView
         var header = windowFull ? Math.Max(48, topInset) : 0;
         Comments.Margin = new(0, header, 0, 0);
         PhotoBadge.Margin = new(14, 14 + header, 14, 14);
-        Feedback.Margin = new(0, 20 + header, 0, 0);
+        TopNotices.Margin = new(0, 20 + Math.Max(header, mini ? 30 : 0), 0, 0);
+        PositionNotices();
         if (clean == windowFull && systemFull == fullScreen && hasOverlay == overlay) return;
         clean = windowFull;
         systemFull = fullScreen;
@@ -153,12 +154,19 @@ public sealed partial class PlayerView
         ShowChrome();
         UpdateButtons();
     }
+    private void PositionNotices()
+    {
+        TopNotices.Padding = new(0, Math.Max(0, Math.Max(OverlayBack.ActualHeight + 6,
+            OverlaySearch.ActualHeight > 0 ? OverlaySearch.Margin.Top + OverlaySearch.ActualHeight + 8 : 0)
+            - TopNotices.Margin.Top), 0, 0);
+    }
     private void StageChanged(object sender, SizeChangedEventArgs args)
     {
         var size = args.NewSize;
         // Leave room for the back arrow and the Windows caption buttons.
         var left = Math.Clamp(size.Width - 390, 108, 150);
         OverlaySearch.Margin = new(left, size.Width < 370 ? 40 : 12, size.Width < 370 ? 62 : 150, 0);
+        PositionNotices();
         if (SearchVisible) SearchVisibilityChanged?.Invoke();
         StageClip.Rect = new Rect(0, 0, size.Width, size.Height);
         Reel.Clip = new RectangleGeometry { Rect = StageClip.Rect };
@@ -349,6 +357,7 @@ public sealed partial class PlayerView
         var reveal = clean && OverlayTools.Visibility != Visibility.Visible;
         bool wasHidden = !ChromeShowing;
         Chrome.Visibility = Visibility.Visible;
+        MoveNotice.Visibility = Visible(freeMove);
         if (wasHidden) ChromeChanged?.Invoke(true);
         OverlayTools.Visibility = Visible(hasOverlay);
         if (reveal) SearchVisibilityChanged?.Invoke();
@@ -370,6 +379,7 @@ public sealed partial class PlayerView
             !failed && Chrome.Visibility == Visibility.Visible)
         {
             ChromeChanged?.Invoke(false);
+            MoveNotice.Visibility = Visibility.Collapsed;
             Chrome.Visibility = OverlayTools.Visibility = Preview.Visibility = PhotoBadge.Visibility = PhotoBar.Visibility = Visibility.Collapsed;
             if (clean) SearchVisibilityChanged?.Invoke();
             ThinProgress.Visibility = Visible(!LiveNow);

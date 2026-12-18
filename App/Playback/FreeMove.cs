@@ -34,7 +34,7 @@ public sealed partial class PlayerView
         wheelDelta=0;
         tapAt=0;
         ApplyScale();
-        MoveNotice.Visibility=Visible(enabled);
+        if (!enabled) hovering=false;
         ShowChrome();
     }
 
