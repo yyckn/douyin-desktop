@@ -494,11 +494,18 @@ public sealed partial class MainWindow
         lastCheckHint=new TextBlock();
         Row("\uE72C","立即检查更新",LastCheckLabel,ActionButton("检查更新",()=>Run(()=>CheckRelease(true))),lastCheckHint);
         Heading("关于");
-        Row("\uE946","抖音 Desktop",$"版本号 v{CurrentBuild}",ActionButton("开源许可",()=>Run(async ()=>
+        var aboutActions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
+        aboutActions.Children.Add(ActionButton("项目地址",()=>Run(async ()=>
+        {
+            if(!await Windows.System.Launcher.LaunchUriAsync(new Uri("https://github.com/yyckn/douyin-desktop/")))
+                Toast("无法打开项目地址，请检查默认浏览器设置");
+        })));
+        aboutActions.Children.Add(ActionButton("开源许可",()=>Run(async ()=>
         {
             var txt = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"NOTICE"));
             await new ContentDialog{XamlRoot=Root.XamlRoot,Title="开源许可",Content=new ScrollViewer{MaxHeight=460,Content=new TextBlock{Text=txt,TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true}},CloseButtonText="关闭"}.ShowAsync();
         })));
+        Row("\uE946","抖音 Desktop",$"版本号 v{CurrentBuild}",aboutActions);
         Row("\uE9D9","诊断日志","仅保存在本机，记录播放、评论和请求耗时及错误状态。保留最近约 4 MB。",ActionButton("打开日志文件夹",()=>Run(async ()=>
         {
             Directory.CreateDirectory(DiagnosticsLog.Folder);
