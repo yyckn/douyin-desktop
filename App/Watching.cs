@@ -275,6 +275,7 @@ public sealed partial class MainWindow
         bool fillContent = current != null;
         bool immersive = mini || full || clean;
         Workspace.CornerRadius = immersive ? new(0) : new(12,0,0,0);
+        Workspace.BorderThickness = immersive ? new(0) : new(1,1,0,0);
         bool overlay = !mini && (fillContent || full || clean);
         if (immersive && Nav.IsPaneVisible)
         {

@@ -73,6 +73,7 @@
   <NavigationView x:Name="Nav" Background="Transparent" Grid.Row="1" IsBackButtonVisible="Collapsed" IsTitleBarAutoPaddingEnabled="False" IsSettingsVisible="True"
     IsPaneToggleButtonVisible="True" PaneDisplayMode="Auto" OpenPaneLength="190" CompactPaneLength="50" ExpandedModeThresholdWidth="1080" CompactModeThresholdWidth="640" ItemInvoked="NavInvoked">
    <NavigationView.Resources>
+    <!-- Workspace owns the content border so immersive playback can hide it. -->
     <Thickness x:Key="NavigationViewContentGridBorderThickness">0</Thickness>
     <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent"/>
     <SolidColorBrush x:Key="NavigationViewBackground" Color="Transparent"/>
@@ -98,7 +99,8 @@
      <NavigationViewItem.Icon><FontIcon Glyph="&#xE895;"/></NavigationViewItem.Icon>
     </NavigationViewItem>
    </NavigationView.FooterMenuItems>
-   <Grid x:Name="Workspace" CornerRadius="12,0,0,0">
+   <Grid x:Name="Workspace" CornerRadius="12,0,0,0" BorderThickness="1,1,0,0"
+         BorderBrush="{ThemeResource NavigationViewContentGridBorderBrush}">
     <Border x:Name="WorkspaceFill" Background="{ThemeResource LayerFillColorDefaultBrush}" IsHitTestVisible="False"/>
     <Border x:Name="FeedSurface" Background="Black" Visibility="Collapsed"/>
     <Grid x:Name="Browse" Visibility="Collapsed" RowDefinitions="Auto,Auto,*,Auto" Padding="24,18,18,12" RowSpacing="10">
