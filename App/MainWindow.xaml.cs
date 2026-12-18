@@ -290,6 +290,7 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         KeepTaskbarAboveWindow(true);
         SetTitleBar(Bar);
+        InitializeTitleDrag();
         if (AppWindowTitleBar.IsCustomizationSupported())
             AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         SystemBackdrop = new MicaBackdrop();

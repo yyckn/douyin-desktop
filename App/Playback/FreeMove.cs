@@ -9,6 +9,7 @@ public sealed partial class PlayerView
 {
     internal event Action<FrameworkElement,Point>? VideoMenuRequested;
     private bool freeMove;
+    internal bool FreeMoveActive => freeMove;
     private uint? panPointer;
     private Point lastPan;
 
