@@ -720,6 +720,7 @@ public sealed partial class MainWindow
                     });
                     break;
                 case "options": OptionsMenu(v); break;
+                case "videoInfo": Run(() => ShowVideoInfo(v,videoToken.Token)); break;
                 case "saveMenu": SaveMenu(v); break;
                 case "lottery": Run(()=>Lottery(v)); break;
                 case "mybullets": Run(()=>MyBullets(v)); break;
@@ -788,16 +789,21 @@ public sealed partial class MainWindow
     {
         var menu = new MenuFlyout();
         void Add(string title, string action,string icon) => AddVideoAction(menu,v,title,action,icon);
-        if (v.Local || v.Live != null) return;
-        Add(v.Later?"移出稍后再看":"稍后再看","later","\uE823");
-        Add(v.Recommended?"取消推荐":"推荐给朋友","recommend","\uE8E1");
-        Add("不感兴趣","ignore","\uE711");
+        if (!v.Local && v.Live == null)
+        {
+            Add(v.Later?"移出稍后再看":"稍后再看","later","\uE823");
+            Add(v.Recommended?"取消推荐":"推荐给朋友","recommend","\uE8E1");
+            Add("不感兴趣","ignore","\uE711");
+            if (target!=null) AddDownloads(menu, v);
+        }
         if (target!=null)
         {
-            AddDownloads(menu, v);
+            if (menu.Items.Count>0) menu.Items.Add(new MenuFlyoutSeparator());
+            Add("视频信息","videoInfo","\uE946");
             menu.ShowAt(target,point);
             return;
         }
+        if (v.Local || v.Live != null) return;
         if (v.Album == null) Add("我的弹幕","mybullets","\uE90A");
         menu.Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedRight;
         menu.ShowAt(Options);

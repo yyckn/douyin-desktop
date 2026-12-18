@@ -105,8 +105,7 @@ public sealed partial class PlayerView : UserControl
                 }
 
             }
-            smartLabel = video.Qualities.FirstOrDefault(q => q.URL == video.PlayURL && q.URL.Length > 0)?.Name
-                ?? Resolution.FromSize(video.W,video.H);
+            smartLabel = Resolution.Automatic(video);
             definitions.Insert(0, ("智能", main.ToArray()));
             int initial=Resolution.Resolve(preference, definitions.Select(d=>d.Name).ToArray());
             if (prefetched!=null)
@@ -140,7 +139,7 @@ public sealed partial class PlayerView : UserControl
         current = null;
         ReleasePlayer();
         definitions.Clear();
-        smartLabel = null;
+        smartLabel = decodedLabel = null;
         remaining.Clear();
         photo = -1;
         replayTrack = quality = 0;
@@ -154,14 +153,38 @@ public sealed partial class PlayerView : UserControl
         ClearBullets();
     }
 
-    private string? smartLabel;
+    private string? smartLabel, decodedLabel;
     private string selectedResolution="智能";
+    private string ResolutionLabel(string choice, int index, bool toolbar=false)
+    {
+        if (choice is not ("智能" or "最高")) return choice;
+        var actual = index==quality ? decodedLabel : null;
+        actual ??= index==0 ? smartLabel : definitions[index].Name;
+        if (string.IsNullOrEmpty(actual) || actual==choice) return choice;
+        return toolbar ? $"{choice}({actual})" : $"{choice}（{actual}）";
+    }
+
+    private void UpdateResolutionLabel(int width=0,int height=0)
+    {
+        if (Album || (uint)quality>=definitions.Count) return;
+        decodedLabel=Resolution.FromSize(width,height);
+        if (quality==0 && decodedLabel!=null) smartLabel=decodedLabel;
+        var text=ResolutionLabel(selectedResolution,quality,true);
+        if (DefinitionText.Text==text) return;
+        DefinitionText.Text=text;
+        UpdateButtons();
+    }
+
     private void SelectResolution(string preference)
     {
         int index=Resolution.Resolve(preference,definitions.Select(d=>d.Name).ToArray());
         selectedResolution = preference is "智能" or "最高" ? preference : definitions[index].Name;
-        DefinitionText.Text = selectedResolution;
-        if (index==quality && (player!=null || mpvStarting || mpv!=0) && !failed) return;
+        if (index==quality && (player!=null || mpvStarting || mpv!=0) && !failed)
+        {
+            DefinitionText.Text=ResolutionLabel(selectedResolution,index,true);
+            UpdateButtons();
+            return;
+        }
         SetDefinition(index);
     }
 
@@ -271,9 +294,10 @@ public sealed partial class PlayerView : UserControl
                     if(fallback>0)
                     {
                         quality=fallback;
-                        DefinitionText.Text=selectedResolution=definitions[fallback].Name;
+                        if (selectedResolution!="最高") selectedResolution=definitions[fallback].Name;
                     }
                 }
+                UpdateResolutionLabel();
                 if (mpvSelected)
                 {
                     _=OpenMpv(uri);
@@ -402,9 +426,8 @@ public sealed partial class PlayerView : UserControl
         int next = Resolution.Resolve(target, definitions.Select(d => d.Name).ToArray());
         if (next == 0 && string.IsNullOrEmpty(current?.PlayURL)) return false;
         PlaybackDiagnostic($"quality_fallback target_index={next}");
-        selectedResolution = definitions[next].Name;
-        DefinitionText.Text = selectedResolution;
-        Hint($"当前清晰度播放失败，已切换到{selectedResolution}");
+        if (selectedResolution!="最高") selectedResolution=definitions[next].Name;
+        Hint($"当前清晰度播放失败，已切换到{definitions[next].Name}");
         SetDefinition(next);
         return true;
     }

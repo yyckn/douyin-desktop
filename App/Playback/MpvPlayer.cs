@@ -101,7 +101,7 @@ public sealed partial class PlayerView
                     if(snapshot.Width>0 && snapshot.Height>0)
                     {
                         videoAspect=(double)snapshot.Width/snapshot.Height;
-                        if(quality==0) smartLabel=Resolution.FromSize(snapshot.Width,snapshot.Height);
+                        UpdateResolutionLabel(snapshot.Width,snapshot.Height);
                     }
                     UpdateVideoSurface();
                     Still.Source=null;

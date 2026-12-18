@@ -23,8 +23,8 @@ public sealed partial class PlayerView
 
     private void RefreshVideoAspect(MediaPlaybackSession session)
     {
-        if (quality == 0 && !Album && session.NaturalVideoWidth > 0 && session.NaturalVideoHeight > 0)
-            smartLabel = Resolution.FromSize((int)session.NaturalVideoWidth,(int)session.NaturalVideoHeight);
+        if (session.NaturalVideoWidth > 0 && session.NaturalVideoHeight > 0)
+            UpdateResolutionLabel((int)session.NaturalVideoWidth,(int)session.NaturalVideoHeight);
         if (stableScreen && session.NaturalVideoWidth > 0 && session.NaturalVideoHeight > 0)
             videoAspect = (double)session.NaturalVideoWidth / session.NaturalVideoHeight;
         UpdateVideoSurface();

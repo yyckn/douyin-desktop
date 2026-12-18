@@ -16,7 +16,7 @@ public sealed partial class PlayerView
     private void VideoRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
         if (e.PointerDeviceType != PointerDeviceType.Mouse && suppressVideoTap) return;
-        if(current is not {Local:false,Live:null}) return;
+        if(current == null) return;
         tapAt=0;
         e.Handled=true;
         VideoMenuRequested?.Invoke(Gestures,e.GetPosition(Gestures));

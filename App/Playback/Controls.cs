@@ -209,8 +209,10 @@ public sealed partial class PlayerView
         }
         RateText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var rateSlot = Math.Max(slot, (int)Math.Ceiling(RateText.DesiredSize.Width) + 18);
+        DefinitionText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var definitionSlot = Math.Max(slot, (int)Math.Ceiling(DefinitionText.DesiredSize.Width) + 18);
+        Place(Definition, definitions.Count > 1, definitionSlot);
         Place(Rate, !LiveNow, rateSlot);
-        Place(Definition, definitions.Count > 1, 60);
         Place(Sound, true);
         Place(TransportNext, hasNext);
         Place(TransportPrev, hasPrevious);
@@ -249,7 +251,6 @@ public sealed partial class PlayerView
         ChaptersText.Visibility = BulletText.Visibility = LoopText.Visibility = RateIcon.Visibility =
             ModeText.Visibility = AudioText.Visibility = OptionsText.Visibility = MiniText.Visibility =
             CleanText.Visibility = FullScreenText.Visibility = DefinitionIcon.Visibility = labels;
-        Definition.MaxWidth = labels == Visibility.Visible ? 100 : 59;
         ToolTipService.SetToolTip(Rate, $"播放速度 {RateText.Text}");
         SequenceIcon.Visibility = Visible(AutoNext);
         SequenceIcon.RenderTransformOrigin = new(.5, .5);
@@ -519,8 +520,7 @@ public sealed partial class PlayerView
         foreach (var choice in new[] { "智能", "最高" }.Concat(labels.Skip(1)).Distinct())
         {
             var index=Resolution.Resolve(choice,labels);
-            var actual=index==0 ? smartLabel ?? labels[0] : labels[index];
-            var name=actual==choice ? choice : $"{choice}（{actual}）";
+            var name=ResolutionLabel(choice,index);
             yield return Entry(name,()=>SelectResolution(choice),selectedResolution==choice);
         }
     }
@@ -560,7 +560,7 @@ public sealed partial class PlayerView
         if (Rate.Visibility == Visibility.Collapsed && !LiveNow)
             options.Add(Sub("播放速度", RateItems()));
         if (Definition.Visibility == Visibility.Collapsed && definitions.Count > 1)
-            options.Add(Sub("清晰度", QualityItems()));
+            options.Add(Sub($"清晰度 · {DefinitionText.Text}", QualityItems()));
         if (ModeButton.Visibility == Visibility.Collapsed)
             options.Add(Sub("画面比例", ModeItems()));
         if (AudioButton.Visibility == Visibility.Collapsed)

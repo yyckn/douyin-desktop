@@ -4,6 +4,10 @@ internal static class Resolution
 {
     internal static readonly string[] Choices = ["智能","最高","4K","2K","1080P","720P","540P"];
 
+    internal static string? Automatic(Video video) =>
+        video.Qualities.FirstOrDefault(q => q.URL.Length > 0 && q.URL == video.PlayURL)?.Name
+        ?? FromSize(video.W,video.H);
+
     internal static string? FromSize(int w,int h)
     {
         var shortEdge=Math.Min(w,h);

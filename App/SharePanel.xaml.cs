@@ -16,7 +16,7 @@ public sealed partial class SharePanel : UserControl
 {
     private ShareRecipient[]? people;
     internal event Action<ShareRecipient>? Chosen;
-    internal event Action? LoginRequested, RetryRequested;
+    internal event Action? LoginRequested, RetryRequested, BrowserRequested;
     internal event Action<bool>? CopyRequested;
 
     public SharePanel() => InitializeComponent();
@@ -24,9 +24,10 @@ public sealed partial class SharePanel : UserControl
     internal void Configure(double width, double height, bool signedIn)
     {
         Width = Math.Clamp(width - 52, 248, 312);
+        PanelScroll.MaxHeight = Math.Max(120,height - 56);
         var size = Math.Min((Width - 12) / 2, Math.Clamp(height * .26, 104, 144));
         DouyinBox.Width = DouyinBox.Height = LinkBox.Width = LinkBox.Height = size;
-        Contacts.MaxHeight = Math.Clamp(height - size - 234, 68, 206);
+        Contacts.MaxHeight = Math.Clamp(height - size - 278, 68, 206);
         if (signedIn) return;
         Search.Visibility = People.Visibility = ContactsProgress.Visibility = Visibility.Collapsed;
         Login.Visibility = Visibility.Visible;
@@ -97,4 +98,5 @@ public sealed partial class SharePanel : UserControl
     private void LoginClick(object sender, RoutedEventArgs e) => LoginRequested?.Invoke();
     private void CopyLink(object sender, RoutedEventArgs e) => CopyRequested?.Invoke(false);
     private void CopyCaption(object sender, RoutedEventArgs e) => CopyRequested?.Invoke(true);
+    private void OpenBrowser(object sender, RoutedEventArgs e) => BrowserRequested?.Invoke();
 }

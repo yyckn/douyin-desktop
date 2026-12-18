@@ -149,7 +149,7 @@ public sealed partial class MainWindow
     void OnKey(object sender,KeyRoutedEventArgs args)
     {
         if (authActive && args.Key==VirtualKey.Escape && !args.Handled) { EndLogin(); args.Handled=true; return; }
-        if (authActive || editingKeys || args.OriginalSource is TextBox or RichEditBox or PasswordBox ||
+        if (authActive || editingKeys || videoInfoOpen || args.OriginalSource is TextBox or RichEditBox or PasswordBox ||
             FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox or RichEditBox or PasswordBox) return;
         var chord=Chord(args.Key);
         var action=ShortcutBindings.FirstOrDefault(b=>prefs.Shortcuts.GetValueOrDefault(b.Id,b.Default)==chord)?.Id;

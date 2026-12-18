@@ -77,6 +77,15 @@ public sealed partial class MainWindow
             afterClose = () => ShowLogin(false);
             popup.Hide();
         };
+        panel.BrowserRequested += () =>
+        {
+            afterClose = () => Run(async () =>
+            {
+                if (!await Windows.System.Launcher.LaunchUriAsync(new Uri(link)))
+                    Toast("无法打开默认浏览器，请检查系统设置");
+            });
+            popup.Hide();
+        };
         panel.CopyRequested += caption =>
         {
             try

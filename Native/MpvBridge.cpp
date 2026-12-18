@@ -191,4 +191,6 @@ API void engine_pause(Engine* e,int paused) {
     mpv_set_property_async(e->core,0,"pause",MPV_FORMAT_FLAG,&paused);
 }
 API void engine_poll(Engine* e,Snapshot* s) { e->poll(); *s=e->state; }
+// The statistics reader owns its client until mpv_destroy, even if playback changes.
+API mpv_handle* engine_info_client(Engine* e) { return mpv_create_client(e->core, nullptr); }
 API void engine_destroy(Engine* e) { delete e; }
