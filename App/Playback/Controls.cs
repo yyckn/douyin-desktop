@@ -413,6 +413,7 @@ public sealed partial class PlayerView
 
     private void Tap(object sender, TappedRoutedEventArgs e)
     {
+        if (suppressVideoTap) { e.Handled=true; return; }
         if (editingSearch)
         {
             Focus(FocusState.Programmatic);
@@ -429,6 +430,7 @@ public sealed partial class PlayerView
     {
         tapAt = 0;
         e.Handled = true;
+        if (suppressVideoTap) return;
         switch(DoubleTapAction)
         {
             case "全屏": Command?.Invoke("fullscreen"); break;
@@ -456,15 +458,6 @@ public sealed partial class PlayerView
         if (!current.Liked) Command?.Invoke("like");
     }
 
-    private void Swiped(object sender, ManipulationCompletedRoutedEventArgs e)
-    {
-        if (freeMove) { e.Handled=true; return; }
-        var move = e.Cumulative.Translation;
-        if (Math.Abs(move.Y) > Math.Max(60, Math.Abs(move.X)))
-            Command?.Invoke(move.Y < 0 ? "next" : "prev");
-        else if (Album && Math.Abs(move.X) > 55) Handle(move.X < 0 ? "forward" : "back");
-    }
-
     private void Wheel(object sender, PointerRoutedEventArgs e)
     {
         var wheel = e.GetCurrentPoint(Stage).Properties;
@@ -487,6 +480,7 @@ public sealed partial class PlayerView
 
     private void CancelGestures()
     {
+        CancelVideoDrag();
         if (freeMove) SetFreeMove(false);
         if (saveAt != 0) SavePreferences();
         tapAt = spaceAt = hintUntil = boostAt = 0;

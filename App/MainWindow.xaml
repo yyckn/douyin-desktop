@@ -216,6 +216,7 @@
     </ScrollViewer>
     <Grid x:Name="SwipeViewport" SizeChanged="ViewportChanged">
      <Grid.Clip><RectangleGeometry x:Name="ViewportClip"/></Grid.Clip>
+    <Grid x:Name="SwipeStrip">
     <Grid x:Name="Watch" SizeChanged="WatchLayoutChanged" Visibility="Collapsed" ColumnDefinitions="*,Auto,Auto">
      <Grid x:Name="VideoArea" RowDefinitions="*,Auto" Margin="12,12,0,12">
       <Grid CornerRadius="9" Background="Black" x:Name="Stage">
@@ -448,21 +449,8 @@
       </Grid>
      </Border>
     </Grid>
-    <Grid x:Name="Arrival" Visibility="Collapsed" ColumnDefinitions="*,Auto" IsHitTestVisible="False">
-     <Grid x:Name="ArrivalStage" Background="#08090B" SizeChanged="PreviewSized">
-      <Grid.Clip><RectangleGeometry x:Name="PreviewClip"/></Grid.Clip>
-      <SystemBackdropElement x:Name="ArrivalMica" IsHitTestVisible="False" Visibility="Collapsed"/>
-      <Image x:Name="ArrivalCover" Stretch="Uniform" RenderTransformOrigin=".5,.5">
-       <Image.RenderTransform><ScaleTransform x:Name="ArrivalZoom"/></Image.RenderTransform>
-      </Image>
-     </Grid>
-     <Border x:Name="ArrivalAside" Grid.Column="1" Background="{ThemeResource LayerFillColorDefaultBrush}"
-             BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0">
-      <StackPanel x:Name="ArrivalHeader" Spacing="16">
-       <TextBlock x:Name="ArrivalTitle" Style="{ThemeResource SubtitleTextBlockStyle}"/>
-       <ProgressBar IsIndeterminate="True"/>
-      </StackPanel>
-     </Border>
+     <local:SwipePreview x:Name="PreviousPage" Visibility="Collapsed" IsHitTestVisible="False"/>
+     <local:SwipePreview x:Name="NextPage" Visibility="Collapsed" IsHitTestVisible="False"/>
     </Grid>
     </Grid>
     <ProgressBar x:Name="Progress" VerticalAlignment="Top" IsHitTestVisible="False"

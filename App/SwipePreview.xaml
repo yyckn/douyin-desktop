@@ -1,0 +1,46 @@
+<UserControl x:Class="MyDouyin.SwipePreview"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ IsTabStop="False" AutomationProperties.AccessibilityView="Raw">
+ <UserControl.RenderTransform><TranslateTransform x:Name="Placement"/></UserControl.RenderTransform>
+ <Grid ColumnDefinitions="*,Auto">
+  <Grid x:Name="Picture" Background="Black" SizeChanged="PictureSized">
+   <Grid.Clip><RectangleGeometry x:Name="BoundsClip"/></Grid.Clip>
+   <SystemBackdropElement x:Name="BackdropLayer" IsHitTestVisible="False" Visibility="Collapsed"/>
+   <Image x:Name="Cover" Stretch="Uniform" RenderTransformOrigin=".5,.5">
+    <Image.RenderTransform><ScaleTransform x:Name="CoverZoom"/></Image.RenderTransform>
+   </Image>
+   <Grid x:Name="Details" RequestedTheme="Dark" VerticalAlignment="Bottom" Padding="18,60,12,26" ColumnDefinitions="*,Auto">
+    <Grid.Background>
+     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+      <GradientStop Offset="0" Color="#00000000"/><GradientStop Offset="1" Color="#C0000000"/>
+     </LinearGradientBrush>
+    </Grid.Background>
+    <StackPanel VerticalAlignment="Bottom" Spacing="5" Margin="0,0,14,28">
+     <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Left" ColumnSpacing="8">
+      <TextBlock x:Name="Author" FontWeight="SemiBold" FontSize="16" TextTrimming="CharacterEllipsis"/>
+      <TextBlock x:Name="Published" Grid.Column="1" VerticalAlignment="Center" Opacity=".8" FontSize="12"/>
+     </Grid>
+     <TextBlock x:Name="Caption" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
+    </StackPanel>
+    <StackPanel x:Name="Rail" Grid.Column="1" Spacing="8" VerticalAlignment="Bottom" Margin="0,0,0,22">
+     <PersonPicture x:Name="Avatar" Width="42" Height="42"/>
+     <FontIcon Glyph="&#xEB52;" FontSize="22"/>
+     <TextBlock x:Name="Likes" HorizontalAlignment="Center"/>
+     <FontIcon Glyph="&#xE90A;" FontSize="22"/>
+     <TextBlock x:Name="Comments" HorizontalAlignment="Center"/>
+     <FontIcon Glyph="&#xE735;" FontSize="22"/>
+     <TextBlock x:Name="Saves" HorizontalAlignment="Center"/>
+     <FontIcon Glyph="&#xE72D;" FontSize="22"/>
+     <TextBlock x:Name="Shares" HorizontalAlignment="Center"/>
+    </StackPanel>
+   </Grid>
+  </Grid>
+  <Border x:Name="PanelPreview" Grid.Column="1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+   <StackPanel x:Name="Header" Spacing="12">
+    <TextBlock x:Name="PanelTitle" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+    <ProgressBar IsIndeterminate="True"/>
+   </StackPanel>
+  </Border>
+ </Grid>
+</UserControl>

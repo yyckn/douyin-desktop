@@ -44,10 +44,10 @@ public sealed partial class MainWindow
     CancellationTokenSource videoToken = new();
     readonly HashSet<string> writing = [];
 
-    PreviewCover? playbackBlur, arrivalBlur;
-    void SetPlaybackBackground(Grid host, ref PreviewCover? blur, BitmapImage? image)
+    PreviewCover? playbackBlur;
+    void SetPlaybackBackground(Grid host, ref PreviewCover? blur, BitmapImage? image, SystemBackdropElement? mica = null)
     {
-        var mica = host == Stage ? VideoMica : ArrivalMica;
+        mica ??= VideoMica;
         bool useMica = prefs.PlayerBackground == 1;
         host.Background = useMica ? null : new SolidColorBrush(Colors.Black);
         if (useMica)
@@ -114,6 +114,9 @@ public sealed partial class MainWindow
         {
             player = new PlayerView();
             player.Command += Command;
+            player.StartSwipe = StartSwipe;
+            player.DragSwipe += DragSwipe;
+            player.EndSwipe += EndSwipe;
             player.VideoMenuRequested += (target,point) =>
             {
                 if (!authActive && current is { } video) OptionsMenu(video,target,point);
@@ -193,6 +196,7 @@ public sealed partial class MainWindow
         var before = selected > 0 ? VideoAt(selected-1) : null;
         var after = selected + 1 < PlaybackCount ? VideoAt(selected+1) : null;
         player.PrepareNeighbors(player.Reverse ? after : before, player.Reverse ? before : after);
+        if (swipeTracking) PrepareSwipePages();
     }
 
     void StopWatching()
@@ -293,7 +297,7 @@ public sealed partial class MainWindow
         Workspace.BorderThickness = immersive ? new(0) : new(1,1,0,0);
         // SystemBackdropElement needs its own clip inside the workspace border.
         var radius = Math.Max(0, Workspace.CornerRadius.TopLeft - Workspace.BorderThickness.Left);
-        VideoMica.CornerRadius = ArrivalMica.CornerRadius = new CornerRadius(radius,0,0,0);
+        VideoMica.CornerRadius = new CornerRadius(radius,0,0,0);
         bool overlay = !mini && (fillContent || full || clean);
         if (immersive && Nav.IsPaneVisible)
         {
@@ -552,12 +556,27 @@ public sealed partial class MainWindow
         Next.IsEnabled = player?.Reverse == true ? before : after;
         player?.SetNavigation(Prev.IsEnabled, Next.IsEnabled);
     }
-    async Task Step(int delta)
+    async Task Step(int delta, bool fromDrag = false)
     {
-        if (stepping || player == null || current == null || authActive) return;
+        if (stepping || swipeTracking || player == null || current == null) return;
         stepping = true;
-        try { await MoveToNeighbor(delta); }
-        finally { stepping = false; }
+        try
+        {
+            if (delta != 0 && !authActive) await MoveToNeighbor(delta);
+        }
+        finally
+        {
+            try
+            {
+                if (fromDrag && player.SwipeActive)
+                    await SettleSwipe(0, videoToken.Token);
+            }
+            finally
+            {
+                ResetSwipe();
+                stepping = false;
+            }
+        }
     }
     async Task MoveToNeighbor(int delta)
     {

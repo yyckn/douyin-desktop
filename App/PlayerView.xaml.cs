@@ -459,7 +459,7 @@ public sealed partial class PlayerView : UserControl
 
     private void Finish()
     {
-        if (AutoNext)
+        if (AutoNext && !SwipeActive)
         {
             Pause(true);
             Command?.Invoke("next");

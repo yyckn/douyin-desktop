@@ -15,6 +15,7 @@ public sealed partial class PlayerView
 
     private void VideoRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
+        if (e.PointerDeviceType != PointerDeviceType.Mouse && suppressVideoTap) return;
         if(current is not {Local:false,Live:null}) return;
         tapAt=0;
         e.Handled=true;
@@ -25,12 +26,14 @@ public sealed partial class PlayerView
 
     private void SetFreeMove(bool enabled)
     {
+        CancelVideoDrag();
         if(enabled && listening) { listening=false; ApplyListening(); UpdateButtons(); }
         freeMove=enabled;
         panPointer=null;
         Gestures.ReleasePointerCaptures();
-        Gestures.ManipulationMode=ManipulationModes.TranslateX | ManipulationModes.TranslateY |
-            (enabled ? ManipulationModes.Scale : ManipulationModes.None);
+        Gestures.ManipulationMode=enabled
+            ? ManipulationModes.TranslateX | ManipulationModes.TranslateY | ManipulationModes.Scale
+            : ManipulationModes.None;
         Zoom.TranslateX=Zoom.TranslateY=0;
         wheelDelta=0;
         tapAt=0;
@@ -67,7 +70,9 @@ public sealed partial class PlayerView
 
     private void PanPressed(object sender,PointerRoutedEventArgs e)
     {
-        if(!freeMove || e.Pointer.PointerDeviceType!=PointerDeviceType.Mouse) return;
+        if(!freeMove) { PressVideo(e); return; }
+        suppressVideoTap=false;
+        if(e.Pointer.PointerDeviceType!=PointerDeviceType.Mouse) return;
         var p=e.GetCurrentPoint(Gestures);
         if(!p.Properties.IsLeftButtonPressed || !Gestures.CapturePointer(e.Pointer)) return;
         panPointer=e.Pointer.PointerId;
@@ -77,7 +82,8 @@ public sealed partial class PlayerView
 
     private void PanMoved(object sender,PointerRoutedEventArgs e)
     {
-        if(!freeMove || panPointer!=e.Pointer.PointerId) return;
+        if(!freeMove) { DragVideo(e); return; }
+        if(panPointer!=e.Pointer.PointerId) return;
         var p=e.GetCurrentPoint(Gestures).Position;
         TransformPicture(p,1,p.X-lastPan.X,p.Y-lastPan.Y);
         lastPan=p;
@@ -86,6 +92,7 @@ public sealed partial class PlayerView
 
     private void PanReleased(object sender,PointerRoutedEventArgs e)
     {
+        if(!freeMove) { ReleaseVideo(e); return; }
         if(panPointer!=e.Pointer.PointerId) return;
         panPointer=null;
         Gestures.ReleasePointerCapture(e.Pointer);
@@ -94,6 +101,7 @@ public sealed partial class PlayerView
 
     private void PanLost(object sender,PointerRoutedEventArgs e)
     {
+        if(videoPointer==e.Pointer.PointerId) CancelVideoDrag();
         if(panPointer==e.Pointer.PointerId) panPointer=null;
     }
 

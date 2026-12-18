@@ -44,89 +44,133 @@ public sealed partial class PlayerView
 
 public sealed partial class MainWindow
 {
-    private long swipeId;
+    private bool swipeTracking;
+    private float swipeOffset;
+    private Visual? swipeVisual;
+
     private void ViewportChanged(object sender, SizeChangedEventArgs args)
     {
         ViewportClip.Rect = new(0, 0, args.NewSize.Width, args.NewSize.Height);
         player?.SetFullViewportWidth(args.NewSize.Width);
+        if (swipeTracking) player?.CancelVideoDrag();
     }
-    private void PreviewSized(object sender, SizeChangedEventArgs args) =>
-        PreviewClip.Rect = new(0, 0, args.NewSize.Width, args.NewSize.Height);
 
-    private static Visual SwipeVisual(UIElement element)
+    private void StartStrip()
     {
-        ElementCompositionPreview.SetIsTranslationEnabled(element, true);
-        return ElementCompositionPreview.GetElementVisual(element);
+        player!.SwipeActive = true;
+        ElementCompositionPreview.SetIsTranslationEnabled(SwipeStrip, true);
+        swipeVisual = ElementCompositionPreview.GetElementVisual(SwipeStrip);
+    }
+
+    private bool StartSwipe(bool titlePress)
+    {
+        if (stepping || swipeTracking || current == null || player == null || authActive ||
+            Watch.ActualHeight < 1 || selected < 0 ||
+            titlePress && AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen)
+            return false;
+        FinishPanelMotion();
+        StartStrip();
+        swipeTracking = true;
+        PrepareSwipePages();
+        return true;
+    }
+
+    private void PrepareSwipePages()
+    {
+        int step = player!.Reverse ? -1 : 1;
+        Prepare(PreviousPage, selected - step, -1);
+        Prepare(NextPage, selected + step, 1);
+
+        void Prepare(SwipePreview preview, int index, int direction)
+        {
+            var item = (uint)index < PlaybackCount ? VideoAt(index) : null;
+            if (item == preview.Item) return;
+            if (item == null) preview.Clear();
+            else PrepareSwipePage(preview, item, direction);
+        }
+    }
+
+    private void PrepareSwipePage(SwipePreview preview, Video item, int direction)
+    {
+        var tab = (inner == null ? 0 : SideTabs.SelectedIndex) switch
+        {
+            1 => "作者",
+            2 when item.Mix.ID.Length > 0 => "合集",
+            3 => "相关推荐",
+            _ => $"评论  {Card.Count(item.Comments)}"
+        };
+        preview.Prepare(player!, item, direction, Watch.ActualHeight, PublishedTime(item.Created),
+            mini, ShouldOpenThread(item) ? Aside : null, bottomDrawer, AsideContent.Padding, tab);
+        preview.Mica.CornerRadius = VideoMica.CornerRadius;
+        SetPlaybackBackground(preview.Host, ref preview.Blur, preview.Poster, preview.Mica);
+        preview.Visibility = Visibility.Visible;
+    }
+
+    private void DragSwipe(double offset)
+    {
+        if (!swipeTracking || swipeVisual == null) return;
+        // Both neighboring pages are already placed. One compositor property moves
+        // picture, controls and discussion without a measure pass on pointer moves.
+        double height = Watch.ActualHeight;
+        var target = offset < 0 ? NextPage : PreviousPage;
+        swipeOffset = (float)(target.Item == null
+            ? Math.Clamp(offset * .18, -56, 56)
+            : Math.Clamp(offset, -height, height));
+        swipeVisual.Properties.InsertVector3("Translation", new(0, swipeOffset, 0));
+    }
+
+    private void EndSwipe(double offset, double velocity, bool canceled)
+    {
+        if (!swipeTracking) return;
+        swipeTracking = false;
+        double distance = Math.Abs(offset);
+        bool flick = distance >= 26 && Math.Abs(velocity) >= .55 && Math.Sign(offset) == Math.Sign(velocity);
+        bool commit = !canceled && (distance >= Math.Min(160, Watch.ActualHeight * .25) || flick);
+        Run(() => Step(commit ? -Math.Sign(offset) : 0, fromDrag:true));
     }
 
     private void ResetSwipe()
     {
-        if (Arrival.Visibility == Visibility.Collapsed) return;
-        swipeId++;
-        Arrival.Visibility = Visibility.Collapsed;
-        ArrivalCover.Source = null;
-        if(arrivalBlur!=null) arrivalBlur.Source=null;
-        foreach (var element in new[] { Watch, Arrival })
-        {
-            var visual = ElementCompositionPreview.GetElementVisual(element);
-            visual.StopAnimation("Translation.Y");
-            visual.Properties.InsertVector3("Translation", Vector3.Zero);
-        }
+        swipeTracking = false;
+        if (swipeVisual == null) return;
+        swipeVisual.StopAnimation("Translation.Y");
+        swipeVisual.Properties.InsertVector3("Translation", Vector3.Zero);
+        swipeVisual = null;
+        swipeOffset = 0;
+        if (player != null) player.SwipeActive = false;
+        PreviousPage.Clear();
+        NextPage.Clear();
     }
 
     private async Task<BitmapImage?> SlideTo(Video next, int direction, CancellationToken token)
     {
-        var preview = player!.NeighborCover(next, direction);
-        if (!player.CanSlide || Watch.ActualHeight < 1) return preview;
-        var id = ++swipeId;
-        var distance = (float)Watch.ActualHeight * Math.Sign(direction);
-        SetPlaybackBackground(ArrivalStage,ref arrivalBlur,preview);
-        ArrivalCover.Source = preview;
-        player.MatchPreview(ArrivalCover, ArrivalZoom);
-        ArrivalAside.Visibility = Show(ShouldOpenThread(next));
-        Microsoft.UI.Xaml.Controls.Grid.SetColumn(ArrivalAside,bottomDrawer ? 0 : 1);
-        ArrivalAside.VerticalAlignment=Aside.VerticalAlignment;
-        ArrivalAside.Height=Aside.Height;
-        ArrivalAside.CornerRadius=Aside.CornerRadius;
-        ArrivalAside.Background=Aside.Background;
-        ArrivalAside.Width = Aside.Width;
-        ArrivalHeader.Margin = AsideContent.Padding;
-        ArrivalTitle.Text = next.Live == null ? $"评论  {Card.Count(next.Comments)}" : "直播互动";
-        var origin = Stage.TransformToVisual(Watch).TransformPoint(new(0,0));
-        ArrivalStage.Margin = new(origin.X, origin.Y,
-            Math.Max(0, Watch.ActualWidth - origin.X - Stage.ActualWidth - Aside.ActualWidth),
-            Math.Max(0, Watch.ActualHeight - origin.Y - Stage.ActualHeight));
-        ArrivalStage.CornerRadius = Stage.CornerRadius;
-        Arrival.Visibility = Visibility.Visible;
-        try
-        {
-            var outgoing = SwipeVisual(Watch);
-            var incoming = SwipeVisual(Arrival);
-            var compositor = outgoing.Compositor;
-            var easing = compositor.CreateCubicBezierEasingFunction(new(.22f, .65f), new(.25f, 1));
-            void Move(Visual visual, float from, float to)
-            {
-                var animation = compositor.CreateScalarKeyFrameAnimation();
-                animation.InsertKeyFrame(0, from);
-                animation.InsertKeyFrame(1, to, easing);
-                animation.Duration = TimeSpan.FromMilliseconds(220);
-                visual.StartAnimation("Translation.Y", animation);
-            }
-            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-            Move(outgoing, 0, -distance);
-            Move(incoming, distance, 0);
-            batch.Completed += (_, _) => done.TrySetResult();
-            batch.End();
-            // Minimized windows can suspend composition. Never stall navigation.
-            await Task.WhenAny(done.Task, Task.Delay(360, token));
-            token.ThrowIfCancellationRequested();
-            return preview;
-        }
-        finally
-        {
-            if (id == swipeId) ResetSwipe();
-        }
+        if (Watch.ActualHeight < 1 || swipeVisual == null && !player!.CanSlide)
+            return player!.NeighborCover(next, direction);
+        if (swipeVisual == null) StartStrip();
+        var preview = direction > 0 ? NextPage : PreviousPage;
+        if (preview.Item != next) PrepareSwipePage(preview, next, direction);
+        var cover = preview.Poster;
+        await SettleSwipe(-Math.Sign(direction) * (float)Watch.ActualHeight, token);
+        return cover;
+    }
+
+    private async Task SettleSwipe(float target, CancellationToken token)
+    {
+        if (swipeVisual == null || player?.AnimationsEnabled != true || Math.Abs(target - swipeOffset) < 1) return;
+        float portion = Math.Abs(target - swipeOffset) / Math.Max(1, (float)Watch.ActualHeight);
+        var compositor = swipeVisual.Compositor;
+        var easing = compositor.CreateCubicBezierEasingFunction(new(.22f, .65f), new(.25f, 1));
+        var animation = compositor.CreateScalarKeyFrameAnimation();
+        animation.InsertKeyFrame(0, swipeOffset);
+        animation.InsertKeyFrame(1, target, easing);
+        animation.Duration = TimeSpan.FromMilliseconds(90 + 130 * Math.Min(1, portion));
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+        swipeVisual.StartAnimation("Translation.Y", animation);
+        batch.Completed += (_, _) => done.TrySetResult();
+        batch.End();
+        await Task.WhenAny(done.Task, Task.Delay(360, token));
+        token.ThrowIfCancellationRequested();
+        swipeOffset = target;
     }
 }
-

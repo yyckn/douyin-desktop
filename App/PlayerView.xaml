@@ -58,7 +58,7 @@
               IsDoubleTapEnabled="True" PointerWheelChanged="Wheel"
               RightTapped="VideoRightTapped" PointerPressed="PanPressed" PointerMoved="PanMoved"
               PointerReleased="PanReleased" PointerCaptureLost="PanLost" PointerCanceled="PanLost"
-              ManipulationMode="TranslateX,TranslateY" ManipulationDelta="PanDelta" ManipulationCompleted="Swiped"/>
+              IsHoldingEnabled="False" ManipulationMode="None" ManipulationDelta="PanDelta"/>
         <StackPanel x:Name="TopNotices" Canvas.ZIndex="2" VerticalAlignment="Top" HorizontalAlignment="Center"
                     Margin="0,20,0,0" Spacing="6" RequestedTheme="Dark">
             <Border x:Name="MoveNotice" Background="#DB202020" BorderBrush="#40FFFFFF" BorderThickness="1"
