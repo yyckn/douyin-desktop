@@ -592,6 +592,22 @@ public sealed partial class MainWindow
                     await Snap("settings-small");
                     if (SettingsScroll.ScrollableWidth>0 || SettingsList.ActualWidth>SettingsScroll.ActualWidth-38)
                         throw new Exception("Narrow settings overflow");
+                    SettingsSelector.SelectedItem=PlaybackSection;
+                    await Task.Delay(250);
+                    Navigate(page with { Tab=1 });
+                    await Task.Delay(350);
+                    if (SettingsHeader.Visibility!=Visibility.Collapsed || ShortcutHeader.ActualHeight<=0)
+                        throw new Exception("Shortcut header missing");
+                    SettingsScroll.ChangeView(null,SettingsScroll.ScrollableHeight,null,true);
+                    await Task.Delay(200);
+                    GoBack();
+                    await Task.Delay(350);
+                    if (SettingsSelector.SelectedItem!=PlaybackSection || SettingsScroll.VerticalOffset!=0 ||
+                        SettingsHeader.ActualHeight<=0 || SettingsList.Children.LastOrDefault() is not Button)
+                        throw new Exception("Shortcut return did not restore playback settings");
+                    SettingsSelector.SelectedItem=UpdatesSection;
+                    if (lastCheckHint==null || startPageBox!=null) throw new Exception("Settings section mismatch");
+                    SettingsSelector.SelectedItem=InterfaceSection;
                     AppWindow.Resize(beforeResize);
                     await Task.Delay(400);
                 }

@@ -60,11 +60,10 @@ public sealed partial class MainWindow
             FontSize=14,FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,
             Opacity=.72,IsHitTestVisible=false});
         path.Children.Add(Crumb("快捷键",true));
-        SettingsList.Children.Add(path);
+        ShortcutHeader.Children.Add(path);
         SettingsList.Children.Add(note);
         SettingsList.Children.Add(rows);
         SettingsList.Children.Add(reset);
-        SettingsScroll.ChangeView(null,0,null);
         void SaveKeys(){prefs.Shortcuts=new(draft);prefs.Save();}
         var buttons=new Dictionary<string,Button>();
         string? capture=null;

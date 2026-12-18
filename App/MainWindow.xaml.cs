@@ -281,6 +281,8 @@ public sealed partial class MainWindow : Window
     {
         useMpvAtStartup=prefs.UseMpv;
         InitializeComponent();
+        SettingsSelector.SelectedItem=InterfaceSection;
+        SettingsSelector.SelectionChanged+=SettingsSectionChanged;
         ConnectActivePage();
         if (prefs.StartPageVersion < 1)
         {
@@ -598,7 +600,7 @@ public sealed partial class MainWindow : Window
         PageHeader.Visibility = Show(target.Method != "Feed");
         Inbox.Visibility = Show(target.IsInbox);
         Browse.Visibility = Show(!target.IsSpecial);
-        SettingsScroll.Visibility = Show(target.Method == "Settings");
+        SettingsPage.Visibility = Show(target.Method == "Settings");
         if (target.IsInbox)
         {
             EnsureInbox();

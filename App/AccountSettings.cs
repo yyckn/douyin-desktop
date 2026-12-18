@@ -296,7 +296,6 @@ public sealed partial class MainWindow
 
     void AnimateSettings(bool entering)
     {
-        SettingsScroll.ChangeView(null,0,null,true);
         if(!new Windows.UI.ViewManagement.UISettings().AnimationsEnabled) return;
         var visual=Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(SettingsList);
         var compositor=visual.Compositor;
@@ -313,68 +312,84 @@ public sealed partial class MainWindow
         visual.StartAnimation("Opacity",fade);
     }
 
+    void SettingsSectionChanged(SelectorBar sender,SelectorBarSelectionChangedEventArgs args)
+    {
+        if(page.Method!="Settings" || page.Tab==1 || sender.SelectedItem==null) return;
+        Settings();
+    }
+
     void Settings()
     {
-        var list=SettingsList.Children;
-        list.Clear();
-        SettingsList.Spacing=page.Tab==1 ? 9 : 4;
-        if(page.Tab==1) {Shortcuts();return;}
-        void Heading(string title,bool first=false) => list.Add(new TextBlock
+        bool shortcuts=page.Tab==1;
+        SettingsHeader.Visibility=Show(!shortcuts);
+        ShortcutHeader.Visibility=Show(shortcuts);
+        ShortcutHeader.Children.Clear();
+        SettingsList.Children.Clear();
+        SettingsList.Spacing=shortcuts ? 9 : 4;
+        startPageBox=null;
+        lastCheckHint=null;
+        if(shortcuts) Shortcuts();
+        else if(SettingsSelector.SelectedItem==PlaybackSection) PlaybackSettings();
+        else if(SettingsSelector.SelectedItem==UpdatesSection) UpdateSettings();
+        else if(SettingsSelector.SelectedItem==AboutSection) AboutSettings();
+        else InterfaceSettings();
+        SettingsPage.UpdateLayout();
+        SettingsScroll.ChangeView(null,0,null,true);
+    }
+
+    void SettingsRow(string icon,string label,string hint,FrameworkElement control,TextBlock? description=null)
+    {
+        var layout = new Grid {ColumnSpacing=15,Padding=new(16,12,16,12),MinHeight=64};
+        layout.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        layout.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
+        layout.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        var copy=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Spacing=3};
+        copy.Children.Add(new TextBlock{ Text=label,TextWrapping=TextWrapping.Wrap });
+        if (hint!="")
         {
-            Text=title, Style=(Style)Application.Current.Resources[first?"TitleTextBlockStyle":"BodyStrongTextBlockStyle"],
-            Margin=new(0,first?0:21,0,10)
-        });
-        void Row(string icon,string label,string hint,FrameworkElement control,TextBlock? description=null)
-        {
-            var layout = new Grid {ColumnSpacing=15,Padding=new(16,12,16,12),MinHeight=64};
-            layout.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
-            layout.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
-            layout.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
-            var copy=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Spacing=3};
-            copy.Children.Add(new TextBlock{ Text=label,TextWrapping=TextWrapping.Wrap });
-            if (hint!="")
-            {
-                description??=new TextBlock();
-                description.Text=hint;
-                description.FontSize=12;
-                description.Opacity=.7;
-                description.TextWrapping=TextWrapping.Wrap;
-                copy.Children.Add(description);
-            }
-            layout.Children.Add(new FontIcon{Glyph=icon,FontSize=19});
-            Grid.SetColumn(copy,1);
-            Grid.SetColumn(control,2);
-            control.VerticalAlignment=VerticalAlignment.Center;
-            layout.Children.Add(copy);
-            layout.Children.Add(control);
-            list.Add(new Border{Child=layout,CornerRadius=new(6),BorderThickness=new(1),
-                BorderBrush=(Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
-                Background=(Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"]});
+            description??=new TextBlock();
+            description.Text=hint;
+            description.FontSize=12;
+            description.Opacity=.7;
+            description.TextWrapping=TextWrapping.Wrap;
+            copy.Children.Add(description);
         }
-        ToggleSwitch Toggle(bool value,Action<bool> setter)
-        {
-            var toggle=new ToggleSwitch{ MinWidth=0, IsOn=value,OnContent="开",OffContent="关" };
-            toggle.Toggled+=(_,_)=>{setter(toggle.IsOn);prefs.Save();};
-            return toggle;
-        }
-        Heading("设置",true);
-        Heading("界面");
+        layout.Children.Add(new FontIcon{Glyph=icon,FontSize=19});
+        Grid.SetColumn(copy,1);
+        Grid.SetColumn(control,2);
+        control.VerticalAlignment=VerticalAlignment.Center;
+        layout.Children.Add(copy);
+        layout.Children.Add(control);
+        SettingsList.Children.Add(new Border{Child=layout,CornerRadius=new(6),BorderThickness=new(1),
+            BorderBrush=(Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+            Background=(Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"]});
+    }
+
+    ToggleSwitch SettingsToggle(bool value,Action<bool> setter)
+    {
+        var toggle=new ToggleSwitch{ MinWidth=0, IsOn=value,OnContent="开",OffContent="关" };
+        toggle.Toggled+=(_,_)=>{setter(toggle.IsOn);prefs.Save();};
+        return toggle;
+    }
+
+    void InterfaceSettings()
+    {
         startPageBox = new ComboBox { MinWidth=144 };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(startPageBox,"启动页");
         FillStartPages();
-        startPageBox.SelectionChanged += (_,_) =>
+        startPageBox.SelectionChanged += (sender,_) =>
         {
-            if (startPageBox.SelectedItem is ComboBoxItem { Tag: string key } && !updatingStartPages)
+            if (sender is ComboBox { SelectedItem: ComboBoxItem { Tag: string key } } && !updatingStartPages)
             {
                 prefs.StartPage=key;
                 prefs.Save();
             }
         };
-        Row("\uE80F","启动页","打开应用时默认进入的页面",startPageBox);
+        SettingsRow("\uE80F","启动页","打开应用时默认进入的页面",startPageBox);
         var theme=new ComboBox{ItemsSource=new[]{"跟随系统","浅色","深色"},SelectedIndex=prefs.Theme,MinWidth=144};
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(theme,"应用主题");
         theme.SelectionChanged+=(_,_)=>{prefs.Theme=theme.SelectedIndex;Root.RequestedTheme=(ElementTheme)prefs.Theme;imagePreview?.ApplyTheme(Root.RequestedTheme);prefs.Save();};
-        Row("\uE790","应用主题","",theme);
+        SettingsRow("\uE790","应用主题","",theme);
         var fonts=new ComboBox { MinWidth=144,MaxWidth=230,IsTextSearchEnabled=true };
         fonts.Items.Add("系统默认");
         if(prefs.UiFont.Length>0) fonts.Items.Add(prefs.UiFont);
@@ -394,7 +409,7 @@ public sealed partial class MainWindow
             prefs.Save();
             ApplyUiFont();
         };
-        Row("\uE8D2","界面字体","部分区域的字体将在重启软件后生效。",fonts);
+        SettingsRow("\uE8D2","界面字体","部分区域的字体将在重启软件后生效。",fonts);
         var edit=new Button { Content=new StackPanel
         {
             Orientation=Orientation.Horizontal, Spacing=8,
@@ -402,8 +417,11 @@ public sealed partial class MainWindow
         }};
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(edit,"编辑导航栏显示的内容");
         edit.Click+=(_,_)=>Run(Customize);
-        Row("\uE700","导航栏显示的内容","",edit);
-        Heading("播放");
+        SettingsRow("\uE700","导航栏显示的内容","",edit);
+    }
+
+    void PlaybackSettings()
+    {
         bool hasMpv=MpvBridge.Available;
         var engine=new ComboBox { ItemsSource=new[]{"libmpv（高性能）","Windows原生（兼容性好）"},
             SelectedIndex=prefs.UseMpv && hasMpv?0:1, MinWidth=216, IsEnabled=hasMpv };
@@ -413,7 +431,7 @@ public sealed partial class MainWindow
             prefs.UseMpv=engine.SelectedIndex==0;
             prefs.Save();
         };
-        Row("\uE714","播放引擎",hasMpv
+        SettingsRow("\uE714","播放引擎",hasMpv
             ? "将在下次重启软件后生效，部分直播、图文、音频仍然会使用 Windows 原生引擎。"
             : "当前安装未包含 libmpv 组件。",engine);
         var backdrop=new ComboBox { ItemsSource=new[]{"黑色","Mica Alt（云母）","封面模糊"},
@@ -424,7 +442,7 @@ public sealed partial class MainWindow
             prefs.PlayerBackground=backdrop.SelectedIndex;
             prefs.Save();
         };
-        Row("\uE790","播放器背景","",backdrop);
+        SettingsRow("\uE790","播放器背景","",backdrop);
         var doubleTap=new ComboBox { ItemsSource=new[]{"点赞","全屏","窗口全屏"}, SelectedItem=prefs.DoubleTapAction, MinWidth=144 };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(doubleTap,"双击视频操作");
         doubleTap.SelectionChanged+=(_,_)=>{
@@ -433,14 +451,14 @@ public sealed partial class MainWindow
             if(player!=null) player.DoubleTapAction=value;
             prefs.Save();
         };
-        Row("\uE8B0","双击视频操作","",doubleTap);
+        SettingsRow("\uE8B0","双击视频操作","",doubleTap);
         var quality=new ComboBox { ItemsSource=Resolution.Choices, SelectedItem=prefs.DefaultQuality, MinWidth=144 };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(quality,"默认分辨率");
         quality.SelectionChanged+=(_,_)=>{if(quality.SelectedItem is string value){prefs.DefaultQuality=value;prefs.Save();}};
-        Row("\uE7F4","默认分辨率","没有所选分辨率时，自动选择较低的可用分辨率。",quality);
-        Row("\uE714","跳过直播","推荐、精选和关注中只显示非直播作品。",Toggle(prefs.SkipLive,x=>prefs.SkipLive=x));
-        Row("\uE823","记住播放进度","在本机保存最近 200 条进度，仅从观看历史打开时续播。",Toggle(prefs.Resume,x=>{prefs.Resume=x;if(!x)prefs.Positions.Clear();}));
-        Row("\uE81C","同步观看历史","登录后视频观看时长满2秒，将同步抖音账号的云端观看历史。",Toggle(prefs.Record,x=>prefs.Record=x));
+        SettingsRow("\uE7F4","默认分辨率","没有所选分辨率时，自动选择较低的可用分辨率。",quality);
+        SettingsRow("\uE714","跳过直播","推荐、精选和关注中只显示非直播作品。",SettingsToggle(prefs.SkipLive,x=>prefs.SkipLive=x));
+        SettingsRow("\uE823","记住播放进度","在本机保存最近 200 条进度，仅从观看历史打开时续播。",SettingsToggle(prefs.Resume,x=>{prefs.Resume=x;if(!x)prefs.Positions.Clear();}));
+        SettingsRow("\uE81C","同步观看历史","登录后视频观看时长满2秒，将同步抖音账号的云端观看历史。",SettingsToggle(prefs.Record,x=>prefs.Record=x));
         var shortcutLink=new Button
         {
             HorizontalAlignment=HorizontalAlignment.Stretch,
@@ -461,16 +479,19 @@ public sealed partial class MainWindow
         shortcutLink.Content=shortcutContent;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(shortcutLink,"播放快捷键");
         shortcutLink.Click+=(_,_)=>Navigate(page with { Tab=1 });
-        list.Add(shortcutLink);
-        Heading("更新");
-        var silent=Toggle(prefs.SilentUpdates,x=>{
+        SettingsList.Children.Add(shortcutLink);
+    }
+
+    void UpdateSettings()
+    {
+        var silent=SettingsToggle(prefs.SilentUpdates,x=>{
             prefs.SilentUpdates=x;
             if(prefs.CheckUpdates) prefs.SilentUpdatesCustomized=true;
             pendingAutoUpdate=x && available!=null;
             StartPendingUpdate();
         });
         silent.IsEnabled=prefs.CheckUpdates;
-        Row("\uE895","自动检查更新","",Toggle(prefs.CheckUpdates,x=>{
+        SettingsRow("\uE895","自动检查更新","",SettingsToggle(prefs.CheckUpdates,x=>{
             prefs.CheckUpdates=x;
             silent.IsEnabled=x;
             if(!x) silent.IsOn=false;
@@ -485,15 +506,18 @@ public sealed partial class MainWindow
             prefs.Save();
             UpdateChannelChanged();
         };
-        Row("\uE774","更新源","",sourceBox);
-        Row("\uE7C3","接收预览版更新","",Toggle(prefs.PreviewUpdates,x=>{
+        SettingsRow("\uE774","更新源","",sourceBox);
+        SettingsRow("\uE7C3","接收预览版更新","",SettingsToggle(prefs.PreviewUpdates,x=>{
             prefs.PreviewUpdates=x;
             UpdateChannelChanged();
         }));
-        Row("\uE896","自动下载更新","应用在前台时将自动下载新版本并安装，安装完成后将在下次重启自动生效新版本。",silent);
+        SettingsRow("\uE896","自动下载更新","应用在前台时将自动下载新版本并安装，安装完成后将在下次重启自动生效新版本。",silent);
         lastCheckHint=new TextBlock();
-        Row("\uE72C","立即检查更新",LastCheckLabel,ActionButton("检查更新",()=>Run(()=>CheckRelease(true))),lastCheckHint);
-        Heading("关于");
+        SettingsRow("\uE72C","立即检查更新",LastCheckLabel,ActionButton("检查更新",()=>Run(()=>CheckRelease(true))),lastCheckHint);
+    }
+
+    void AboutSettings()
+    {
         var aboutActions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
         aboutActions.Children.Add(ActionButton("项目地址",()=>Run(async ()=>
         {
@@ -505,8 +529,8 @@ public sealed partial class MainWindow
             var txt = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"NOTICE"));
             await new ContentDialog{XamlRoot=Root.XamlRoot,Title="开源许可",Content=new ScrollViewer{MaxHeight=460,Content=new TextBlock{Text=txt,TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true}},CloseButtonText="关闭"}.ShowAsync();
         })));
-        Row("\uE946","抖音 Desktop",$"版本号 v{CurrentBuild}",aboutActions);
-        Row("\uE9D9","诊断日志","仅保存在本机，记录播放、评论和请求耗时及错误状态。保留最近约 4 MB。",ActionButton("打开日志文件夹",()=>Run(async ()=>
+        SettingsRow("\uE946","抖音 Desktop",$"版本号 v{CurrentBuild}",aboutActions);
+        SettingsRow("\uE9D9","诊断日志","仅保存在本机，记录播放、评论和请求耗时及错误状态。保留最近约 4 MB。",ActionButton("打开日志文件夹",()=>Run(async ()=>
         {
             Directory.CreateDirectory(DiagnosticsLog.Folder);
             var folder=await Windows.Storage.StorageFolder.GetFolderFromPathAsync(DiagnosticsLog.Folder);

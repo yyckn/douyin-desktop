@@ -222,12 +222,26 @@
 
     </Grid>
     <ContentControl x:Name="Inbox" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="Collapsed"/>
-    <ScrollViewer x:Name="SettingsScroll" Visibility="Collapsed" HorizontalContentAlignment="Stretch"
-                  HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-     <Grid Padding="24,20,24,32">
-      <StackPanel x:Name="SettingsList" Spacing="9" MaxWidth="960" HorizontalAlignment="Stretch"/>
+    <Grid x:Name="SettingsPage" Visibility="Collapsed" RowDefinitions="Auto,*">
+     <Grid Padding="24,20,24,8">
+      <StackPanel x:Name="SettingsHeader" MaxWidth="960" Spacing="8">
+       <TextBlock x:Name="SettingsTitle" Text="设置" Style="{StaticResource TitleTextBlockStyle}"/>
+       <SelectorBar x:Name="SettingsSelector" Margin="-12,0,0,0" AutomationProperties.Name="设置分类">
+        <SelectorBarItem x:Name="InterfaceSection" Text="界面"/>
+        <SelectorBarItem x:Name="PlaybackSection" Text="播放"/>
+        <SelectorBarItem x:Name="UpdatesSection" Text="更新"/>
+        <SelectorBarItem x:Name="AboutSection" Text="关于"/>
+       </SelectorBar>
+      </StackPanel>
+      <Grid x:Name="ShortcutHeader" MaxWidth="960" Visibility="Collapsed"/>
      </Grid>
-    </ScrollViewer>
+     <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" HorizontalContentAlignment="Stretch"
+                   HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+      <Grid Padding="24,4,24,32">
+       <StackPanel x:Name="SettingsList" Spacing="4" MaxWidth="960" HorizontalAlignment="Stretch"/>
+      </Grid>
+     </ScrollViewer>
+    </Grid>
     <Grid x:Name="SwipeViewport" SizeChanged="ViewportChanged">
      <Grid.Clip><RectangleGeometry x:Name="ViewportClip"/></Grid.Clip>
     <Grid x:Name="SwipeStrip">

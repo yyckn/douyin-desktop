@@ -132,7 +132,7 @@ public sealed partial class MainWindow
         player.SetOrderContext(CanReverse);
         TitleBack.IsEnabled = true;
         Watch.Visibility = Visibility.Visible;
-        Browse.Visibility = Inbox.Visibility = SettingsScroll.Visibility = Visibility.Collapsed;
+        Browse.Visibility = Inbox.Visibility = SettingsPage.Visibility = Visibility.Collapsed;
         if (entering && Nav.DisplayMode != NavigationViewDisplayMode.Expanded) Nav.IsPaneOpen = false;
         LayoutPlayer();
         RenderInfo(v);
@@ -255,7 +255,7 @@ public sealed partial class MainWindow
         Browse.Visibility=Show(!page.IsSpecial);
         Inbox.Visibility=Show(page.IsInbox);
         if (page.IsInbox) inbox?.SetPlaybackActive(false);
-        SettingsScroll.Visibility=Show(page.Method=="Settings");
+        SettingsPage.Visibility=Show(page.Method=="Settings");
         if (page.Method != "Feed" && (uint)selected < items.Count)
         {
             Tiles.ScrollIntoView(items[selected]);
