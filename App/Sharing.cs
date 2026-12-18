@@ -245,9 +245,10 @@ public sealed partial class MainWindow
         finally { writing.Remove(key); }
     }
 
-    Hyperlink AccentLink() => new()
+    Hyperlink AccentLink(bool bold = true) => new()
     {
-        UnderlineStyle = UnderlineStyle.None, FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+        UnderlineStyle = UnderlineStyle.None,
+        FontWeight = bold ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal,
         Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"]
     };
 
@@ -255,7 +256,7 @@ public sealed partial class MainWindow
     {
         void Link(string text, Action action)
         {
-            var link = AccentLink();
+            var link = AccentLink(bold: false);
             link.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = text });
             link.Click += (_, _) => action();
             inlines.Add(link);
