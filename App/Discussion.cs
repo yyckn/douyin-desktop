@@ -969,25 +969,31 @@ public sealed partial class MainWindow
 
     async Task BulletLoop(Video video, PlayerView view, CancellationToken ct)
     {
-        // With overlay text off, skip short visits and fetch only for the graph.
-        if (!view.DanmakuEnabled && bulletWindows.Count == 0) await Task.Delay(2000, ct);
+        // Give quick swipes a chance to cancel before starting background requests.
+        long started = Environment.TickCount64;
+        if (!view.DanmakuEnabled && bulletWindows.Count == 0) await Task.Delay(450, ct);
+        long Length() => video.Duration > 0 ? video.Duration : (long)(view.DurationSeconds * 1e9);
         async Task<Danmaku[]> Load(long from)
         {
             if (bulletWindows.TryGetValue(from, out var cached)) return cached;
             var list = await Api.Call<Danmaku[]>("Danmaku",
-                new { video.ID, length = video.Duration, from, to = from + BulletInterval }, ct);
+                new { video.ID, length = Length(), from, to = from + BulletInterval }, ct);
             ct.ThrowIfCancellationRequested();
             var sorted = list.OrderBy(x => x.At).ToArray();
-            if (bulletWindows.Count >= 8) bulletWindows.Remove(bulletWindows.Keys.First());
+            // Keep text for ordinary videos. Eviction on very long videos never
+            // removes their heat data or causes the background scan to repeat.
+            if (bulletWindows.Count >= 128) bulletWindows.Remove(bulletWindows.Keys.First());
             bulletWindows[from] = sorted;
             view.SetHeatWindow(from, sorted);
             return sorted;
         }
 
-        // Limit speculative traffic to one request at a time. Share that task
-        // with playback if it reaches the same window during the request.
-        long ahead = -1, nextScan = Environment.TickCount64 + 2000;
-        Task<Danmaku[]>? pending = null;
+        // Current playback has priority, including after a seek. Scan the rest
+        // independently of the playback clock, even while the video is paused.
+        var pending = new Dictionary<long, Task<Danmaku[]>>();
+        long cursor = 0, nextScan = started + 450;
+        int failures = 0;
+        bool scanStopped = false;
         long previous = -1, loaded = -1;
         Danmaku[] lines = [];
         int next = 0;
@@ -997,31 +1003,42 @@ public sealed partial class MainWindow
             long start = at / BulletInterval * BulletInterval;
             if (loaded != start)
             {
-                lines = await (ahead == start && pending != null ? pending : Load(start));
+                lines = await (pending.Remove(start, out var shared) ? shared : Load(start));
                 ct.ThrowIfCancellationRequested();
                 loaded = start;
                 previous = -1;
+                at = (long)(view.PositionSeconds * 1e9);
+                if (at / BulletInterval * BulletInterval != loaded) continue;
             }
-            if (pending?.IsCompleted == true)
+            foreach (var (from, request) in pending)
             {
-                if (pending.IsFaulted)
+                if (!request.IsCompleted) continue;
+                pending.Remove(from);
+                if (request.Exception?.GetBaseException() is { } error)
                 {
-                    nextScan = long.MaxValue;
-                    if (pending.Exception?.GetBaseException() is ApiException { Verify: true })
+                    DiagnosticsLog.Log($"heat.prefetch result={DiagnosticsLog.Outcome(error)}");
+                    if (error is ApiException { Verify: true })
                         nextBackgroundVerification = Environment.TickCount64 + 300_000;
+                    if (++failures >= 2 || error is ApiException { Verify: true } or ApiException { NeedLogin: true }
+                        || error.Message.Contains("403") || error.Message.Contains("429"))
+                        scanStopped = true;
                 }
-                pending = null;
             }
-            if (pending == null && view.IsPlaying && Environment.TickCount64 >= nextScan)
+            long length = Length();
+            if (!scanStopped && length > 0 && Environment.TickCount64 >= nextScan)
             {
-                nextScan = Environment.TickCount64 + 2000;
-                for (int i = 1; i <= 4; i++)
+                while (cursor < length && pending.Count < 2)
                 {
-                    ahead = start + i * BulletInterval;
-                    if (ahead >= video.Duration) break;
-                    if (view.HasHeatWindow(ahead)) continue;
-                    pending = Load(ahead);
-                    break;
+                    long from = cursor;
+                    cursor += BulletInterval;
+                    if (view.HasHeatWindow(from)) continue;
+                    pending.Add(from, Load(from));
+                }
+                nextScan = Environment.TickCount64 + 300;
+                if (cursor >= length && pending.Count == 0)
+                {
+                    scanStopped = true;
+                    DiagnosticsLog.Log($"heat.scan windows={cursor / BulletInterval} failures={failures} ms={Environment.TickCount64-started}");
                 }
             }
             if (previous == -1 || at < previous || at - previous > 1_500_000_000)
@@ -1032,7 +1049,7 @@ public sealed partial class MainWindow
             if (view.IsPlaying && view.DanmakuEnabled)
                 while (next < lines.Length && lines[next].At <= at) view.ShowDanmaku(lines[next++].Text);
             previous = at;
-            await Task.Delay(view.IsPlaying && view.DanmakuEnabled ? 165 : 500, ct);
+            await Task.Delay(!scanStopped || view.IsPlaying && view.DanmakuEnabled ? 165 : 500, ct);
         }
     }
 

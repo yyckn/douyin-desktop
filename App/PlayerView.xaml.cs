@@ -34,6 +34,7 @@ public sealed partial class PlayerView : UserControl
     public bool DanmakuEnabled { get; private set; }
     public bool IsPlaying => current != null && !paused && !failed;
     public double PositionSeconds => position;
+    internal double DurationSeconds => duration;
 
     public PlayerView() : this(false) { }
 
