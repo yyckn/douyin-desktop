@@ -421,7 +421,11 @@ public sealed partial class MainWindow
             }
             else
             {
-                if (kind==AppWindowPresenterKind.FullScreen) KeepTaskbarAboveWindow(false);
+                if (kind==AppWindowPresenterKind.FullScreen)
+                {
+                    RememberFullscreenSize();
+                    KeepTaskbarAboveWindow(false);
+                }
                 try { AppWindow.SetPresenter(kind); }
                 catch { KeepTaskbarAboveWindow(true); throw; }
             }
