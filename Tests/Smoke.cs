@@ -572,11 +572,23 @@ public sealed partial class MainWindow
                     }
                     prefs.StartPage="Liked";
                     if (StartupRoute().Method!="Feed" || prefs.StartPage!="Liked") throw new Exception("Guest fallback");
-                    prefs.Hidden.Add("Feed");
-                    FillStartPages();
-                    if(StartupRoute().Method!="Picks" || startPageBox.Items.Cast<ComboBoxItem>().Any(x=>(string)x.Tag=="Feed") ||
+                    var navigationOptions=SettingsList.Children.OfType<Expander>().Single();
+                    if(navigationOptions.IsExpanded) throw new Exception("Navigation settings must start collapsed");
+                    navigationOptions.IsExpanded=true;
+                    var checkboxes=((StackPanel)navigationOptions.Content).Children.Cast<Border>()
+                        .Select(row=>(CheckBox)row.Child).ToArray();
+                    if(checkboxes.Length!=menus.Keys.Count(CanUsePage) || checkboxes[0].IsEnabled)
+                        throw new Exception("Navigation options do not match available pages");
+                    var feedOption=checkboxes.Single(c=>(string)c.Content=="推荐");
+                    feedOption.IsChecked=false;
+                    if(menus["Feed"].Visibility!=Visibility.Collapsed || !Preferences.Read().Hidden.Contains("Feed") ||
+                        StartupRoute().Method!="Picks" || startPageBox.Items.Cast<ComboBoxItem>().Any(x=>(string)x.Tag=="Feed") ||
                         choices.Any(c=>!StartPageKeys.Contains((string)c.Tag))) throw new Exception("Hidden startup choice");
-                    prefs.Hidden.Remove("Feed");
+                    feedOption.IsChecked=true;
+                    if(menus["Feed"].Visibility!=Visibility.Visible || Preferences.Read().Hidden.Contains("Feed") ||
+                        !startPageBox.Items.Cast<ComboBoxItem>().Any(x=>(string)x.Tag=="Feed"))
+                        throw new Exception("Navigation choice did not return");
+                    navigationOptions.IsExpanded=false;
                     prefs.StartPage="Picks";
                     prefs.Shortcuts=new(){["next"]="Ctrl+Q",["nextAlt"]=""};
                     prefs.Save();

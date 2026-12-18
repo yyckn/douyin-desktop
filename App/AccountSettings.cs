@@ -409,14 +409,7 @@ public sealed partial class MainWindow
             ApplyUiFont();
         };
         SettingsRow("\uE8D2","界面字体","部分区域的字体将在重启软件后生效。",fonts);
-        var edit=new Button { Content=new StackPanel
-        {
-            Orientation=Orientation.Horizontal, Spacing=8,
-            Children={ new FontIcon{Glyph="\uE70F",FontSize=14}, new TextBlock{Text="编辑"} }
-        }};
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(edit,"编辑导航栏显示的内容");
-        edit.Click+=(_,_)=>Run(Customize);
-        SettingsRow("\uE700","导航栏显示的内容","",edit);
+        SettingsList.Children.Add(NavigationSettings());
     }
 
     void PlaybackSettings()
@@ -536,22 +529,50 @@ public sealed partial class MainWindow
             if(!await Windows.System.Launcher.LaunchFolderAsync(folder)) Toast("无法打开日志文件夹");
         })));
     }
-    async Task Customize()
+    Expander NavigationSettings()
     {
-        var stack=new StackPanel{Spacing=4};
-        foreach (var (id,item) in menus.Where(pair=>CanUsePage(pair.Key)))
-            stack.Children.Add(new CheckBox{Content=item.Content.ToString(), IsChecked=!prefs.Hidden.Contains(id), IsEnabled=id!="Picks",Tag=id});
-        var dialog=new ContentDialog{Title="自定义导航栏", XamlRoot=Root.XamlRoot, Content=new ScrollViewer{MaxHeight=450,Content=stack},
-            CloseButtonText="取消",PrimaryButtonText="保存",DefaultButton=ContentDialogButton.Primary};
-        if (await dialog.ShowAsync()!=ContentDialogResult.Primary) return;
-        foreach(var c in stack.Children.OfType<CheckBox>())
+        const string title="导航栏显示的内容";
+        var header=new Grid {ColumnSpacing=15,Padding=new(0,10,0,10)};
+        header.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        header.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
+        header.Children.Add(new FontIcon{Glyph="\uE700",FontSize=19});
+        var label=new StackPanel{Spacing=3,VerticalAlignment=VerticalAlignment.Center,Children={
+            new TextBlock{Text=title,TextWrapping=TextWrapping.Wrap},
+            new TextBlock{Text="选择要在导航栏中显示的栏目",FontSize=12,Opacity=.7,TextWrapping=TextWrapping.Wrap}
+        }};
+        Grid.SetColumn(label,1);
+        header.Children.Add(label);
+        var options=new StackPanel();
+        foreach(var (id,item) in menus.Where(pair=>CanUsePage(pair.Key)))
         {
-            var id=(string)c.Tag;
-            if (c.IsChecked!=true) { if(!prefs.Hidden.Contains(id)) prefs.Hidden.Add(id); }
-            else prefs.Hidden.Remove(id);
+            var option=new CheckBox
+            {
+                Content=item.Content,IsChecked=MenuAvailable(id),IsEnabled=id!="Picks",
+                HorizontalAlignment=HorizontalAlignment.Stretch,MinHeight=50,Margin=new(50,0,16,0)
+            };
+            void Changed(object sender,RoutedEventArgs args)
+            {
+                if(option.IsChecked==true) prefs.Hidden.Remove(id);
+                else if(!prefs.Hidden.Contains(id)) prefs.Hidden.Add(id);
+                RefreshNavigation();
+                FillStartPages();
+                prefs.Save();
+            }
+            option.Checked+=Changed;
+            option.Unchecked+=Changed;
+            options.Children.Add(new Border
+            {
+                BorderThickness=new(0,options.Children.Count==0?0:1,0,0),
+                BorderBrush=(Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                Child=option
+            });
         }
-        RefreshNavigation();
-        FillStartPages();
-        prefs.Save();
+        var expander=new Expander
+        {
+            Header=header,Content=options,MinHeight=66,Padding=new(0),
+            HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(expander,title);
+        return expander;
     }
 }
