@@ -30,6 +30,7 @@
 | Danmaku / MyDanmaku | id, length，前者另传 from, to，后者另传 uid | Danmaku[] / DanmakuRef[] |
 | SendDanmaku / DeleteDanmaku | 前者 id, uid, at, text，后者仅弹幕 id | bool |
 | ShareFriends / ShareTo | ShareTo 传 video, to, confirm=true | Sharee[] / bool |
+| ShareCode | id（视频或图文作品） | 抖音码图片的 HTTPS 地址，未提供时为空字符串 |
 | CollectFolders / CreateCollectFolder | 创建时传 name, public | CollectFolder[] / CollectFolder |
 | PutInCollectFolder | id, folder, selected 为已选收藏夹 ID 数组 | bool |
 | LiveCategories / LivePartitionRooms | 后者 parent, sub, page，分区格式 {id_str,type,title} | LiveCategory[] / Video[] |

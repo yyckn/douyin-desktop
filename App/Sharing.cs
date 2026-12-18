@@ -10,7 +10,6 @@ namespace MyDouyin;
 
 public sealed partial class MainWindow
 {
-    private sealed record Recipient(string ID, string UID, string Name, string Avatar, string Nickname, bool Group);
     private sealed record CollectionFolder(
         [property: JsonPropertyName("collects_id_str")] string ID,
         [property: JsonPropertyName("collects_name")] string Name);
@@ -23,33 +22,115 @@ public sealed partial class MainWindow
         return "https://www.douyin.com/" + (v.Album == null ? "video/" : "note/") + v.ID;
     }
 
+    private Flyout? shareFlyout;
+    private Task<string>? shareCode;
+    private Task<ShareRecipient[]>? shareContacts;
+
+    private void CloseShare()
+    {
+        shareFlyout?.Hide();
+        shareFlyout = null;
+        shareCode = null;
+        shareContacts = null;
+    }
+
+    internal static string ShareCaption(Video video, string link)
+    {
+        var text = Regex.Replace(video.Desc, @"\s+", " ").Trim();
+        var starts = System.Globalization.StringInfo.ParseCombiningCharacters(text);
+        if (starts.Length > 30) text = text[..starts[30]];
+        return $"复制打开抖音，看看【{video.Author.TrimStart('@')}】的作品：{text}... {link}";
+    }
+
     void ShareMenu(Video v)
     {
         var link = PublicAddress(v);
         if (link.Length == 0) { Toast("暂时没有可分享的链接"); return; }
-        var menu = new MenuFlyout();
-        var copy = new MenuFlyoutItem { Text = "复制链接", Icon = new SymbolIcon(Symbol.Copy) };
-        copy.Click += (_, _) =>
+        if (shareFlyout != null) return;
+        var panel = new SharePanel();
+        panel.Configure(Root.ActualWidth, Root.ActualHeight, signedIn);
+        var popup = new Flyout
+        {
+            Content = panel,
+            Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.LeftEdgeAlignedBottom
+        };
+        var token = videoToken.Token;
+        var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var ct = lifetime.Token;
+        var accountKey = prefs.Active;
+        Action? afterClose = null;
+        popup.Closed += (_, _) =>
+        {
+            lifetime.Cancel();
+            lifetime.Dispose();
+            if (shareFlyout == popup) shareFlyout = null;
+            if (!token.IsCancellationRequested && current == v && accountKey == prefs.Active)
+                afterClose?.Invoke();
+        };
+        panel.Chosen += target =>
+        {
+            afterClose = () => Run(() => ConfirmShare(v, link, target, accountKey, token));
+            popup.Hide();
+        };
+        panel.LoginRequested += () =>
+        {
+            afterClose = () => ShowLogin(false);
+            popup.Hide();
+        };
+        panel.CopyRequested += caption =>
         {
             try
             {
                 var package = new DataPackage();
-                package.SetText(link);
+                package.SetText(caption ? ShareCaption(v, link) : link);
                 Clipboard.SetContent(package);
                 Clipboard.Flush();
-                Toast("已复制链接");
+                popup.Hide();
+                Toast(caption ? "已复制分享文案" : "已复制链接");
             }
             catch (Exception e) { Error(e); }
         };
-        var send = new MenuFlyoutItem { Text = "分享给抖音好友或群聊", Icon = new SymbolIcon(Symbol.Send) };
-        send.Click += (_, _) =>
+        async Task LoadContacts()
         {
-            if (!signedIn) { ShowLogin(false); return; }
-            Run(() => ChooseRecipient(v, link));
-        };
-        menu.Items.Add(copy);
-        menu.Items.Add(send);
-        menu.ShowAt(Share);
+            var request = shareContacts ??= Api.Call<ShareRecipient[]>("ShareFriends", null, token);
+            try
+            {
+                var people = await request;
+                if (!ct.IsCancellationRequested) panel.Populate(people);
+            }
+            catch (Exception ex)
+            {
+                if (shareContacts == request) shareContacts = null;
+                if (!ct.IsCancellationRequested) panel.Populate(null);
+                DiagnosticsLog.Log($"share.contacts failed={ex.GetType().Name}");
+            }
+        }
+        async Task LoadCode()
+        {
+            if (v.Live != null || v.ID.StartsWith("replay:"))
+            {
+                panel.SetDouyinCode(v.Live?.ShareCode ?? "", false);
+                return;
+            }
+            var request = shareCode ??= Api.Call<string>("ShareCode", new { v.ID }, token);
+            try
+            {
+                var url = await request;
+                if (!ct.IsCancellationRequested) panel.SetDouyinCode(url, true);
+            }
+            catch (Exception ex)
+            {
+                if (shareCode == request) shareCode = null;
+                if (!ct.IsCancellationRequested) panel.SetDouyinCode("", true);
+                DiagnosticsLog.Log($"share.code failed={ex.GetType().Name}");
+            }
+        }
+        panel.RetryRequested += () => { shareCode = null; Run(LoadCode); };
+        popup.ShowAt(Share);
+        shareFlyout = popup;
+        Run(() => panel.SetLink(link, ct));
+        if (signedIn) Run(LoadContacts);
+        Run(LoadCode);
     }
 
     static StackPanel AuthorRow(string name, string avatar, string caption)
@@ -66,47 +147,9 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    async Task ChooseRecipient(Video v, string link)
+    async Task ConfirmShare(Video v, string link, ShareRecipient target, string accountKey, CancellationToken ct)
     {
-        var ct = videoToken.Token;
-        Recipient? to = null;
-        var list = new ListView { MaxHeight = 318, SelectionMode = ListViewSelectionMode.Single };
-        var filter = new TextBox { PlaceholderText = "搜索好友或群聊" };
-        var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(filter);
-        panel.Children.Add(list);
-        var dialog = new ContentDialog
-        {
-            Title = "选择分享对象", XamlRoot = Root.XamlRoot, Content = panel,
-            CloseButtonText = "取消", PrimaryButtonText = "下一步", IsPrimaryButtonEnabled = false
-        };
-        var people = await Api.Call<Recipient[]>("ShareFriends", null, ct);
         ct.ThrowIfCancellationRequested();
-        if (people.Length == 0) { Toast("暂时没有可分享的好友或群聊"); return; }
-        void Filter()
-        {
-            list.Items.Clear();
-            to = null;
-            dialog.IsPrimaryButtonEnabled = false;
-            foreach (var person in people)
-            {
-                if (!(person.Name + " " + person.Nickname).Contains(filter.Text.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
-                var row = AuthorRow(person.Name, person.Avatar,
-                    person.Group ? "群聊" : person.Nickname.Length > 0 && person.Name != person.Nickname ? person.Nickname : "好友");
-                row.Tag = person;
-                list.Items.Add(row);
-            }
-        }
-        Filter();
-        filter.TextChanged += (_, _) => Filter();
-        list.SelectionChanged += (_, _) =>
-        {
-            to = (list.SelectedItem as StackPanel)?.Tag as Recipient;
-            dialog.IsPrimaryButtonEnabled = to != null;
-        };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary || to == null) return;
-        ct.ThrowIfCancellationRequested();
-        var target = to;
         var preview = new StackPanel { Spacing = 10 };
         preview.Children.Add(AuthorRow(target.Name, target.Avatar, target.Group ? "群聊" : "好友"));
         preview.Children.Add(new TextBlock
@@ -121,7 +164,7 @@ public sealed partial class MainWindow
         };
         if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
         ct.ThrowIfCancellationRequested();
-        if (current != v || !signedIn) return;
+        if (current != v || !signedIn || prefs.Active != accountKey) return;
         var video = new { v.ID, v.Live, v.Album };
         await Api.Call<bool>("ShareTo", new { video, to = target, confirm = true });
         Toast($"已分享给 {target.Name}");

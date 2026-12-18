@@ -209,6 +209,7 @@ public sealed partial class MainWindow
             while (prefs.Positions.Count>200) prefs.Positions.Remove(prefs.Positions.Keys.First());
         }
         videoToken.Cancel();
+        CloseShare();
         sideLists.Clear();
         sidePages.Clear();
         ResetSwipe();
@@ -526,7 +527,7 @@ public sealed partial class MainWindow
         AuthorButton.Content = v.Local ? "本地视频" : "@" + v.Author.TrimStart('@');
         AuthorButton.IsEnabled = !v.Local && v.AuthorID!="";
         Follow.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
-        Options.Visibility = Show(!live && !v.Local);
+        Options.Visibility = DownloadButton.Visibility = Show(!live && !v.Local);
         Created.Text = live ? "直播中  " + v.Live!.Viewers : PublishedTime(v.Created);
         CaptionMix.Visibility=Show(v.Mix.ID.Length>0 && !live);
         CaptionMixText.Text="查看合集：" + v.Mix.Name;
@@ -740,6 +741,12 @@ public sealed partial class MainWindow
                     break;
                 case "details": Run(()=>Detail(v)); break;
                 case "share": if(!v.Local) ShareMenu(v); break;
+                case "downloadMenu":
+                    if (v.Local || v.Live != null) break;
+                    var downloadsMenu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Left };
+                    AddDownloads(downloadsMenu, v);
+                    downloadsMenu.ShowAt(DownloadButton);
+                    break;
                 case "coverDownload": case "download": case "delete": case "category": LocalAction(action); break;
                 case "audio": player?.Handle(action); break;
                 case "related":
@@ -775,23 +782,28 @@ public sealed partial class MainWindow
         }
         menu.ShowAt(Save);
     }
+    void AddVideoAction(MenuFlyout menu, Video v, string title, string action, string icon)
+    {
+        var item = new MenuFlyoutItem { Text=title, Icon=new FontIcon {Glyph=icon} };
+        item.Click+=(_,_)=>{ if(current==v) Command(action); };
+        menu.Items.Add(item);
+    }
+    void AddDownloads(MenuFlyout menu, Video v)
+    {
+        AddVideoAction(menu,v,v.Album==null?"下载视频":"下载图片","download","\uE896");
+        if (v.Album == null) AddVideoAction(menu,v,"下载封面","coverDownload","\uE91B");
+    }
     void OptionsMenu(Video v,FrameworkElement? target=null,Windows.Foundation.Point point=default)
     {
         var menu = new MenuFlyout();
-        void Add(string title, string action,string icon)
-        {
-            var item = new MenuFlyoutItem { Text=title, Icon=new FontIcon {Glyph=icon} };
-            item.Click+=(_,_)=>{ if(current==v) Command(action); };
-            menu.Items.Add(item);
-        }
+        void Add(string title, string action,string icon) => AddVideoAction(menu,v,title,action,icon);
         if (v.Local || v.Live != null) return;
         Add(v.Later?"移出稍后再看":"稍后再看","later","\uE823");
         Add(v.Recommended?"取消推荐":"推荐给朋友","recommend","\uE8E1");
         Add("不感兴趣","ignore","\uE711");
-        Add(v.Album==null?"下载视频":"下载图片","download","\uE896");
-        if (v.Album == null) Add("下载封面","coverDownload","\uE91B");
         if (target!=null)
         {
+            AddDownloads(menu, v);
             menu.ShowAt(target,point);
             return;
         }

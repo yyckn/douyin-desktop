@@ -33,6 +33,7 @@
      <TextBlock x:Name="Saves" HorizontalAlignment="Center"/>
      <FontIcon Glyph="&#xE72D;" FontSize="22"/>
      <TextBlock x:Name="Shares" HorizontalAlignment="Center"/>
+     <FontIcon Glyph="&#xE896;" FontSize="22"/>
     </StackPanel>
    </Grid>
   </Grid>

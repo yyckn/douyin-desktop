@@ -336,6 +336,7 @@ type LiveStream struct {
 // plays, over https, which an app's transport security allows.
 type Live struct {
 	RoomID, WebRID string // WebRID is the room's address on live.douyin.com
+	ShareCode      string
 	OwnerID        string // numeric account ID of the host
 	HLS            string
 	H264HLS        string // AVPlayer-compatible HLS variant, when advertised
@@ -3554,6 +3555,7 @@ func (c *Client) LiveRoom(ctx context.Context, webRID string) (Video, error) {
 		StatusCode int `json:"status_code"`
 		Data       struct {
 			RoomStatus int               `json:"room_status"`
+			ShareCode  json.RawMessage   `json:"qrcode_url"`
 			Data       []json.RawMessage `json:"data"`
 			User       struct {
 				SecUID string `json:"sec_uid"`
@@ -3598,6 +3600,7 @@ func (c *Client) LiveRoom(ctx context.Context, webRID string) (Video, error) {
 	if v.Live.WebRID == "" {
 		v.Live.WebRID = webRID
 	}
+	v.Live.ShareCode = shareCodeURL(r.Data.ShareCode)
 	return v, nil
 }
 

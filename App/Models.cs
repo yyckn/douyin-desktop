@@ -61,6 +61,7 @@ public sealed partial class Mix
 
 public sealed partial class Live
 {
+    public string ShareCode { get; set; } = "";
     public string RoomID { get; set; } = "";
     public string WebRID { get; set; } = "";
     public string OwnerID { get; set; } = "";

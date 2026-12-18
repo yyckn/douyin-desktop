@@ -25,6 +25,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.0.12" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
+    <PackageReference Include="QRCoder" Version="1.9.0" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.1839" />
     <Content Include="..\Core\core.exe" Link="core.exe" Condition="Exists('..\Core\core.exe')" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\LICENSE;..\NOTICE" Link="%(Filename)" CopyToOutputDirectory="PreserveNewest" />

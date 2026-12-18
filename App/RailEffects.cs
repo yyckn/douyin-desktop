@@ -50,11 +50,12 @@ public sealed partial class MainWindow
         if (player == null || current == null || mini) return;
         var margin = player.RailHost.Margin;
         var room = Root.ActualHeight - (Bar.Visibility == Visibility.Visible ? Bar.Height : 0) - margin.Top - margin.Bottom;
-        StepGroup.Visibility = Show(room >= 370);
-        StepGroup.Margin = new(0, 0, 0, room < 490 ? 8 : 24);
-        LikeText.Visibility = DiscussText.Visibility = SaveText.Visibility = ShareText.Visibility = Show(room >= 300);
-        ActionGroup.Spacing = room < 490 ? 0 : 6;
-        Like.Padding = Discuss.Padding = Save.Padding = Share.Padding = new(2, room < 490 ? 1 : 6, 2, room < 490 ? 1 : 6);
+        StepGroup.Visibility = Show(room >= 436);
+        StepGroup.Margin = new(0, 0, 0, room < 550 ? 8 : 24);
+        LikeText.Visibility = DiscussText.Visibility = SaveText.Visibility = ShareText.Visibility = Show(room >= 335);
+        ActionGroup.Spacing = room < 550 ? 0 : 6;
+        Like.Padding = Discuss.Padding = Save.Padding = Share.Padding = DownloadButton.Padding =
+            new(2, room < 550 ? 1 : 6, 2, room < 550 ? 1 : 6);
         UpdateRailAuthor(current);
     }
 

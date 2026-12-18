@@ -52,6 +52,8 @@ func (s *server) dispatch(ctx context.Context, method string, a args) (any, erro
 		return s.proxy.prefetch(ctx, a.URL)
 	case "tabs":
 		return dy.Tabs, nil
+	case "sharecode":
+		return c.ShareCode(a.ID)
 	case "feed":
 		return c.FeedContext(ctx)
 	case "hotsearch":
