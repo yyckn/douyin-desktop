@@ -151,7 +151,11 @@ func (s *server) page(ctx context.Context, method string, a args) (any, error) {
 	case "watchlater":
 		f = next(c.WatchLater())
 	case "history":
-		f = next(c.History())
+		if a.Keyword == "" {
+			f = next(c.History())
+		} else {
+			f = next(c.SearchRecentlyWatched(a.Keyword))
+		}
 	case "collected":
 		f = next(c.Collected())
 	case "collectedmixes":

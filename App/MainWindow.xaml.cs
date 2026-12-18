@@ -312,7 +312,7 @@ public sealed partial class MainWindow : Window
         Tiles.ItemsSource = items;
         UserResults.ItemsSource = items;
         historyDelay.Tick+=(_,_)=>{
-            if(page.Method!="History" || !string.IsNullOrWhiteSpace(PageQuery.Text) || !hasMore || items.Count==0 || closing)
+            if(page.Method!="History" || PageQuery.Text.Trim()!=page.Keyword || !hasMore || items.Count==0 || closing)
             {
                 historyDelay.Stop();
                 return;
@@ -333,7 +333,7 @@ public sealed partial class MainWindow : Window
             Run(Fetch);
         };
         items.CollectionChanged+=(_,_)=>{
-            if (PageQuery.Text.Length>0 && !filterPending)
+            if (page.Method!="History" && PageQuery.Text.Length>0 && !filterPending)
             {
                 filterPending=true;
                 DispatcherQueue.TryEnqueue(()=>{filterPending=false;FilterTiles();});
@@ -551,12 +551,20 @@ public sealed partial class MainWindow : Window
         bool settingsTransition=page.Method=="Settings" && target.Method=="Settings" && page.Tab!=target.Tab;
         page = target;
         historyDelay.Stop();
-        historyMatches.Clear();
-        historyQuery="";
-        PageQuery.PlaceholderText=target.Method=="History"?"搜索已加载的观看历史":"搜索本页已加载的内容";
+        changingHistorySearch=true;
+        PageQuery.PlaceholderText=target.Method=="History"?"搜索最近看过的作品（回车）":"搜索本页已加载的内容";
         UserResults.Visibility=Show(target.Method=="SearchUsers");
         ClosePageSearch();
+        Tiles.ItemsSource=items;
+        MatchCount.Text="";
         PageFind.Visibility=Show(!target.IsSearch);
+        if(target.Method=="History" && target.Keyword.Length>0)
+        {
+            PageQuery.Text=target.Keyword;
+            BeginPageFind(PageFind,new RoutedEventArgs());
+            MatchCount.Text="最近看过";
+        }
+        changingHistorySearch=false;
         ResizeTiles(Tiles.ActualWidth);
         TitleBack.IsEnabled = history.Count > 0;
         busy = false;
@@ -791,7 +799,9 @@ public sealed partial class MainWindow : Window
                 UpdateNavigationButtons();
                 WarmNeighbors();
             }
-            if (items.Count == 0)
+            if(items.Count==0 && p.Method=="History" && p.Keyword.Length>0)
+                NoResults("最近看过的作品中没有匹配结果","请换个关键词，或清空搜索查看观看历史。");
+            else if (items.Count == 0)
                 NoResults(p.Method=="Local"?"还没有本地视频":"暂无内容", p.Method=="Local"?"选择一个包含视频的文件夹，或切换分类。":"试试刷新或切换分类。");
             else if (before==0 && p.Method=="SearchUsers") UserResults.ScrollIntoView(items[0]);
             else if (before==0) Tiles.ScrollIntoView(items[0]);
@@ -912,52 +922,55 @@ public sealed partial class MainWindow : Window
         foreach(var child in ProfileActions.Children)
             if(child is Button button) button.Visibility=Visibility.Visible;
     }
-    void EndPageFind(object sender,RoutedEventArgs args)=>ClosePageSearch();
+    bool changingHistorySearch;
+    void EndPageFind(object sender,RoutedEventArgs args)
+    {
+        if(page.Method=="History" && page.Keyword.Length>0)
+            Navigate(page with { Keyword="" },false);
+        else ClosePageSearch();
+    }
     void PageQueryKey(object sender,KeyRoutedEventArgs e)
     {
+        if(page.Method=="History" && e.Key==Windows.System.VirtualKey.Enter)
+        {
+            e.Handled=true;
+            var term=PageQuery.Text.Trim();
+            if(term!=page.Keyword) Navigate(page with { Keyword=term },false);
+            return;
+        }
         if(e.Key==Windows.System.VirtualKey.Escape){ EndPageFind(sender,e); e.Handled=true; }
     }
     readonly DispatcherTimer historyDelay=new();
     ScrollViewer? historyScroll;
-    readonly System.Collections.ObjectModel.ObservableCollection<Card> historyMatches=new();
-    string historyQuery="";
-    int historyChecked;
     void QueueHistoryPage()
     {
         historyDelay.Stop();
         if(page.Method!="History" || busy || !hasMore || items.Count==0 ||
-            !string.IsNullOrWhiteSpace(PageQuery.Text)) return;
+            PageQuery.Text.Trim()!=page.Keyword) return;
         historyDelay.Interval=TimeSpan.FromMilliseconds(250);
         historyDelay.Start();
     }
     void PageQueryChanged(object sender,TextChangedEventArgs args)
     {
+        if(changingHistorySearch || Tiles==null) return;
+        if(page.Method=="History")
+        {
+            if(PageQuery.Text.Length==0 && page.Keyword.Length>0)
+            {
+                Navigate(page with { Keyword="" },false);
+                return;
+            }
+            MatchCount.Text=PageQuery.Text.Trim()!=page.Keyword?"按回车搜索":page.Keyword.Length>0?"最近看过":"";
+            QueueHistoryPage();
+            return;
+        }
         FilterTiles();
-        QueueHistoryPage();
     }
     void FilterTiles()
     {
-        if(Tiles==null || MatchCount==null) return;
+        if(Tiles==null || MatchCount==null || page.Method=="History") return;
         var query=PageQuery.Text.Trim();
-        if(query.Length==0){Tiles.ItemsSource=items;MatchCount.Text="";historyQuery="";historyMatches.Clear();return;}
-        if(page.Method=="History")
-        {
-            if(historyQuery!=query || historyChecked>items.Count)
-            {
-                historyQuery=query;
-                historyChecked=0;
-                historyMatches.Clear();
-            }
-            while(historyChecked<items.Count)
-            {
-                var card=items[historyChecked++];
-                if(string.Join(" ",card.Title,card.Subtitle,card.Video?.Author).Contains(query,StringComparison.OrdinalIgnoreCase))
-                    historyMatches.Add(card);
-            }
-            if(!ReferenceEquals(Tiles.ItemsSource,historyMatches)) Tiles.ItemsSource=historyMatches;
-            MatchCount.Text=$"{historyMatches.Count} / {items.Count} 项";
-            return;
-        }
+        if(query.Length==0){Tiles.ItemsSource=items;MatchCount.Text="";return;}
         var matches=items.Where(c=>string.Join(" ",c.Title,c.Subtitle,c.User?.Handle,c.User?.Signature,c.Video?.Author)
             .Contains(query,StringComparison.OrdinalIgnoreCase)).ToList();
         Tiles.ItemsSource=matches;
