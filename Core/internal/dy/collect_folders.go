@@ -15,32 +15,36 @@ type CollectFolder struct {
 	} `json:"collects_cover"`
 }
 
+type collectFolderPage struct {
+	Code    *int            `json:"status_code"`
+	Folders []CollectFolder `json:"collects_list"`
+	Cursor  json.Number     `json:"cursor"`
+	More    json.RawMessage `json:"has_more"`
+}
+
+func (p collectFolderPage) code() int {
+	if p.Code == nil {
+		return 0 // checked separately to distinguish a missing status from success
+	}
+	return *p.Code
+}
+
 func (c *Client) CollectFolders() ([]CollectFolder, error) {
 	const path = "/aweme/v1/web/collects/list/"
 	var folders []CollectFolder
 	seen := map[string]bool{}
 	for cursor := "0"; ; {
 		q := url.Values{"cursor": {cursor}, "count": {"20"}}
-		b, err := c.call("GET", path, q.Encode(), "")
+		var r collectFolderPage
+		err := c.accountList(path, q.Encode(), "", &r)
+		if r.code() == 8 {
+			return nil, ErrNeedLogin
+		}
 		if err != nil {
-			return nil, err
-		}
-		var r struct {
-			Code    *int            `json:"status_code"`
-			Folders []CollectFolder `json:"collects_list"`
-			Cursor  json.Number     `json:"cursor"`
-			More    json.RawMessage `json:"has_more"`
-		}
-		if err := json.Unmarshal(b, &r); err != nil {
 			return nil, fmt.Errorf("读取收藏夹：%w", err)
 		}
-		switch {
-		case r.Code == nil:
+		if r.Code == nil {
 			return nil, fmt.Errorf("读取收藏夹：抖音响应缺少状态码")
-		case *r.Code == 8:
-			return nil, ErrNeedLogin
-		case *r.Code != 0:
-			return nil, fmt.Errorf("读取收藏夹：抖音返回状态 %d", *r.Code)
 		}
 		for _, folder := range r.Folders {
 			if folder.ID != "" && folder.Name != "" && !seen[folder.ID] {
@@ -63,7 +67,7 @@ func (c *Client) CreateCollectFolder(name string, public bool) (CollectFolder, e
 	// A lost response to creation must not create a second folder on retry.
 	b, err := c.sendResult(writeHost+"/aweme/v1/web/collects/maintain/", q.Encode(), "", form, 1, true, true)
 	if err != nil {
-		return CollectFolder{}, err
+		return CollectFolder{}, fmt.Errorf("创建收藏夹：%w", err)
 	}
 	var r struct {
 		Folder CollectFolder `json:"collects_info"`
@@ -95,5 +99,6 @@ func (c *Client) PutInCollectFolder(id string, folder CollectFolder, selected []
 		selection.WriteString("&move_collects_list=")
 		selection.WriteString(url.QueryEscape(id))
 	}
-	return c.post("/aweme/v1/web/collects/video/move/", query+selection.String(), "", form)
+	// A rejected or ambiguous move must not be submitted again automatically.
+	return c.send("/aweme/v1/web/collects/video/move/", query+selection.String(), "", form, 1)
 }

@@ -185,7 +185,7 @@ public sealed partial class MainWindow
                 }
                 catch (ApiException e)
                 {
-                    throw new ApiException($"作品已收藏，已加入 {complete}/{chosen.Count} 个收藏夹。{e.Message}", e.Verify);
+                    throw new ApiException($"作品已收藏，已加入 {complete}/{chosen.Count} 个收藏夹。{e.Message}", e.Verify, e.NeedLogin);
                 }
             }
             Toast($"已加入 {complete} 个收藏夹");
