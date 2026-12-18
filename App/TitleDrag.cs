@@ -25,31 +25,6 @@ public sealed partial class MainWindow
             new(pointer.X-(int)Math.Round(width*Fraction), pointer.Y-Inset);
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WindowPlacement
-    {
-        public int Length, Flags, ShowCommand;
-        public PointInt32 MinPosition, MaxPosition;
-        public int Left, Top, Right, Bottom;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern bool GetWindowPlacement(nint hwnd, ref WindowPlacement placement);
-
-    private SizeInt32? fullscreenRestoreSize;
-
-    private void RememberFullscreenSize()
-    {
-        fullscreenRestoreSize=null;
-        if(AppWindow.Presenter is not OverlappedPresenter {State:OverlappedPresenterState.Maximized}) return;
-        // The fullscreen presenter can replace the maximized bounds. Only use the
-        // size of rcNormalPosition, since its origin is in workspace coordinates.
-        var placement=new WindowPlacement { Length=Marshal.SizeOf<WindowPlacement>() };
-        if(GetWindowPlacement(WinRT.Interop.WindowNative.GetWindowHandle(this),ref placement) &&
-           placement.Right>placement.Left && placement.Bottom>placement.Top)
-            fullscreenRestoreSize=new SizeInt32(placement.Right-placement.Left,placement.Bottom-placement.Top);
-    }
-
     private (uint Id, PointInt32 Start, TitleGrip Grip)? fullscreenGrip;
 
     private TitleGrip GrabTitle(PointInt32 point)
@@ -97,23 +72,18 @@ public sealed partial class MainWindow
         fullscreenGrip=null;
         e.Handled=true;
         ReleaseCapture();
-        var size=fullscreenRestoreSize;
-        RestorePresenter();
-        if(AppWindow.Presenter is OverlappedPresenter {State:OverlappedPresenterState.Maximized} restored)
-            restored.Restore();
+        RestorePresenter(dragging:true);
         LayoutPlayer();
         // Finish the presenter change before entering the modal Win32 move loop.
-        DispatcherQueue.TryEnqueue(()=>ContinueTitleDrag(grip.Grip,size,point));
+        DispatcherQueue.TryEnqueue(()=>ContinueTitleDrag(grip.Grip,point));
     }
 
-    private void ContinueTitleDrag(TitleGrip grip,SizeInt32? size,PointInt32 point)
+    private void ContinueTitleDrag(TitleGrip grip,PointInt32 point)
     {
         if(closing || current==null || mini || authActive ||
            AppWindow.Presenter is not OverlappedPresenter {State:OverlappedPresenterState.Restored}) return;
         if(GetCursorPos(out var latest)) point=latest;
-        var bounds=size ?? AppWindow.Size;
-        var origin=grip.Place(point,bounds.Width);
-        AppWindow.MoveAndResize(new RectInt32(origin.X,origin.Y,bounds.Width,bounds.Height));
+        AppWindow.Move(grip.Place(point,AppWindow.Size.Width));
         Root.UpdateLayout();
         if(GetAsyncKeyState(1)>=0) return; // Mouse released while restoring the presenter.
         // Continue the existing mouse gesture in the Windows move loop (including Snap).

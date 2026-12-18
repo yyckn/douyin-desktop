@@ -369,7 +369,8 @@ public sealed partial class MainWindow
         else RemoveWindowProperty(hwnd,"NonRudeHWND");
     }
 
-    void RestorePresenter()
+    bool fullscreenWasMaximized;
+    void RestorePresenter(bool dragging = false)
     {
         if (mini)
         {
@@ -384,6 +385,8 @@ public sealed partial class MainWindow
         {
             KeepTaskbarAboveWindow(true);
             AppWindow.SetPresenter(AppWindowPresenterKind.Default);
+            if (fullscreenWasMaximized && !dragging) ((OverlappedPresenter)AppWindow.Presenter).Maximize();
+            fullscreenWasMaximized = false;
         }
     }
 
@@ -423,11 +426,23 @@ public sealed partial class MainWindow
             {
                 if (kind==AppWindowPresenterKind.FullScreen)
                 {
-                    RememberFullscreenSize();
+                    // A maximized default presenter would reappear during a drag and
+                    // race the native move loop with a second frame change. Leave it
+                    // restored behind fullscreen so a drag only moves the window.
+                    var normal = (OverlappedPresenter)AppWindow.Presenter;
+                    fullscreenWasMaximized = normal.State == OverlappedPresenterState.Maximized;
+                    if (fullscreenWasMaximized) normal.Restore();
                     KeepTaskbarAboveWindow(false);
                 }
                 try { AppWindow.SetPresenter(kind); }
-                catch { KeepTaskbarAboveWindow(true); throw; }
+                catch
+                {
+                    KeepTaskbarAboveWindow(true);
+                    if (fullscreenWasMaximized && AppWindow.Presenter is OverlappedPresenter original)
+                        original.Maximize();
+                    fullscreenWasMaximized = false;
+                    throw;
+                }
             }
         }
         LayoutPlayer();
