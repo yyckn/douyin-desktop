@@ -124,7 +124,7 @@ public sealed partial class MainWindow
             if(System.Text.RegularExpressions.Regex.IsMatch(name,@"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)",System.Text.RegularExpressions.RegexOptions.IgnoreCase)) name="_"+name;
         }
         var job=new Transfer(this,key,folder.Path,name.Trim(),group,audio);
-        if (audio) job.Files.Add((audioSource,".m4a"));
+        if (audio) job.Files.Add((audioSource,AudioExport.Extension));
         else if(action=="coverDownload")
         {
             string url=new[]{v.Cover,v.Poster,v.WideCover}.FirstOrDefault(s=>!string.IsNullOrWhiteSpace(s))??"";
@@ -280,7 +280,7 @@ public sealed partial class MainWindow
                 var notifier=owner.notifier ?? throw new InvalidOperationException();
                 string Link(string action)=>Scheme+":"+Tag+":"+action;
                 var binding=new XElement("binding",new XAttribute("template","ToastGeneric"),
-                    new XElement("text",done||failed?state:audio?"下载音频":"下载作品"),new XElement("text",audio?name+".m4a":name));
+                    new XElement("text",done||failed?state:audio?"下载音频":"下载作品"),new XElement("text",audio?name+AudioExport.Extension:name));
                 if(!done && !failed)
                     binding.Add(new XElement("progress",new XAttribute("value","{value}"),
                         new XAttribute("status","{status}"),new XAttribute("valueStringOverride","{amount}")));
