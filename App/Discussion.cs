@@ -338,9 +338,12 @@ public sealed partial class MainWindow
             body.Children.Add(CommentLine(c, ct));
             if (c.Replies <= 0) return;
             var nested = new StackPanel { Spacing = 6, Margin = new(28, 5, 0, 0) };
-            var bar = new StackPanel { Spacing = 3, Margin = new(34, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+            var bar = new Grid { Margin = new(34, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+            bar.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+            bar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             var toggle = new Button { Style = (Style)Aside.Resources["DiscussionButton"] };
-            var more = new Button { Style = (Style)Aside.Resources["DiscussionButton"] };
+            var more = new Button { Style = (Style)Aside.Resources["DiscussionButton"], Margin = new(0, 0, 3, 0) };
+            Grid.SetColumn(toggle, 1);
             bar.Children.Add(more);
             bar.Children.Add(toggle);
             body.Children.Add(nested);
