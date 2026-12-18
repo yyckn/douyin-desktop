@@ -827,34 +827,10 @@ public sealed partial class PlayerView
         if(Math.Abs(peak.X/1000*duration-16)>1) throw new Exception("Incorrect danmaku peak");
         ClearHeat();
         if(HeatCurve.Visibility!=Visibility.Collapsed || HeatCurve.Data!=null) throw new Exception("Stale heat curve");
-        CheckAdDetection(first);
-    }
-
-    private void CheckAdDetection(Danmaku[] ordinary)
-    {
-        static Danmaku Line(int second,string text) => new(){At=second*1_000_000_000L,Text=text};
-        var detector=new AdDetector(new Video { Desc="测试 #转转二手机" });
-        detector.Replace(0,[Line(29,"跳过"),Line(31,"你赞没了")]);
-        if(detector.Detect(90).Length!=0) throw new Exception("Tag and sparse comments skipped");
-        detector.Replace(32_000_000_000,[Line(33,"转转")]);
-        if(detector.Detect(90) is not [{ Start:27.5, End:37 }]) throw new Exception("Missed cross-window burst");
-        detector.Replace(32_000_000_000,[]);
-        if(detector.Detect(90).Length!=0) throw new Exception("Stale ad after comment replacement");
-        detector=new AdDetector(new Video());
-        detector.Replace(0,Enumerable.Range(5,9).Select(i=>Line(i,"打人了")).ToArray());
-        if(detector.Detect(90).Length!=0) throw new Exception("Generic reactions treated as advertising");
-        detector.Replace(0,[Line(12,"广告"),Line(14,"撤回一个赞"),Line(15,"有杀气"),Line(17,"跳过"),Line(20,"爱回收")]);
-        if(detector.Detect(90).Length!=1) throw new Exception("Missed untagged ad burst");
         ShowDanmakuHeat=false;
-        SmartSkipAds=true;
-        adDetector=new AdDetector(new Video {Chapters=[
-            new(){At=10_000_000_000,Title="广告"},new(){At=25_000_000_000,Title="回到正片"}]});
-        SetHeatWindow(0,[..ordinary,Line(12,"广告"),Line(14,"跳过"),Line(16,"有杀气")]);
-        if(HeatCurve.Visibility!=Visibility.Collapsed || adSegments is not [{ Start:10, End:25 }] ||
-            ThinAdBands.Children.Count!=1) throw new Exception("Chapter bounds or heat visibility incorrect");
-        ClearHeat();
-        if(adSegments.Length!=0 || ThinAdBands.Children.Count!=0) throw new Exception("Stale ad markers");
-        SmartSkipAds=false;
+        SetHeatWindow(0,[..first,..first]);
+        if(HasHeatWindow(0) || HeatCurve.Visibility!=Visibility.Collapsed)
+            throw new Exception("Disabled heat curve still collected data");
         ShowDanmakuHeat=true;
     }
 

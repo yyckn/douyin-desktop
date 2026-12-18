@@ -8,8 +8,6 @@ public sealed partial class PlayerView
 {
     private const int MinimumHeatComments = 30;
     internal bool ShowDanmakuHeat { get; set; } = true;
-    internal bool SmartSkipAds { get; set; }
-    internal bool NeedsTimelineScan => ShowDanmakuHeat || SmartSkipAds;
     // Replace a window on replay or seek. Only timestamps are needed for the graph.
     private readonly Dictionary<long, double[]> heatWindows = new();
 
@@ -17,18 +15,15 @@ public sealed partial class PlayerView
 
     internal void SetHeatWindow(long start, Danmaku[] lines)
     {
-        if (!NeedsTimelineScan) return;
-        heatWindows[start] = ShowDanmakuHeat
-            ? lines.Where(line => line.At >= start && !string.IsNullOrWhiteSpace(line.Text))
-                   .Select(line => line.At / Nanoseconds).ToArray()
-            : [];
-        RedrawHeat(adDetector?.Replace(start, lines) == true);
+        if (!ShowDanmakuHeat) return;
+        heatWindows[start] = lines.Where(line => line.At >= start && !string.IsNullOrWhiteSpace(line.Text))
+                                  .Select(line => line.At / Nanoseconds).ToArray();
+        RedrawHeat();
     }
 
     private void ClearHeat()
     {
         heatWindows.Clear();
-        ClearAdSegments();
         SetHeatCurve(null);
     }
 
@@ -42,9 +37,8 @@ public sealed partial class PlayerView
         UpdateRailInset();
     }
 
-    private void RedrawHeat(bool adsChanged = false)
+    private void RedrawHeat()
     {
-        if (adDetector != null && (adsChanged || duration != adDuration)) UpdateAdSegments();
         if (!ShowDanmakuHeat || duration <= 0 || !double.IsFinite(duration) || Album || LiveNow ||
             heatWindows.Values.Sum(times => times.Length) < MinimumHeatComments)
         {

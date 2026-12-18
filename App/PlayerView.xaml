@@ -255,10 +255,8 @@
                 </StackPanel>
             </Grid>
         </Grid>
-        <Grid x:Name="ThinTrack" VerticalAlignment="Bottom" Height="3" Visibility="Collapsed" IsHitTestVisible="False">
-            <ProgressBar x:Name="ThinProgress" Maximum="1" Height="3" AutomationProperties.AccessibilityView="Raw"/>
-            <Grid x:Name="ThinAdBands"/>
-        </Grid>
+        <ProgressBar x:Name="ThinProgress" VerticalAlignment="Bottom" Maximum="1" Height="3"
+                     AutomationProperties.AccessibilityView="Raw" Visibility="Collapsed" IsHitTestVisible="False"/>
 
         <Border x:Name="Preview" Visibility="Collapsed" IsHitTestVisible="False" VerticalAlignment="Bottom"
                 HorizontalAlignment="Left" Background="#F21B1B1D" Padding="6" CornerRadius="7"

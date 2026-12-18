@@ -61,7 +61,6 @@ public sealed partial class PlayerView : UserControl
     {
         Stop();
         current = video;
-        if (SmartSkipAds && !video.Local && !Album && !LiveNow) adDetector = new AdDetector(video);
         playbackTrace = trace;
         mpvSelected=UseMpv && !Album && !LiveNow && video.ReplayAudioURLs.Length==0 && MpvBridge.Available;
         DiagnosticsLog.Log($"play.engine play={trace} selected={(UseMpv?"libmpv":"windows")} actual={(mpvSelected?"libmpv":"windows")}");
@@ -498,7 +497,6 @@ public sealed partial class PlayerView : UserControl
 
     private void Finish()
     {
-        handledAds.Clear();
         if (AutoNext && !SwipeActive)
         {
             Pause(true);
@@ -625,7 +623,6 @@ public sealed partial class PlayerView : UserControl
                 bufferingSince=0;
             }
         }
-        if (!dragging && !seekPending) SkipAdIfNeeded();
         if (!dragging) Progress();
         watchTime += delta;
         if (!watched && watchTime >= 2)
@@ -657,13 +654,7 @@ public sealed partial class PlayerView : UserControl
         ShowChrome();
     }
 
-    public void Seek(double seconds)
-    {
-        // A deliberate seek into a marked segment lets the viewer watch it.
-        foreach (var ad in adSegments)
-            if (ad.Contains(seconds)) handledAds.Add(ad);
-        Seek(seconds, 0);
-    }
+    public void Seek(double seconds) => Seek(seconds, 0);
 
     private void Seek(double seconds, int photoDirection)
     {
