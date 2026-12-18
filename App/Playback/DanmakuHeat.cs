@@ -6,7 +6,7 @@ namespace MyDouyin;
 
 public sealed partial class PlayerView
 {
-    private const int MinimumHeatComments = 30;
+    private const double MinimumHeatCommentsPerSecond = 0.3;
     internal bool ShowDanmakuHeat { get; set; } = true;
     // Replace a window on replay or seek. Only timestamps are needed for the graph.
     private readonly Dictionary<long, double[]> heatWindows = new();
@@ -40,7 +40,7 @@ public sealed partial class PlayerView
     private void RedrawHeat()
     {
         if (!ShowDanmakuHeat || duration <= 0 || !double.IsFinite(duration) || Album || LiveNow ||
-            heatWindows.Values.Sum(times => times.Length) < MinimumHeatComments)
+            heatWindows.Values.Sum(times => times.Length) / duration < MinimumHeatCommentsPerSecond)
         {
             SetHeatCurve(null);
             return;
@@ -58,7 +58,7 @@ public sealed partial class PlayerView
             counts[Math.Min(bins - 1, (int)(time / duration * bins))]++;
             total++;
         }
-        if (total < MinimumHeatComments) { SetHeatCurve(null); return; }
+        if (total / duration < MinimumHeatCommentsPerSecond) { SetHeatCurve(null); return; }
 
         // Smooth the histogram with a five-tap kernel. The extra endpoints
         // are on the baseline so the fill closes without a visible bottom stroke.

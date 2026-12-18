@@ -813,21 +813,30 @@ public sealed partial class PlayerView
 {
     internal void CheckHeatCurve()
     {
-        duration=64;
-        var first=Enumerable.Range(0,MinimumHeatComments-1)
+        duration=60;
+        var first=Enumerable.Range(0,17)
             .Select(_=>new Danmaku{At=16_000_000_000,Text="峰值"}).ToArray();
         SetHeatWindow(0,first);
         SetHeatWindow(0,first);
         if(HeatCurve.Visibility!=Visibility.Collapsed) throw new Exception("Repeated window counted twice");
+        SetHeatWindow(32_000_000_000,[new Danmaku{At=60_000_000_000,Text="越界"}]);
+        if(HeatCurve.Visibility!=Visibility.Collapsed) throw new Exception("Out-of-range comment affected density");
         SetHeatWindow(32_000_000_000,[new Danmaku{At=48_000_000_000,Text="测试"}]);
         if(HeatCurve.Visibility!=Visibility.Visible || HeatCurve.Data is not PathGeometry geometry ||
             Math.Abs(HeatCurve.Fill.Opacity-.3)>.001 || HeatBase.Color.A!=0)
             throw new Exception("Missing heat curve or gradient");
         var peak=geometry.Figures[0].Segments.Cast<BezierSegment>().MinBy(s=>s.Point3.Y)!.Point3;
         if(Math.Abs(peak.X/1000*duration-16)>1) throw new Exception("Incorrect danmaku peak");
+        duration=60.1;
+        RedrawHeat();
+        if(HeatCurve.Visibility!=Visibility.Collapsed) throw new Exception("Rounded up a density below 0.3");
+        duration=120;
+        SetHeatWindow(0,[..first,..first]);
+        if(HeatCurve.Visibility!=Visibility.Collapsed) throw new Exception("35 comments over 120 seconds should be hidden");
         ClearHeat();
         if(HeatCurve.Visibility!=Visibility.Collapsed || HeatCurve.Data!=null) throw new Exception("Stale heat curve");
         ShowDanmakuHeat=false;
+        duration=60;
         SetHeatWindow(0,[..first,..first]);
         if(HasHeatWindow(0) || HeatCurve.Visibility!=Visibility.Collapsed)
             throw new Exception("Disabled heat curve still collected data");
