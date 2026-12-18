@@ -95,8 +95,15 @@
     <NavigationViewItem Content="观看历史" Tag="History"><NavigationViewItem.Icon><FontIcon Glyph="&#xE81C;"/></NavigationViewItem.Icon></NavigationViewItem>
    </NavigationView.MenuItems>
    <NavigationView.FooterMenuItems>
-    <NavigationViewItem x:Name="UpdateEntry" Content="检测到新版本" SelectsOnInvoked="False" Visibility="Collapsed">
+    <NavigationViewItem x:Name="UpdateEntry" SelectsOnInvoked="False" Visibility="Collapsed" HorizontalContentAlignment="Stretch">
      <NavigationViewItem.Icon><FontIcon Glyph="&#xE895;"/></NavigationViewItem.Icon>
+     <Grid ColumnDefinitions="*,Auto">
+      <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+       <TextBlock x:Name="UpdateStatus" Text="发现新版本"/>
+      </Viewbox>
+      <TextBlock x:Name="UpdatePercent" Grid.Column="1" Margin="4,0,0,0" FontSize="12"
+                 FontWeight="SemiBold" VerticalAlignment="Center" Visibility="Collapsed"/>
+     </Grid>
     </NavigationViewItem>
    </NavigationView.FooterMenuItems>
    <Grid x:Name="Workspace" CornerRadius="12,0,0,0" BorderThickness="1,1,0,0"

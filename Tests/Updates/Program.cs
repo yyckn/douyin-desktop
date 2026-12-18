@@ -26,7 +26,15 @@ var fallback=new UpdateSources(new HttpClient(new Mock((req,_)=>Task.FromResult(
     req.RequestUri!.AbsoluteUri==UpdateSources.Cnb+"updates/stable.json"
         ? new HttpResponseMessage { Content=new StringContent(signed) }
         : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)))));
-Check(await fallback.Find(true,default)==release);
+Check(await fallback.Find(true,UpdateOrigin.Github,default)==release);
+
+var hosts=new List<string>();
+var mirror=new UpdateSources(new HttpClient(new Mock((req,_)=>{
+    hosts.Add(req.RequestUri!.Host);
+    return Task.FromResult(new HttpResponseMessage{Content=new StringContent(signed)});
+})));
+Check(await mirror.Find(false,UpdateOrigin.Cnb,default)==release);
+Check(hosts.SequenceEqual(["cnb.cool"]));
 
 byte[] content=[1,2,3];
 release=release with{Size=3,Hash=Convert.ToHexString(SHA256.HashData(content))};
@@ -36,8 +44,9 @@ var github=new UpdateSources(new HttpClient(new Mock((req,_)=>Task.FromResult(ne
         assets=new[]{new {name=release.Name,browser_download_url=release.Github,size=3,digest="sha256:"+release.Hash}}
     }}))
 }))));
-Check(await github.Find(false,default)==null);
-Check(await github.Find(true,default)==(release with{Preview=true}));
+Check(await github.Find(false,UpdateOrigin.Github,default)==null);
+Check(await github.Find(true,UpdateOrigin.Github,default)==(release with{Preview=true}));
+Check(await github.Find(true,UpdateOrigin.Cnb,default)==(release with{Preview=true}));
 
 foreach(string reason in new[]{"timeout","tamper","truncated","unavailable"})
 {
@@ -56,7 +65,7 @@ foreach(string reason in new[]{"timeout","tamper","truncated","unavailable"})
     string file=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".tmp");
     try
     {
-        await sources.Download(release,1,file,new Progress<(string,long)>(),default);
+        await sources.Download(release,UpdateOrigin.Cnb,file,new Progress<(string,long)>(),default);
         Check(calls==2 && File.ReadAllBytes(file).SequenceEqual(content));
     }
     finally { File.Delete(file); }

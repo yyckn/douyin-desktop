@@ -160,9 +160,9 @@ public sealed partial class MainWindow
     void RequireVerification()
     {
         if (closing || authActive) return;
-        if (!prefs.AutoVerification || Environment.TickCount64 < nextAutomaticVerification)
+        if (Environment.TickCount64 < nextAutomaticVerification)
         {
-            DiagnosticsLog.Log($"verification.prompt mode={(prefs.AutoVerification?"cooldown":"manual")}");
+            DiagnosticsLog.Log("verification.prompt mode=cooldown");
             return;
         }
         DiagnosticsLog.Log("verification.prompt mode=auto");
@@ -324,7 +324,7 @@ public sealed partial class MainWindow
             Text=title, Style=(Style)Application.Current.Resources[first?"TitleTextBlockStyle":"BodyStrongTextBlockStyle"],
             Margin=new(0,first?0:21,0,10)
         });
-        void Row(string icon,string label,string hint,FrameworkElement control)
+        void Row(string icon,string label,string hint,FrameworkElement control,TextBlock? description=null)
         {
             var layout = new Grid {ColumnSpacing=15,Padding=new(16,12,16,12),MinHeight=64};
             layout.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
@@ -332,7 +332,15 @@ public sealed partial class MainWindow
             layout.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
             var copy=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Spacing=3};
             copy.Children.Add(new TextBlock{ Text=label,TextWrapping=TextWrapping.Wrap });
-            if (hint!="") copy.Children.Add(new TextBlock{ Text=hint, FontSize=12,Opacity=.7,TextWrapping=TextWrapping.Wrap });
+            if (hint!="")
+            {
+                description??=new TextBlock();
+                description.Text=hint;
+                description.FontSize=12;
+                description.Opacity=.7;
+                description.TextWrapping=TextWrapping.Wrap;
+                copy.Children.Add(description);
+            }
             layout.Children.Add(new FontIcon{Glyph=icon,FontSize=19});
             Grid.SetColumn(copy,1);
             Grid.SetColumn(control,2);
@@ -386,7 +394,7 @@ public sealed partial class MainWindow
             prefs.Save();
             ApplyUiFont();
         };
-        Row("\uE8D2","界面字体","选择本机已安装的字体，部分控件重启后生效。",fonts);
+        Row("\uE8D2","界面字体","部分区域的字体将在重启软件后生效。",fonts);
         var edit=new Button { Content=new StackPanel
         {
             Orientation=Orientation.Horizontal, Spacing=8,
@@ -395,7 +403,6 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(edit,"编辑导航栏显示的内容");
         edit.Click+=(_,_)=>Run(Customize);
         Row("\uE700","导航栏显示的内容","",edit);
-        Row("\uE72E","自动弹出安全验证","关闭后可通过「去验证」或「管理账号 → 账号验证」手动打开。",Toggle(prefs.AutoVerification,x=>prefs.AutoVerification=x));
         Heading("播放");
         bool hasMpv=MpvBridge.Available;
         var engine=new ComboBox { ItemsSource=new[]{"libmpv（高性能）","Windows原生（兼容性好）"},
@@ -407,7 +414,7 @@ public sealed partial class MainWindow
             prefs.Save();
         };
         Row("\uE714","播放引擎",hasMpv
-            ? "下次打开视频时生效。直播、图文和独立音轨回放使用 Windows 原生引擎。"
+            ? "将在下次重启软件后生效，部分直播、图文、音频仍然会使用 Windows 原生引擎。"
             : "当前安装未包含 libmpv 组件。",engine);
         var backdrop=new ComboBox { ItemsSource=new[]{"黑色","Mica Alt（云母）","封面模糊"},
             SelectedIndex=Math.Clamp(prefs.PlayerBackground,0,2), MinWidth=144 };
@@ -433,7 +440,7 @@ public sealed partial class MainWindow
         Row("\uE7F4","默认分辨率","没有所选分辨率时，自动选择较低的可用分辨率。",quality);
         Row("\uE714","跳过直播","推荐、精选和关注中只显示非直播作品。",Toggle(prefs.SkipLive,x=>prefs.SkipLive=x));
         Row("\uE823","记住播放进度","在本机保存最近 200 条进度，仅从观看历史打开时续播。",Toggle(prefs.Resume,x=>{prefs.Resume=x;if(!x)prefs.Positions.Clear();}));
-        Row("\uE81C","同步观看历史","已登录时，观看满两秒后更新抖音账号的历史。",Toggle(prefs.Record,x=>prefs.Record=x));
+        Row("\uE81C","同步观看历史","登录后视频观看时长满2秒，将同步抖音账号的云端观看历史。",Toggle(prefs.Record,x=>prefs.Record=x));
         var shortcutLink=new Button
         {
             HorizontalAlignment=HorizontalAlignment.Stretch,
@@ -459,44 +466,44 @@ public sealed partial class MainWindow
         var silent=Toggle(prefs.SilentUpdates,x=>{
             prefs.SilentUpdates=x;
             if(prefs.CheckUpdates) prefs.SilentUpdatesCustomized=true;
-            if(x && available is {} candidate) Run(()=>InstallUpdate(candidate));
+            pendingAutoUpdate=x && available!=null;
+            StartPendingUpdate();
         });
         silent.IsEnabled=prefs.CheckUpdates;
-        Row("\uE895","自动检查更新","启动时检查 GitHub，连接失败时使用 CNB 签名清单。",Toggle(prefs.CheckUpdates,x=>{
+        Row("\uE895","自动检查更新","",Toggle(prefs.CheckUpdates,x=>{
             prefs.CheckUpdates=x;
             silent.IsEnabled=x;
             if(!x) silent.IsOn=false;
             else _=CheckRelease(false);
         }));
-        Row("\uE7C3","接收预览版更新","包括 GitHub 标记为 Pre-release 的版本。",Toggle(prefs.PreviewUpdates,x=>{
-            prefs.PreviewUpdates=x;
-            generation++;
-            available=null;
-            UpdateEntry.Visibility=Visibility.Collapsed;
-            if(prefs.CheckUpdates) _=CheckRelease(false);
-        }));
-        Row("\uE896","静默自动更新","后台下载并安装，重启应用后生效。",silent);
-        var sourceBox=new ComboBox{ItemsSource=new[]{"自动选择","CNB 国内镜像","GitHub 官方源"},
-            SelectedIndex=Math.Clamp(prefs.UpdateSource,0,2),MinWidth=160};
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(sourceBox,"更新下载源");
+        var sourceBox=new ComboBox{ItemsSource=new[]{"CNB 国内镜像","Github Release"},
+            SelectedIndex=prefs.UpdateSource==UpdateOrigin.Github?1:0,MinWidth=160};
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(sourceBox,"更新源");
         sourceBox.SelectionChanged+=(_,_)=>{
             if(sourceBox.SelectedIndex<0)return;
-            prefs.UpdateSource=sourceBox.SelectedIndex;
+            prefs.UpdateSource=sourceBox.SelectedIndex==1?UpdateOrigin.Github:UpdateOrigin.Cnb;
             prefs.Save();
+            UpdateChannelChanged();
         };
-        Row("\uE774","更新下载源","自动选择时先测速。下载失败时会尝试另一个来源。",sourceBox);
-        Row("\uE72C","当前版本 "+CurrentBuild,"检查可用版本。",ActionButton("检查更新",()=>Run(()=>CheckRelease(true))));
+        Row("\uE774","更新源","",sourceBox);
+        Row("\uE7C3","接收预览版更新","",Toggle(prefs.PreviewUpdates,x=>{
+            prefs.PreviewUpdates=x;
+            UpdateChannelChanged();
+        }));
+        Row("\uE896","自动下载更新","应用在前台时将自动下载新版本并安装，安装完成后将在下次重启自动生效新版本。",silent);
+        lastCheckHint=new TextBlock();
+        Row("\uE72C","立即检查更新",LastCheckLabel,ActionButton("检查更新",()=>Run(()=>CheckRelease(true))),lastCheckHint);
         Heading("关于");
+        Row("\uE946","抖音 Desktop",$"版本号 v{CurrentBuild}",ActionButton("开源许可",()=>Run(async ()=>
+        {
+            var txt = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"NOTICE"));
+            await new ContentDialog{XamlRoot=Root.XamlRoot,Title="开源许可",Content=new ScrollViewer{MaxHeight=460,Content=new TextBlock{Text=txt,TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true}},CloseButtonText="关闭"}.ShowAsync();
+        })));
         Row("\uE9D9","诊断日志","仅保存在本机，记录播放、评论和请求耗时及错误状态。保留最近约 4 MB。",ActionButton("打开日志文件夹",()=>Run(async ()=>
         {
             Directory.CreateDirectory(DiagnosticsLog.Folder);
             var folder=await Windows.Storage.StorageFolder.GetFolderFromPathAsync(DiagnosticsLog.Folder);
             if(!await Windows.System.Launcher.LaunchFolderAsync(folder)) Toast("无法打开日志文件夹");
-        })));
-        Row("\uE946","抖音 Desktop","独立第三方抖音客户端，基于 margbug01/MyDouyin 的原生服务。",ActionButton("开源许可",()=>Run(async ()=>
-        {
-            var txt = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"NOTICE"));
-            await new ContentDialog{XamlRoot=Root.XamlRoot,Title="开源许可",Content=new ScrollViewer{MaxHeight=460,Content=new TextBlock{Text=txt,TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true}},CloseButtonText="关闭"}.ShowAsync();
         })));
     }
     async Task Customize()

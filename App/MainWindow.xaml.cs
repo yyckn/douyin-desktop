@@ -15,6 +15,7 @@ public sealed partial class MainWindow : Window
 {
     OfficialAccount account;
     readonly Preferences prefs = Preferences.Read();
+    readonly bool useMpvAtStartup;
     readonly ObservableCollection<Card> items = [];
     readonly Stack<Route> history = new();
     readonly HashSet<string> seen = [];
@@ -278,6 +279,7 @@ public sealed partial class MainWindow : Window
     static extern uint GetDpiForWindow(nint hwnd);
     public MainWindow()
     {
+        useMpvAtStartup=prefs.UseMpv;
         InitializeComponent();
         if (prefs.StartPageVersion < 1)
         {
@@ -364,7 +366,8 @@ public sealed partial class MainWindow : Window
         Root.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler(OnKeyUp), true);
         Activated += (_,e) =>
         {
-            if (e.WindowActivationState != WindowActivationState.Deactivated) return;
+            updateWindowActive=e.WindowActivationState != WindowActivationState.Deactivated;
+            if (updateWindowActive) { StartPendingUpdate(); return; }
             heldKey = VirtualKey.None;
             player?.ReleaseBoost(true);
         };
@@ -515,7 +518,12 @@ public sealed partial class MainWindow : Window
 
     void NavInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
-        if(args.InvokedItemContainer==UpdateEntry){ Run(AskUpdate); return; }
+        if(args.InvokedItemContainer==UpdateEntry)
+        {
+            if(installed!=null) LaunchInstalledUpdate();
+            else Run(AskUpdate);
+            return;
+        }
         if (args.IsSettingsInvoked) Navigate(new("Settings", "设置"));
         else if (args.InvokedItemContainer is NavigationViewItem n)
         {

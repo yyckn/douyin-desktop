@@ -55,7 +55,6 @@ internal sealed class Preferences
 {
     public Dictionary<string,string> Accounts { get; set; } = new() { [""] = "默认账号" };
     public Dictionary<string,string> AccountAvatars { get; set; } = [];
-    public bool AutoVerification { get; set; } = true;
     public bool UseMpv { get; set; } = true;
     public int PlayerBackground { get; set; }
     public string DoubleTapAction { get; set; } = "点赞";
@@ -68,7 +67,8 @@ internal sealed class Preferences
     public string UiFont {get;set;} = "";
     public int Theme { get; set; }
     public bool CheckUpdates { get; set; } = true;
-    public int UpdateSource { get; set; }
+    public UpdateOrigin UpdateSource { get; set; } = UpdateOrigin.Cnb;
+    public DateTimeOffset? LastUpdateCheck { get; set; }
     public bool PreviewUpdates { get; set; }
     public bool SilentUpdates { get; set; } = true;
     public int UpdateSettingsVersion { get; set; }
@@ -97,6 +97,7 @@ internal sealed class Preferences
             App.Report(e);
             return new() { CheckUpdates=false, SilentUpdates=false, UpdateSettingsVersion=1 };
         }
+        if (prefs.UpdateSource != UpdateOrigin.Github) prefs.UpdateSource=UpdateOrigin.Cnb;
         // Older builds saved the default false without tracking an explicit choice.
         if (prefs.UpdateSettingsVersion < 1)
         {

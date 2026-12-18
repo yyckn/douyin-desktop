@@ -127,7 +127,7 @@ public sealed partial class MainWindow
             PlayerSlot.SizeChanged += (_, _) => SizePlaybackTitle();
             PlayerSlot.Content = player;
         }
-        player.UseMpv=prefs.UseMpv;
+        player.UseMpv=useMpvAtStartup;
         player.DoubleTapAction=prefs.DoubleTapAction;
         player.SetOrderContext(CanReverse);
         TitleBack.IsEnabled = true;

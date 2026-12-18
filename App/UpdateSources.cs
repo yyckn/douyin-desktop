@@ -5,6 +5,9 @@ using System.Text.RegularExpressions;
 
 namespace MyDouyin;
 
+// Keep the numeric preferences used by earlier builds.
+internal enum UpdateOrigin { Cnb=1, Github=2 }
+
 internal sealed record Release(Version Number,string Tag,string Name,long Size,string Hash,bool Preview)
 {
     public string Github => $"https://github.com/yyckn/douyin-desktop/releases/download/{Tag}/{Name}";
@@ -69,7 +72,8 @@ internal sealed class UpdateSources(HttpClient http)
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(7));
         using var request=new HttpRequestMessage(HttpMethod.Get,url);
-        request.Headers.UserAgent.ParseAdd("Douyin-Desktop/1.0");
+        request.Headers.UserAgent.ParseAdd("Douyin-Desktop/"+typeof(UpdateSources).Assembly.GetName().Version!.ToString(3));
+        request.Headers.CacheControl=new(){NoCache=true};
         using var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         await response.Content.LoadIntoBufferAsync(url==Github ? 8*1024*1024 : 8192,timeout.Token).ConfigureAwait(false);
@@ -77,11 +81,20 @@ internal sealed class UpdateSources(HttpClient http)
         return url==Github ? ReadGithub(json.RootElement,preview) : VerifyManifest(json.RootElement,preview);
     }
 
-    public async Task<Release?> Find(bool preview,CancellationToken token)
+    public async Task<Release?> Find(bool preview,UpdateOrigin source,CancellationToken token)
     {
-        // Prefer GitHub when available so a withdrawn release isn't installed from a stale mirror.
-        try { return await Query(Github,preview,token).ConfigureAwait(false); }
-        catch(Exception ex) when(!token.IsCancellationRequested){Debug.WriteLine(ex.Message);}
+        Task<Release?> Read(UpdateOrigin origin) => origin==UpdateOrigin.Github
+            ? Query(Github,preview,token) : ReadMirror(preview,token);
+        try { return await Read(source).ConfigureAwait(false); }
+        catch(Exception ex) when(!token.IsCancellationRequested)
+        {
+            Debug.WriteLine(ex.Message);
+            return await Read(source==UpdateOrigin.Github?UpdateOrigin.Cnb:UpdateOrigin.Github).ConfigureAwait(false);
+        }
+    }
+
+    async Task<Release?> ReadMirror(bool preview,CancellationToken token)
+    {
         var stable=await Query(Cnb+"updates/stable.json",false,token).ConfigureAwait(false);
         if(!preview)return stable;
         try
@@ -93,36 +106,9 @@ internal sealed class UpdateSources(HttpClient http)
         catch(Exception ex) when(!token.IsCancellationRequested){Debug.WriteLine(ex.Message);return stable;}
     }
 
-    async Task<bool> Probe(string url,CancellationToken token)
+    public async Task Download(Release release,UpdateOrigin preference,string file,IProgress<(string Source,long Bytes)> progress,CancellationToken token)
     {
-        try
-        {
-            using var request=new HttpRequestMessage(HttpMethod.Get,url);
-            request.Headers.Range=new(0,65535);
-            using var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            await using var input=await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-            await input.ReadExactlyAsync(new byte[65536],token).ConfigureAwait(false);
-            return true;
-        }
-        catch(Exception){return false;}
-    }
-
-    async Task<bool> PreferMirror(Release release,CancellationToken token)
-    {
-        using var probe=CancellationTokenSource.CreateLinkedTokenSource(token);
-        probe.CancelAfter(TimeSpan.FromSeconds(4));
-        var mirror=Probe(release.Mirror,probe.Token);
-        var github=Probe(release.Github,probe.Token);
-        var first=await Task.WhenAny(mirror,github).ConfigureAwait(false);
-        probe.Cancel();
-        bool succeeded=await first.ConfigureAwait(false);
-        return first==mirror ? succeeded : !succeeded;
-    }
-
-    public async Task Download(Release release,int preference,string file,IProgress<(string Source,long Bytes)> progress,CancellationToken token)
-    {
-        bool mirror=preference==1 || preference!=2 && await PreferMirror(release,token).ConfigureAwait(false);
+        bool mirror=preference!=UpdateOrigin.Github;
         for(int attempt=0;attempt<3;attempt++,mirror=!mirror)
         {
             token.ThrowIfCancellationRequested();

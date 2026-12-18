@@ -21,5 +21,5 @@ GitHub 是版本和源代码的主仓库，CNB 仅镜像公开安装包、校验
 - 本机使用 Windows CNG 非导出型 ECDSA P-256 用户密钥 `yyckn.douyin-desktop.release.v1`。公钥位于 `App/UpdateKey.txt`。换机器或重装系统前需规划密钥轮换。没有对应密钥时仍可构建，无法生成有效清单。不要把旧的 `update.json` 配给新安装包。
 - 1.3.0 在镜像上线前已发布，使用 `Packaging/update-1.3.0.json` 固定清单，不改动原发布附件。
 - GitHub Actions 使用仓库 Secret `CNB_RELEASE_TOKEN`，仅授予 `yyckn/douyin-desktop` 的 `repo-release:rw`。到期前在 CNB 续建同范围令牌，更新 Secret 后确认同步成功，再撤销旧令牌。切勿把令牌放进客户端或提交到仓库。
-- CNB 的 `updates` 是清单专用预发布标签，公开提供 `stable.json` 和首个预览版发布后的 `preview.json`。客户端先查 GitHub，连接失败才使用签名清单。下载源只影响安装包的获取顺序。
+- CNB 的 `updates` 是清单专用预发布标签，公开提供 `stable.json` 和首个预览版发布后的 `preview.json`。从 1.4.0 起，检查版本和下载都优先使用用户选择的更新源，默认使用 CNB，失败后尝试另一个源。CNB 的版本发现依赖签名清单，发布时务必上传对应的 `update.json`。
 - 本地回归检查可运行 `dotnet run --project Tests/Updates/Updates.csproj`。设置 `RELEASE_TAG` 环境变量后，运行 `node Packaging/Mirror.mjs --verify-only` 可下载并检查公开附件，不写入 CNB。
