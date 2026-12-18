@@ -358,6 +358,7 @@ public sealed partial class MainWindow
         Heading("更新");
         var silent=Toggle(prefs.SilentUpdates,x=>{
             prefs.SilentUpdates=x;
+            if(prefs.CheckUpdates) prefs.SilentUpdatesCustomized=true;
             if(x && available is {} candidate) Run(()=>InstallUpdate(candidate));
         });
         silent.IsEnabled=prefs.CheckUpdates;

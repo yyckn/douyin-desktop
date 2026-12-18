@@ -64,7 +64,9 @@ internal sealed class Preferences
     public int Theme { get; set; }
     public bool CheckUpdates { get; set; } = true;
     public bool PreviewUpdates { get; set; }
-    public bool SilentUpdates { get; set; }
+    public bool SilentUpdates { get; set; } = true;
+    public int UpdateSettingsVersion { get; set; }
+    public bool SilentUpdatesCustomized { get; set; }
     public bool SkipLive { get; set; }
     public bool Record { get; set; } = true;
     public bool Resume { get; set; } = true;
@@ -77,9 +79,26 @@ internal sealed class Preferences
     private static string FileName => Path.Combine(App.Folder, "settings.json");
     public static Preferences Read()
     {
-        try { if (File.Exists(FileName)) return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName)) ?? new(); }
-        catch (Exception e) when (e is IOException or JsonException) { }
-        return new();
+        Preferences prefs;
+        try
+        {
+            prefs = File.Exists(FileName)
+                ? JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName)) ?? new()
+                : new();
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        {
+            App.Report(e);
+            return new() { CheckUpdates=false, SilentUpdates=false, UpdateSettingsVersion=1 };
+        }
+        // Older builds saved the default false without tracking an explicit choice.
+        if (prefs.UpdateSettingsVersion < 1)
+        {
+            if (!prefs.SilentUpdatesCustomized) prefs.SilentUpdates=prefs.CheckUpdates;
+            prefs.UpdateSettingsVersion=1;
+            prefs.Save();
+        }
+        return prefs;
     }
     public void Save()
     {
