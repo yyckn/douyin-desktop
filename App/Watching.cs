@@ -314,30 +314,23 @@ public sealed partial class MainWindow
         bool full = AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
         bool fillContent = current != null;
         bool immersive = mini || full || clean;
-        Workspace.CornerRadius = immersive ? new(0) : new(12,0,0,0);
-        Workspace.BorderThickness = immersive ? new(0) : new(1,1,0,0);
-        // SystemBackdropElement needs its own clip inside the workspace border.
-        var radius = Math.Max(0, Workspace.CornerRadius.TopLeft - Workspace.BorderThickness.Left);
-        VideoMica.CornerRadius = new CornerRadius(radius,0,0,0);
         bool overlay = !mini && (fillContent || full || clean);
         if (immersive && Nav.IsPaneVisible)
         {
             paneWasOpen = Nav.IsPaneOpen;
             Nav.CompactPaneLength = 0;
-            Nav.IsPaneToggleButtonVisible = false;
             Nav.IsPaneVisible = false;
         }
         else if (!immersive && !Nav.IsPaneVisible)
         {
             Nav.IsPaneVisible = true;
-            Nav.IsPaneToggleButtonVisible = true;
             Nav.CompactPaneLength = 50;
             Nav.IsPaneOpen = paneWasOpen && Nav.DisplayMode == NavigationViewDisplayMode.Expanded;
         }
         Bar.Visibility = Show(!immersive);
         bool windowFull = clean && !full && !mini;
         double topInset = LayoutWindowButtons(windowFull || mini);
-        if (!immersive) LayoutHeader();
+        LayoutHeader();
         AsideContent.Padding = new(12, 3 + topInset, 12, 14);
         Rail.Visibility = Show(!mini);
         Caption.Visibility = Show(!mini);
@@ -407,7 +400,7 @@ public sealed partial class MainWindow
         if (current!=null)
         {
             CaptionScroll.MaxHeight=Math.Max(SwipePreview.CaptionLineLimit * Description.LineHeight,Watch.ActualHeight-236);
-            var pane = immersive ? 0 : Nav.DisplayMode==NavigationViewDisplayMode.Expanded && Nav.IsPaneOpen ? Nav.OpenPaneLength : Nav.CompactPaneLength;
+            var pane = immersive || Nav.DisplayMode==NavigationViewDisplayMode.Minimal ? 0 : Nav.DisplayMode==NavigationViewDisplayMode.Expanded && Nav.IsPaneOpen ? Nav.OpenPaneLength : Nav.CompactPaneLength;
             var available = Root.ActualWidth - (discussion != null && !drawer ? panelWidth : 0) - pane
                 - (overlay ? Math.Max(62, Rail.ActualWidth) : 85);
             captionWidth = available;

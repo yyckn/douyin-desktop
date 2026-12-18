@@ -48,10 +48,16 @@
     <ColumnDefinition x:Name="AccountColumn" Width="244"/>
    </Grid.ColumnDefinitions>
    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="10" Margin="6,0,0,0">
-    <Button x:Name="TitleBack" IsEnabled="False" Style="{StaticResource ToolButton}" Width="36" Height="34" Padding="0"
-            Tag="back" Click="Act" ToolTipService.ToolTip="返回" AutomationProperties.Name="返回">
-     <FontIcon Glyph="&#xE72B;" FontSize="16"/>
-    </Button>
+    <StackPanel Orientation="Horizontal" Spacing="2">
+     <Button x:Name="TitleMenu" Visibility="Collapsed" Style="{StaticResource ToolButton}" Width="36" Height="34" Padding="0"
+             IsEnabled="{Binding IsEnabled, ElementName=Nav}" Click="ToggleNavigation" ToolTipService.ToolTip="打开导航" AutomationProperties.Name="打开导航">
+      <FontIcon Glyph="&#xE700;" FontSize="16"/>
+     </Button>
+     <Button x:Name="TitleBack" IsEnabled="False" Style="{StaticResource ToolButton}" Width="36" Height="34" Padding="0"
+             Tag="back" Click="Act" ToolTipService.ToolTip="返回" AutomationProperties.Name="返回">
+      <FontIcon Glyph="&#xE72B;" FontSize="16"/>
+     </Button>
+    </StackPanel>
     <Image x:Name="TitleLogo" Source="ms-appx:///Assets/Logo.png" Width="20" Height="20"/>
     <TextBlock x:Name="TitleName" Text="抖音 Desktop" FontWeight="SemiBold" VerticalAlignment="Center"/>
    </StackPanel>
@@ -75,6 +81,7 @@
    <NavigationView.Resources>
     <!-- Workspace owns the content border so immersive playback can hide it. -->
     <Thickness x:Key="NavigationViewContentGridBorderThickness">0</Thickness>
+    <CornerRadius x:Key="NavigationViewContentGridCornerRadius">0</CornerRadius>
     <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent"/>
     <SolidColorBrush x:Key="NavigationViewBackground" Color="Transparent"/>
     <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent"/>

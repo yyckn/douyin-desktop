@@ -69,8 +69,16 @@ public sealed partial class MainWindow
         void Log(string msg) => File.AppendAllText("ui-test.log",DateTime.Now.ToString("HH:mm:ss")+" "+msg+"\n");
         void CheckHeader(bool overlay)
         {
-            if (Workspace.CornerRadius.TopLeft != (overlay ? 0 : 12))
+            bool minimal = Nav.DisplayMode == NavigationViewDisplayMode.Minimal;
+            bool sideRail = !overlay && !minimal;
+            if (Workspace.CornerRadius.TopLeft != (sideRail ? 12 : 0) ||
+                VideoMica.CornerRadius.TopLeft != (sideRail ? 11 : 0))
                 throw new Exception("Unexpected navigation corner");
+            if (Nav.IsPaneToggleButtonVisible != sideRail ||
+                (TitleMenu.Visibility == Visibility.Visible) != (!overlay && minimal))
+                throw new Exception("Unexpected navigation button placement");
+            if (!overlay && minimal && TitleMenu.TransformToVisual(TitleBack).TransformPoint(new(0,0)).X + TitleMenu.ActualWidth > 0)
+                throw new Exception("Navigation button overlaps Back");
             var host = overlay ? player!.SearchHost : TitleSearchHost;
             var search = SearchBox.TransformToVisual(Root).TransformPoint(new(0,0));
             var right = search.X + SearchBox.ActualWidth;

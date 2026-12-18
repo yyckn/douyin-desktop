@@ -293,6 +293,8 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         KeepTaskbarAboveWindow(true);
         SetTitleBar(Bar);
+        Nav.DisplayModeChanged += (_, _) => LayoutHeader();
+        Nav.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => UpdateNavigationLabel());
         InitializeTitleDrag();
         if (AppWindowTitleBar.IsCustomizationSupported())
             AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
@@ -903,8 +905,6 @@ public sealed partial class MainWindow : Window
     {
         if (Browse==null) return;
         bool narrow = args.NewSize.Width < 760;
-        // In Minimal mode WinUI places its menu toggle over the content.
-        SettingsScroll.Margin = new(0,args.NewSize.Width < Nav.CompactModeThresholdWidth ? 44 : 0,0,0);
         Browse.Padding = narrow ? new(12,12,8,8) : new(24,18,18,12);
         ProfileBackdrop.Margin = new(-Browse.Padding.Left, -Browse.Padding.Top, -Browse.Padding.Right, 0);
         LayoutHeader();

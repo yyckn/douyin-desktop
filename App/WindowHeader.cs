@@ -20,9 +20,28 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(AccountButton, label);
     }
 
+    private void ToggleNavigation(object sender, RoutedEventArgs args) => Nav.IsPaneOpen = !Nav.IsPaneOpen;
+
+    private void UpdateNavigationLabel()
+    {
+        var label = Nav.IsPaneOpen ? "关闭导航" : "打开导航";
+        ToolTipService.SetToolTip(TitleMenu, label);
+        AutomationProperties.SetName(TitleMenu, label);
+    }
+
     private void LayoutHeader()
     {
-        if (closing || Root.XamlRoot is not { } root || Root.ActualWidth <= 0 || Bar.Visibility != Visibility.Visible) return;
+        if (closing || Root.XamlRoot is not { } root || Root.ActualWidth <= 0) return;
+        bool immersive = Bar.Visibility != Visibility.Visible;
+        bool minimal = Nav.DisplayMode == NavigationViewDisplayMode.Minimal;
+        bool hasSideRail = !immersive && !minimal;
+        Nav.IsPaneToggleButtonVisible = hasSideRail;
+        TitleMenu.Visibility = Show(!immersive && minimal);
+        Workspace.CornerRadius = hasSideRail ? new(12,0,0,0) : new(0);
+        Workspace.BorderThickness = new(hasSideRail ? 1 : 0, immersive ? 0 : 1, 0, 0);
+        // SystemBackdropElement clips independently inside the workspace border.
+        VideoMica.CornerRadius = new(Workspace.CornerRadius.TopLeft - Workspace.BorderThickness.Left,0,0,0);
+        if (immersive) return;
         var width = Root.ActualWidth;
         // Caption insets are physical pixels. All WinUI layout is in DIPs.
         var caption = Math.Ceiling(AppWindow.TitleBar.RightInset / root.RasterizationScale);
@@ -36,6 +55,7 @@ public sealed partial class MainWindow
         // Balance both sides to keep search centered. Yield the spare space on
         // the left first when the window is too narrow for a full-size box.
         var minBrand = width >= 640 ? 190 : width >= 500 ? 78 : 44;
+        if (minimal) minBrand += 38; // Menu button and spacing before Back.
         BrandColumn.Width = new(Math.Clamp(width - end - 278, minBrand, Math.Max(minBrand, end)));
         AccountColumn.Width = new(end);
         QueueHeaderHitTest();
@@ -104,9 +124,10 @@ public sealed partial class MainWindow
                     (int)Math.Ceiling(element.ActualWidth * scale), (int)Math.Ceiling(element.ActualHeight * scale));
             }
 
-            var regions = new List<RectInt32>(3);
+            var regions = new List<RectInt32>(4);
             if (Bar.Visibility == Visibility.Visible)
             {
+                if (TitleMenu.Visibility == Visibility.Visible) regions.Add(Bounds(TitleMenu));
                 regions.Add(Bounds(TitleBack));
                 regions.Add(Bounds(AccountButton));
                 regions.Add(Bounds(SearchSurface));
