@@ -94,7 +94,6 @@ public sealed partial class MainWindow
             prefs.Save();
             Toast(tags.Contains(id)?$"已添加到分类 {id}":$"已移出分类 {id}");
         }
-        if (int.TryParse(action,out int n)) { Toggle(n);return; }
         var menu=new MenuFlyout();
         foreach (int i in Enumerable.Range(1,9))
         {

@@ -388,7 +388,7 @@ public sealed partial class PlayerView
         }
         if (saveAt != 0 && now >= saveAt) SavePreferences();
         if (tapAt != 0 && now >= tapAt) { tapAt = 0; Handle("toggle"); }
-        if (spaceAt != 0 && now >= spaceAt) { spaceAt = 0; if (toggleOnTimeout) Handle("toggle"); }
+        if (spaceAt != 0 && now >= spaceAt) { spaceAt = 0; Handle("toggle"); }
         if (boostAt != 0 && now >= boostAt && !fast)
         {
             fast = true;

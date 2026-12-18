@@ -9,10 +9,9 @@ public sealed partial class MainWindow
 {
     sealed record ShortcutEntry(string Id, string Label, string Default);
     static readonly ShortcutEntry[] ShortcutBindings = [
-        new("toggle","播放或暂停","Space"), new("double","双击点赞","Space"),
+        new("toggle","播放或暂停（连按点赞）","Space"),
         new("prev","上一条","Up"), new("next","下一条","Down"),
-        new("back","快退 / 上一张","Left"), new("forward","快进 / 下一张","Right"),
-        new("boost","长按 2 倍速","Right"),
+        new("back","快退 / 上一张图片","Left"), new("forward","快进 / 下一张图片（长按倍速）","Right"),
         new("slower","减慢视频速度","A"), new("faster","增加视频速度","D"),
         new("normalRate","在当前速度和正常速度之间切换","S"),
         new("like","点赞","Z"), new("comments","评论","X"), new("save","收藏","C"),
@@ -21,7 +20,6 @@ public sealed partial class MainWindow
         new("fullscreen","全屏","F11"), new("exit","退出或返回","Escape"),
         new("recommend","推荐给朋友","P"), new("ignore","不感兴趣","Alt+R"),
         new("download","下载","V"), new("category","本地分类","E"), new("delete","移入回收站","Delete"),
-        ..Enumerable.Range(1,9).Select(i=>new ShortcutEntry(i.ToString(), $"本地分类 {i}", $"Number{i}")),
         new("refresh","刷新列表","F5")
     ];
     static string Chord(VirtualKey key) =>
@@ -31,19 +29,8 @@ public sealed partial class MainWindow
     static string DisplayKey(string key) => key.Length==0 ? "已关闭" :
         key.Replace("Number","").Replace("Space","空格").Replace("Escape","Esc")
            .Replace("Up","↑").Replace("Down","↓").Replace("Left","←").Replace("Right","→");
-    static string ActionId(string id) => id.EndsWith("Alt",StringComparison.Ordinal) ? id[..^3] : id;
-    static bool Compatible(string a,string b) => (ActionId(a),ActionId(b)) is
-        ("toggle","double") or ("double","toggle") or ("forward","boost") or ("boost","forward");
     static ShortcutEntry? Conflict(Dictionary<string,string> map, string id, string key) =>
-        ShortcutBindings.FirstOrDefault(b=>b.Id!=id && map.GetValueOrDefault(b.Id,b.Default)==key && !Compatible(b.Id,id));
-    string ActionFor(string chord, bool gesture=false)
-    {
-        foreach(var b in ShortcutBindings)
-            if (prefs.Shortcuts.GetValueOrDefault(b.Id,b.Default)==chord &&
-                (b.Id is "boost" or "boostAlt" or "double")==gesture) return ActionId(b.Id);
-        return "";
-    }
-
+        ShortcutBindings.FirstOrDefault(b=>b.Id!=id && map.GetValueOrDefault(b.Id,b.Default)==key);
     bool editingKeys;
     void Shortcuts()
     {
@@ -165,21 +152,18 @@ public sealed partial class MainWindow
         if (authActive || editingKeys || args.OriginalSource is TextBox or RichEditBox or PasswordBox ||
             FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox or RichEditBox or PasswordBox) return;
         var chord=Chord(args.Key);
-        var action=ActionFor(chord);
+        var action=ShortcutBindings.FirstOrDefault(b=>prefs.Shortcuts.GetValueOrDefault(b.Id,b.Default)==chord)?.Id;
         if(current==null)
         {
             if(action=="refresh" && !args.KeyStatus.WasKeyDown) {Navigate(page,false,refresh:true);args.Handled=true;}
             return;
         }
-        if(player==null || action=="refresh") return;
-        var gesture=ActionFor(chord,true);
-        if(action=="" && gesture=="") return;
-        if(action is "delete" or "category" or {Length:1} && !current.Local) return;
+        if(player==null || action is null or "refresh") return;
+        if(action is "delete" or "category" && !current.Local) return;
         args.Handled=true;
         if(args.KeyStatus.WasKeyDown && action!="back") return;
-        if(gesture=="boost") heldKey=args.Key;
-        if(action.Length==1) LocalAction(action);
-        else player.Shortcut(action,gesture);
+        if(action=="forward") heldKey=args.Key;
+        player.Shortcut(action);
     }
     void OnKeyUp(object sender,KeyRoutedEventArgs args)
     {
@@ -191,24 +175,21 @@ public sealed partial class MainWindow
 
 public sealed partial class PlayerView
 {
-    bool seekOnRelease, toggleOnTimeout;
-
-    internal void Shortcut(string action,string gesture="")
+    internal void Shortcut(string action)
     {
-        if(gesture=="double")
+        if(action=="toggle")
         {
             if(spaceAt!=0) { spaceAt=0; Like(); }
-            else { toggleOnTimeout=action=="toggle"; spaceAt=Now+240; }
+            else spaceAt=Now+240;
             return;
         }
-        if(gesture=="boost" && !Album && !paused && !LiveNow)
+        if(action=="forward" && !Album && !paused && !LiveNow)
         {
-            seekOnRelease=action=="forward";
             boostAt=Now+275;
             return;
         }
         if(action=="clean") action=clean ? "restore" : "clean";
-        if(action!="") Handle(action);
+        Handle(action);
     }
 
     internal void ReleaseBoost(bool cancel=false)
@@ -216,6 +197,6 @@ public sealed partial class PlayerView
         if(boostAt==0) return;
         boostAt=0;
         if(fast) {fast=false; Feedback.Visibility=Visibility.Collapsed; ApplyRate();}
-        else if(!cancel && seekOnRelease) Handle("forward");
+        else if(!cancel) Handle("forward");
     }
 }
