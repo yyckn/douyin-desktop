@@ -23,7 +23,6 @@ VIAddVersionKey "LegalCopyright" "Copyright 2026 margbug01 (upstream). See NOTIC
 
 !define MUI_ICON "${PUBLISH_DIR}\Assets\MyDouyin.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\MyDouyin.exe"
-!define MUI_FINISHPAGE_RUN_NOTCHECKED
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -77,9 +76,58 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; Return the main window in $3 only if its executable matches this installation.
+Function FindInstalledWindow
+  StrCpy $3 0
+  findNext:
+  System::Call 'user32::FindWindowExW(p 0, p r3, p 0, w "${APP_NAME}") p.r3'
+  StrCmp $3 0 done
+  System::Call 'user32::GetWindowThreadProcessId(p r3, *i .r4) i.r5'
+  StrCmp $5 0 findNext
+  System::Call 'kernel32::OpenProcess(i 0x1000, i 0, i r4) p.r5'
+  StrCmp $5 0 findNext
+  System::Call 'kernel32::QueryFullProcessImageNameW(p r5, i 0, w .r6, *i ${NSIS_MAX_STRLEN}) i.r7'
+  System::Call 'kernel32::CloseHandle(p r5)'
+  StrCmp $7 0 findNext
+  StrCmp $6 "$INSTDIR\MyDouyin.exe" done findNext
+  done:
+FunctionEnd
+
+; Native TaskDialog: custom close action (100), Retry (4) and Cancel (2).
+Function AskToCloseApp
+  System::Call '*(&w64 "${APP_NAME} 安装") p.r4'
+  System::Call '*(&w64 "${APP_NAME} 正在运行") p.r5'
+  System::Call '*(&w128 "请先保存未完成的内容。关闭应用后，安装程序将自动继续。") p.r6'
+  System::Call '*(&w32 "关闭抖音并继续安装") p.r7'
+  System::Call '*(i 100, p r7) p.r8'
+  ; TASKDIALOGCONFIG is 96 bytes in the 32-bit NSIS installer.
+  System::Alloc 96
+  Pop $9
+  ; TD_WARNING_ICON is MAKEINTRESOURCEW(-1), a zero-extended WORD.
+  System::Call '*$9(i 96, p $HWNDPARENT, p 0, i 8, i 0x18, p r4, p 65535, p r5, p r6, i 1, p r8, i 4)'
+  System::Call 'comctl32::TaskDialogIndirect(p r9, *i .r0, p 0, p 0) i.r1'
+  System::Free $9
+  System::Free $8
+  System::Free $7
+  System::Free $6
+  System::Free $5
+  System::Free $4
+  StrCmp $1 0 done
+  MessageBox MB_ICONEXCLAMATION|MB_YESNOCANCEL|MB_DEFBUTTON2 "是否关闭${APP_NAME} 并继续安装？选择“否”将重新检查。" /SD IDCANCEL IDYES closeApp IDNO retryCheck
+  StrCpy $0 2
+  Return
+  closeApp:
+  StrCpy $0 100
+  Return
+  retryCheck:
+  StrCpy $0 4
+  done:
+FunctionEnd
+
 Function CheckForRunningApp
   ; Request write access without modifying either file. A mapped executable
   ; cannot be opened for writing until Windows has released it.
+  StrCpy $2 0
   checkAgain:
   StrCpy $1 "$INSTDIR\MyDouyin.exe"
   checkFile:
@@ -92,7 +140,27 @@ Function CheckForRunningApp
   StrCpy $1 "$INSTDIR\core.exe"
   Goto checkFile
   inUse:
-  MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "抖音 Desktop 正在运行或安装文件被占用。请先关闭应用，再点击“重试”继续更新。$\r$\n$\r$\n如果已经关闭，请检查安装目录的写入权限。" /SD IDCANCEL IDRETRY checkAgain
+  IfSilent cancel
+  IntCmp $2 0 prompt
+  IntOp $2 $2 - 1
+  Sleep 200
+  Goto checkAgain
+  prompt:
+  Call FindInstalledWindow
+  StrCmp $3 0 locked
+  Call AskToCloseApp
+  StrCmp $0 4 checkAgain
+  StrCmp $0 100 0 cancel
+  ; Revalidate after the dialog. WM_CLOSE lets the app save and stop core.exe.
+  Call FindInstalledWindow
+  StrCmp $3 0 checkAgain
+  System::Call 'user32::PostMessageW(p r3, i ${WM_CLOSE}, p 0, p 0) i.r0'
+  StrCmp $0 0 locked
+  StrCpy $2 50
+  Goto checkAgain
+  locked:
+  MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "安装文件被占用或无法写入。请确认抖音 Desktop 已关闭，并检查安装目录的写入权限，然后点击“重试”。" /SD IDCANCEL IDRETRY checkAgain
+  cancel:
   SetErrorLevel 32
   Abort
   done:
