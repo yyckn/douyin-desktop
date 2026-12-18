@@ -1,16 +1,13 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System.Diagnostics;
-using System.Text.Json;
-using System.Security.Cryptography;
 using Windows.UI.Notifications;
 
 namespace MyDouyin;
 public sealed partial class MainWindow
 {
     static readonly Version CurrentBuild=new(typeof(App).Assembly.GetName().Version!.ToString(3));
-    static readonly HttpClient updates=new(){Timeout=TimeSpan.FromMinutes(3)};
-    record Release(Version Number,string Tag,string Url,long Size,string Hash,bool Preview);
+    static readonly UpdateSources updates=new(new HttpClient());
     Release? available;
     string? installed;
     bool downloading,asking;
@@ -24,32 +21,8 @@ public sealed partial class MainWindow
         int check=++generation;
         try
         {
-            using var request=new HttpRequestMessage(HttpMethod.Get,"https://api.github.com/repos/yyckn/douyin-desktop/releases?per_page=100");
-            request.Headers.UserAgent.ParseAdd("Douyin-Desktop/"+CurrentBuild);
-            using var response=await updates.SendAsync(request,token);
-            response.EnsureSuccessStatusCode();
-            using var data=JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
-            Release? best=null;
-            foreach(var item in data.RootElement.EnumerateArray())
-            {
-                bool preview=item.GetProperty("prerelease").GetBoolean();
-                if(item.GetProperty("draft").GetBoolean() || preview && !prefs.PreviewUpdates) continue;
-                var tag=item.GetProperty("tag_name").GetString()??"";
-                var label=tag.TrimStart('v','V');
-                var number=label.Split('-','+')[0];
-                if(!Version.TryParse(number,out var version)||version.Build<0||version<=CurrentBuild)continue;
-                if(best!=null && (version<best.Number || version==best.Number && (preview||!best.Preview)))continue;
-                foreach(var asset in item.GetProperty("assets").EnumerateArray())
-                {
-                    var name=asset.GetProperty("name").GetString();
-                    if(name!=$"Douyin_Desktop-Setup-v{number}-x64.exe" && name!=$"Douyin_Desktop-Setup-v{label}-x64.exe")continue;
-                    var url=asset.GetProperty("browser_download_url").GetString()??"";
-                    if(!url.StartsWith("https://github.com/yyckn/douyin-desktop/releases/download/",StringComparison.Ordinal))continue;
-                    var digest=asset.TryGetProperty("digest",out var hash)?hash.GetString():null;
-                    best=new(version,tag,url,asset.GetProperty("size").GetInt64(),digest??"",preview);
-                    break;
-                }
-            }
+            var best=await updates.Find(prefs.PreviewUpdates,token);
+            if(best!=null && best.Number<=CurrentBuild)best=null;
             if(check!=generation||downloading||installed!=null||token.IsCancellationRequested||!manual&&!prefs.CheckUpdates)return;
             available=best;
             UpdateEntry.Visibility=Show(best!=null);
@@ -57,7 +30,7 @@ public sealed partial class MainWindow
             if(manual) await AskUpdate();
             else if(prefs.SilentUpdates) await InstallUpdate(best);
         }
-        catch(Exception ex){Debug.WriteLine(ex.Message);if(manual&&!closing)Toast("检查更新失败，请检查 GitHub 连接");}
+        catch(Exception ex){Debug.WriteLine(ex.Message);if(manual&&!closing&&check==generation)Toast("检查更新失败，请检查网络或更新源");}
     }
 
     async Task AskUpdate()
@@ -100,32 +73,16 @@ public sealed partial class MainWindow
         long bytes=0;
         try
         {
-            if(update.Size<=0||update.Hash.Length!=71||!update.Hash.StartsWith("sha256:"))throw new InvalidDataException("安装包缺少 SHA-256 校验值");
             Directory.CreateDirectory(folder);
             UpdateEntry.Content="正在下载更新";
             UpdateProgress("正在下载 "+update.Tag,0,update.Size,true);
-            using var response=await updates.GetAsync(update.Url,HttpCompletionOption.ResponseHeadersRead,token);
-            response.EnsureSuccessStatusCode();
-            using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using(var input=await response.Content.ReadAsStreamAsync(token))
-            await using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None,131072,true))
-            {
-                var buffer=new byte[131072];
-                long last=0;
-                int count;
-                while((count=await input.ReadAsync(buffer,token))>0)
-                {
-                    bytes+=count;
-                    if(bytes>update.Size)throw new InvalidDataException("安装包大小不符");
-                    hash.AppendData(buffer,0,count);
-                    await output.WriteAsync(buffer.AsMemory(0,count),token);
-                    if(Environment.TickCount64-last<600)continue;
-                    last=Environment.TickCount64;
-                    UpdateProgress("正在下载 "+update.Tag,bytes,update.Size);
-                }
-            }
-            if(bytes!=update.Size||!Convert.ToHexString(hash.GetHashAndReset()).Equals(update.Hash[7..],StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("安装包校验失败");
+            var progress=new Progress<(string Source,long Bytes)>(p=>{
+                if(!downloading || token.IsCancellationRequested || bytes==update.Size)return;
+                bytes=p.Bytes;
+                UpdateProgress($"正在下载 {update.Tag} · {p.Source}",bytes,update.Size);
+            });
+            await updates.Download(update,prefs.UpdateSource,file,progress,token);
+            bytes=update.Size;
             token.ThrowIfCancellationRequested();
             if(update.Preview&&!prefs.PreviewUpdates)return;
             string target=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","MyDouyin.WinUI-"+update.Number);

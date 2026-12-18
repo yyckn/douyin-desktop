@@ -88,7 +88,7 @@ async function publish(tagName, name, body, preview, files, latest=false) {
     assert(release?.id);
     for (const [filename, data] of Object.entries(files)) {
         const old = release.assets?.find(a => a.name === filename);
-        if (old && filename === installer) {
+        if (old && filename === installer && !release.draft) {
             // Verify previously published bytes via the public download link before reusing.
             const publicFile = await request('https://cnb.cool/'+repo+'/-/releases/download/'+tagName+'/'+filename,{redirect:'follow'});
             assert.equal(sha(Buffer.from(await publicFile.arrayBuffer())), sha(data), 'Refusing to replace installer');

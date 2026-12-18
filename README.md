@@ -2,7 +2,7 @@
 
 面向 Windows x64 的非官方抖音客户端。使用 WinUI 3 构建界面，支持 libmpv 和 Windows 原生播放引擎，由 Go 核心处理数据和媒体请求。
 
-[问题反馈](https://github.com/yyckn/douyin-desktop/issues) · [开源协议](LICENSE)
+[国内下载（CNB）](https://cnb.cool/yyckn/douyin-desktop/-/releases/latest) · [GitHub Releases](https://github.com/yyckn/douyin-desktop/releases) · [问题反馈](https://github.com/yyckn/douyin-desktop/issues) · [开源协议](LICENSE)
 
 ![抖音 Desktop 使用界面](docs/images/Douyin_Desktop-introduce-1.png)
 
@@ -18,6 +18,9 @@
 - 支持弹幕、倍速、连续播放、合集、作者作品、小窗、窗口全屏和全屏。清晰度取决于平台提供的片源和本机解码能力。
 - 登录后可以使用私信、通知、评论、收藏、观看历史和多账号管理。网页组件用于官方登录、验证及部分平台服务。
 - 选择目录后在后台下载，通过 Windows 通知中心查看进度和操作任务。
+- 新版客户端支持自动测速、下载失败切换来源和 SHA-256 校验。GitHub 不可用时可通过 CNB 的签名清单检查更新。已发布的 1.3.0 仍只从 GitHub 检查更新。
+
+镜像维护和签名步骤见[版本发布说明](docs/releasing.md)。
 
 ## 构建
 

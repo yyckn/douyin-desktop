@@ -80,9 +80,13 @@ try {
         throw 'EXE 安装包生成失败。'
     }
     Move-Item -LiteralPath $stagedInstaller -Destination $destination -Force
-    if (!$MpvTest -and [Security.Cryptography.CngKey]::Exists('yyckn.douyin-desktop.release.v1')) {
-        if (!$ReleaseTag) { $ReleaseTag = $packageVersion }
-        & "$PSScriptRoot/Sign-Update.ps1" -Installer $destination -Tag $ReleaseTag -Preview:$Preview
+    if (!$MpvTest) {
+        if ([Security.Cryptography.CngKey]::Exists('yyckn.douyin-desktop.release.v1')) {
+            if (!$ReleaseTag) { $ReleaseTag = $packageVersion }
+            & "$PSScriptRoot/Sign-Update.ps1" -Installer $destination -Tag $ReleaseTag -Preview:$Preview
+        } else {
+            Write-Warning '本机没有发布密钥。本次未生成 update.json，请勿上传旧清单。'
+        }
     }
     Get-FileHash -LiteralPath $destination -Algorithm SHA256
 }

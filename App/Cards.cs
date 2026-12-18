@@ -68,6 +68,7 @@ internal sealed class Preferences
     public string UiFont {get;set;} = "";
     public int Theme { get; set; }
     public bool CheckUpdates { get; set; } = true;
+    public int UpdateSource { get; set; }
     public bool PreviewUpdates { get; set; }
     public bool SilentUpdates { get; set; } = true;
     public int UpdateSettingsVersion { get; set; }

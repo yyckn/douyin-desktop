@@ -462,7 +462,7 @@ public sealed partial class MainWindow
             if(x && available is {} candidate) Run(()=>InstallUpdate(candidate));
         });
         silent.IsEnabled=prefs.CheckUpdates;
-        Row("\uE895","自动检查更新","每次启动时检查 GitHub Releases。",Toggle(prefs.CheckUpdates,x=>{
+        Row("\uE895","自动检查更新","启动时检查 GitHub，连接失败时使用 CNB 签名清单。",Toggle(prefs.CheckUpdates,x=>{
             prefs.CheckUpdates=x;
             silent.IsEnabled=x;
             if(!x) silent.IsOn=false;
@@ -476,7 +476,16 @@ public sealed partial class MainWindow
             if(prefs.CheckUpdates) _=CheckRelease(false);
         }));
         Row("\uE896","静默自动更新","后台下载并安装，重启应用后生效。",silent);
-        Row("\uE72C","当前版本 "+CurrentBuild,"从 GitHub 检查可用版本。",ActionButton("检查更新",()=>Run(()=>CheckRelease(true))));
+        var sourceBox=new ComboBox{ItemsSource=new[]{"自动选择","CNB 国内镜像","GitHub 官方源"},
+            SelectedIndex=Math.Clamp(prefs.UpdateSource,0,2),MinWidth=160};
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(sourceBox,"更新下载源");
+        sourceBox.SelectionChanged+=(_,_)=>{
+            if(sourceBox.SelectedIndex<0)return;
+            prefs.UpdateSource=sourceBox.SelectedIndex;
+            prefs.Save();
+        };
+        Row("\uE774","更新下载源","自动选择时先测速。下载失败时会尝试另一个来源。",sourceBox);
+        Row("\uE72C","当前版本 "+CurrentBuild,"检查可用版本。",ActionButton("检查更新",()=>Run(()=>CheckRelease(true))));
         Heading("关于");
         Row("\uE9D9","诊断日志","仅保存在本机，记录播放、评论和请求耗时及错误状态。保留最近约 4 MB。",ActionButton("打开日志文件夹",()=>Run(async ()=>
         {
