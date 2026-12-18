@@ -24,7 +24,12 @@ public sealed partial class MainWindow
 
     void ApplyCaptionTheme()
     {
-        if (normalTitle != null || !AppWindowTitleBar.IsCustomizationSupported()) return;
+        if (!AppWindowTitleBar.IsCustomizationSupported()) return;
+        if (normalTitle != null && (mini || bottomDrawer || Aside.Visibility != Visibility.Visible))
+        {
+            SetOverlayButtons(!mini || player?.ChromeShowing == true);
+            return;
+        }
         var title = AppWindow.TitleBar;
         bool dark = Root.ActualTheme == ElementTheme.Dark;
         title.ButtonBackgroundColor = title.ButtonInactiveBackgroundColor = Colors.Transparent;
@@ -109,7 +114,7 @@ public sealed partial class MainWindow
             {
                 if (!authActive && current is { } video) OptionsMenu(video,target,point);
             };
-            player.ChromeChanged += visible => { if (mini) SetMiniButtons(visible); };
+            player.ChromeChanged += visible => { if (mini) SetOverlayButtons(visible); };
             player.SearchVisibilityChanged += QueueHeaderHitTest;
             player.RailSpaceChanged += FitRail;
             PlayerSlot.SizeChanged += (_, _) => SizePlaybackTitle();
@@ -236,14 +241,10 @@ public sealed partial class MainWindow
         if (windowFull && normalTitle == null)
         {
             normalTitle = title.PreferredHeightOption;
-            title.ButtonPressedForegroundColor = Colors.White;
-            title.ButtonPressedBackgroundColor = Windows.UI.Color.FromArgb(220,65,65,70);
+
             // Retain the native caption controls over the player, even when its own tools fade.
             SetTitleBar(PlayerDragRegion);
             title.PreferredHeightOption = TitleBarHeightOption.Standard;
-            title.ButtonForegroundColor = title.ButtonInactiveForegroundColor = title.ButtonHoverForegroundColor = Colors.White;
-            title.ButtonBackgroundColor = title.ButtonInactiveBackgroundColor = Windows.UI.Color.FromArgb(145, 12, 12, 16);
-            title.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(220, 54, 54, 60);
         }
         else if (!windowFull && normalTitle is { } original)
         {
@@ -257,10 +258,13 @@ public sealed partial class MainWindow
         PlayerDragRegion.Height = height;
         return height;
     }
-    void SetMiniButtons(bool visible)
+    void SetOverlayButtons(bool visible)
     {
         if (!AppWindowTitleBar.IsCustomizationSupported()) return;
         var title = AppWindow.TitleBar;
+        title.ButtonPressedForegroundColor = title.ButtonHoverForegroundColor = Colors.White;
+        title.ButtonPressedBackgroundColor = Windows.UI.Color.FromArgb(220,65,65,70);
+        title.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(220,54,54,60);
         title.ButtonForegroundColor = title.ButtonInactiveForegroundColor =
             visible ? Colors.White : Colors.Transparent;
         title.ButtonBackgroundColor = title.ButtonInactiveBackgroundColor =
@@ -319,7 +323,6 @@ public sealed partial class MainWindow
         {
             MoveSearch(windowFull ? player.SearchHost : TitleSearchHost);
             player.SetPresentation(windowFull, full, overlay, topInset, mini);
-            if (mini || windowFull) SetMiniButtons(!mini || player.ChromeShowing);
             var actions = overlay ? player.RailHost : Watch;
             if (!mini && !actions.Children.Contains(Rail))
             {
@@ -355,6 +358,7 @@ public sealed partial class MainWindow
         bool drawer = viewport < 680;
         if (drawer != bottomDrawer && panelMotion != null) FinishPanelMotion();
         bottomDrawer = drawer;
+        if (mini || windowFull) ApplyCaptionTheme();
         Grid.SetColumn(Aside,drawer ? 0 : 2);
         Grid.SetColumnSpan(Aside,drawer ? 3 : 1);
         Aside.Style=(Style)Aside.Resources[drawer ? "DrawerStyle" : "SideStyle"];
