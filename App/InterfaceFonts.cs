@@ -26,7 +26,7 @@ public sealed partial class MainWindow
         SettingsScroll.FontFamily=font;
     }
 
-    static IEnumerable<string> InstalledFonts()
+    internal static IEnumerable<string> InstalledFonts()
     {
         var names=new SortedSet<string>(StringComparer.CurrentCultureIgnoreCase);
         foreach(var hive in new[]{Registry.CurrentUser,Registry.LocalMachine})

@@ -18,7 +18,7 @@ public sealed partial class PlayerView
     private static readonly string[] Modes = ["适应窗口", "铺满裁切", "拉伸", "125%", "150%", "175%", "200%"];
     private static readonly double[] Rates = [.25, .5, .75, .9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
     private static readonly string PreferencesPath = Path.Combine(App.Folder, "playback.json");
-    private sealed record Preferences(int Mode, double Rate, double Volume, bool Auto, bool Bullet, bool Mute, int Area=1, int Alpha=100, int Size=15, int Motion=2, bool Sync=true, double Alternate=1.5);
+    private sealed record Preferences(int Mode, double Rate, double Volume, bool Auto, bool Bullet, bool Mute, int Area=1, int Alpha=100, int Size=15, int Motion=2, bool Sync=true, double Alternate=1.5, string? BulletFont=null);
     private int mode;
     private bool clean, systemFull, hasOverlay, hovering, dragging, prepped, editingSearch;
     private long chromeUntil, hintUntil, saveAt, tapAt, spaceAt, boostAt, lastWheel;
@@ -79,6 +79,7 @@ public sealed partial class PlayerView
                 bulletSize=Math.Clamp(p.Size,12,36);
                 bulletMotion=Math.Clamp(p.Motion,0,4);
                 syncBullets=p.Sync;
+                bulletFont=string.IsNullOrWhiteSpace(p.BulletFont) ? null : new FontFamily(p.BulletFont);
                 alternateRate=Rates.Contains(p.Alternate)&&p.Alternate!=1?p.Alternate:1.5;
                 Comments.Opacity=bulletOpacity/100d;
                 mode = Math.Clamp(p.Mode, 0, Modes.Length - 1);
@@ -97,7 +98,7 @@ public sealed partial class PlayerView
         try
         {
             File.WriteAllText(PreferencesPath, JsonSerializer.Serialize(
-                new Preferences(mode, speed, volume, autoNext, DanmakuEnabled, muted,bulletArea,bulletOpacity,bulletSize,bulletMotion,syncBullets,alternateRate)));
+                new Preferences(mode, speed, volume, autoNext, DanmakuEnabled, muted,bulletArea,bulletOpacity,bulletSize,bulletMotion,syncBullets,alternateRate,bulletFont?.Source)));
         }
         catch (Exception) { Hint("播放设置无法保存"); }
     }

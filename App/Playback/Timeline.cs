@@ -245,6 +245,7 @@ public sealed partial class PlayerView
             MaxWidth = Math.Max(180, viewport), TextTrimming = TextTrimming.CharacterEllipsis,
             FontSize = bulletSize, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
         };
+        label.FontFamily=bulletFont ?? (FontFamily)Application.Current.Resources["ContentControlThemeFontFamily"];
         var line = new Grid { Children = { new Grid(), label } };
         line.Loaded += DrawDanmakuEffects;
         line.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));

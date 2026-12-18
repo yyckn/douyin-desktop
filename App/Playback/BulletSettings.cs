@@ -9,6 +9,7 @@ public sealed partial class PlayerView
     static readonly double[] factors=[.5,.75,1,1.25,1.5];
     int bulletArea=1,bulletOpacity=100,bulletSize=15,bulletMotion=2;
     bool syncBullets=true;
+    Microsoft.UI.Xaml.Media.FontFamily? bulletFont;
     double bulletFactor=1;
 
     void RefreshBulletRate()
@@ -57,6 +58,22 @@ public sealed partial class PlayerView
         Range("弹幕字号",12,36,bulletSize,n=>n.ToString(),n=>{bulletSize=n;ClearBullets();});
         string[] names=["很慢","较慢","正常","较快","很快"];
         Range("弹幕速度",0,4,bulletMotion,n=>names[n],n=>{bulletMotion=n;RefreshBulletRate();});
+        const string inherited="跟随界面字体";
+        var selected=bulletFont?.Source ?? inherited;
+        var fonts=new ComboBox
+        {
+            Header="弹幕字体",HorizontalAlignment=HorizontalAlignment.Stretch,
+            IsTextSearchEnabled=true,
+            ItemsSource=MainWindow.InstalledFonts().Prepend(selected).Prepend(inherited).Distinct().ToArray(),
+            SelectedItem=selected
+        };
+        fonts.SelectionChanged+=(_,_)=>{
+            if(fonts.SelectedItem is not string name || name==(bulletFont?.Source ?? inherited))return;
+            bulletFont=name==inherited ? null : new Microsoft.UI.Xaml.Media.FontFamily(name);
+            ClearBullets();
+            saveAt=Now+200;
+        };
+        panel.Children.Add(fonts);
         Toggle("弹幕速度同步播放倍速",syncBullets,on=>{syncBullets=on;RefreshBulletRate();});
         flyout.ShowAt((FrameworkElement)sender);
     }
