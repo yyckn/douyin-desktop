@@ -56,7 +56,8 @@ public sealed partial class MainWindow
     long listExpires;
     int listRevision, activeListRevision;
 
-    static bool Personal(Route p) => p.SecUID=="" && p.Method is
+    // The account cache is keyed by section only. A keyword has its own paging cursor.
+    static bool Personal(Route p) => p.SecUID=="" && string.IsNullOrWhiteSpace(p.Keyword) && p.Method is
         "MyPosts" or "Liked" or "Collected" or "CollectedMixes" or "WatchLater" or "History" or "Following" or "Followers";
 
     void InvalidateLists()
