@@ -167,7 +167,7 @@
                     <Button x:Name="Chapters" Style="{StaticResource Transport}" Click="ChapterMenu" ToolTipService.ToolTip="章节">
                         <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon Glyph="&#xE8FD;" FontSize="16"/><TextBlock x:Name="ChaptersText" Text="章节"/></StackPanel>
                     </Button>
-                    <Button x:Name="Bullets" Style="{StaticResource Transport}" Tag="danmaku" Click="Act" ToolTipService.ToolTip="弹幕">
+                    <Button x:Name="Bullets" Style="{StaticResource Transport}" Tag="danmaku" Click="OpenBulletSettings" ToolTipService.ToolTip="弹幕">
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <FontIcon x:Name="BulletIcon" Glyph="&#xE8BD;" FontSize="16"/>
                             <TextBlock x:Name="BulletText" Text="弹幕"/>

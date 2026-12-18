@@ -550,6 +550,7 @@ public sealed partial class PlayerView : UserControl
     private void ApplyRate()
     {
         SetMotionRate();
+        RefreshBulletRate();
         if (!ready || LiveNow) return;
         try
         {

@@ -18,7 +18,7 @@ public sealed partial class PlayerView
     private static readonly string[] Modes = ["适应窗口", "铺满裁切", "拉伸", "125%", "150%", "175%", "200%"];
     private static readonly double[] Rates = [.5, .75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
     private static readonly string PreferencesPath = Path.Combine(App.Folder, "playback.json");
-    private sealed record Preferences(int Mode, double Rate, double Volume, bool Auto, bool Bullet, bool Mute);
+    private sealed record Preferences(int Mode, double Rate, double Volume, bool Auto, bool Bullet, bool Mute, int Area=1, int Alpha=100, int Size=15, int Motion=2, bool Sync=true, double Alternate=1.5);
     private int mode;
     private bool clean, systemFull, hasOverlay, hovering, dragging, prepped, editingSearch;
     private long chromeUntil, hintUntil, saveAt, tapAt, spaceAt, boostAt, lastWheel;
@@ -74,6 +74,13 @@ public sealed partial class PlayerView
             {
                 AutoNext = p.Auto;
                 DanmakuEnabled = p.Bullet;
+                bulletArea=Math.Clamp(p.Area,0,4);
+                bulletOpacity=Math.Clamp(p.Alpha,10,100);
+                bulletSize=Math.Clamp(p.Size,12,36);
+                bulletMotion=Math.Clamp(p.Motion,0,4);
+                syncBullets=p.Sync;
+                alternateRate=Rates.Contains(p.Alternate)&&p.Alternate!=1?p.Alternate:1.5;
+                Comments.Opacity=bulletOpacity/100d;
                 mode = Math.Clamp(p.Mode, 0, Modes.Length - 1);
                 speed = Rates.Contains(p.Rate) ? p.Rate : 1;
                 Volume.Value = (volume = Math.Clamp(p.Volume, 0, 1)) * 100;
@@ -90,7 +97,7 @@ public sealed partial class PlayerView
         try
         {
             File.WriteAllText(PreferencesPath, JsonSerializer.Serialize(
-                new Preferences(mode, speed, volume, autoNext, DanmakuEnabled, muted)));
+                new Preferences(mode, speed, volume, autoNext, DanmakuEnabled, muted,bulletArea,bulletOpacity,bulletSize,bulletMotion,syncBullets,alternateRate)));
         }
         catch (Exception) { Hint("播放设置无法保存"); }
     }
@@ -238,7 +245,7 @@ public sealed partial class PlayerView
         LoopIcon.Visibility = Visible(!AutoNext);
         BulletIcon.Opacity = DanmakuEnabled ? 1 : .6;
         ToolTipService.SetToolTip(Loop, canReverse ? OrderLabel + " · 播放顺序" : AutoNext ? "切换到单条循环" : "切换到顺序播放");
-        ToolTipService.SetToolTip(Bullets, DanmakuEnabled ? "关闭弹幕" : "开启弹幕");
+        ToolTipService.SetToolTip(Bullets, "弹幕设置");
         AudioButton.Opacity = listening ? 1 : .9;
         ToolTipService.SetToolTip(AudioButton, listening ? "退出听抖音" : "听抖音");
     }
@@ -259,6 +266,13 @@ public sealed partial class PlayerView
     {
         switch (command)
         {
+            case "slower": case "faster": case "normalRate":
+                if(LiveNow) break;
+                var index=Array.IndexOf(Rates,speed);
+                SetSpeed(command=="normalRate" ? (speed==1?alternateRate:1) :
+                    Rates[Math.Clamp(index+(command=="faster"?1:-1),0,Rates.Length-1)]);
+                Hint($"{speed:0.##}x");
+                break;
             case "toggle":
                 if (failed) Command?.Invoke("retry");
                 else Pause(!paused);
@@ -488,14 +502,17 @@ public sealed partial class PlayerView
             yield return Entry(name,()=>SelectResolution(choice),selectedResolution==choice);
         }
     }
+    double alternateRate=1.5;
+    void SetSpeed(double value)
+    {
+        if(speed!=1) alternateRate=speed;
+        speed=value;
+        UpdateButtons();
+        ApplyRate();
+        saveAt=Now+300;
+    }
     private IEnumerable<MenuFlyoutItem> RateItems() =>
-        Rates.Select(value => Entry($"{value:0.##}x", () =>
-        {
-            speed = value;
-            UpdateButtons();
-            ApplyRate();
-            saveAt = Now + 300;
-        }, value == speed));
+        Rates.Select(value => Entry($"{value:0.##}x", () => SetSpeed(value), value==speed));
 
     private void ChapterMenu(object sender, RoutedEventArgs e) => Menu(sender, ChapterItems());
     private void QualityMenu(object sender, RoutedEventArgs e) => Menu(sender, QualityItems());
@@ -520,7 +537,7 @@ public sealed partial class PlayerView
         if (Loop.Visibility == Visibility.Collapsed && !LiveNow)
             options.Add(canReverse ? Sub("播放顺序", OrderItems()) : Entry("自动连播", () => Handle("auto"), AutoNext));
         if (Bullets.Visibility == Visibility.Collapsed && current?.Local != true)
-            options.Add(Entry("弹幕", () => Handle("danmaku"), DanmakuEnabled));
+            options.Add(Entry("弹幕设置", () => DispatcherQueue.TryEnqueue(()=>OpenBulletSettings(sender,e))));
         if (TransportPrev.Visibility == Visibility.Collapsed && hasPrevious)
             options.Add(Entry("上一条", () => Dispatch("prev")));
         if (TransportNext.Visibility == Visibility.Collapsed && hasNext)

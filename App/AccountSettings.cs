@@ -280,6 +280,7 @@ public sealed partial class MainWindow
     {
         var list=SettingsList.Children;
         list.Clear();
+        if(page.Tab==1) {Shortcuts();return;}
         void Heading(string title,bool first=false) => list.Add(new TextBlock
         {
             Text=title, Style=(Style)Application.Current.Resources[first?"TitleTextBlockStyle":"BodyStrongTextBlockStyle"],
@@ -353,7 +354,7 @@ public sealed partial class MainWindow
         Row("\uE714","跳过直播","推荐、精选和关注中只显示非直播作品。",Toggle(prefs.SkipLive,x=>prefs.SkipLive=x));
         Row("\uE823","记住播放进度","在本机保存最近 200 条进度，仅从观看历史打开时续播。",Toggle(prefs.Resume,x=>{prefs.Resume=x;if(!x)prefs.Positions.Clear();}));
         Row("\uE81C","同步观看历史","已登录时，观看满两秒后更新抖音账号的历史。",Toggle(prefs.Record,x=>prefs.Record=x));
-        Row("\uE92E","播放快捷键","",ActionButton("编辑快捷键",()=>Run(Shortcuts)));
+        Row("\uE92E","播放快捷键","",ActionButton("编辑快捷键",()=>Navigate(page with { Tab=1 })));
         Heading("更新");
         var silent=Toggle(prefs.SilentUpdates,x=>{
             prefs.SilentUpdates=x;

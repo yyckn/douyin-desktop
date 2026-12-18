@@ -10,11 +10,11 @@ public sealed partial class MainWindow
     sealed record ShortcutEntry(string Id, string Label, string Default);
     static readonly ShortcutEntry[] ShortcutBindings = [
         new("toggle","播放或暂停","Space"), new("double","双击点赞","Space"),
-        new("prev","上一条","Up"), new("prevAlt","上一条（备用）","W"),
-        new("next","下一条","Down"), new("nextAlt","下一条（备用）","S"),
-        new("back","快退 / 上一张","Left"), new("backAlt","快退（备用）","A"),
-        new("forward","快进 / 下一张","Right"), new("forwardAlt","快进（备用）","D"),
-        new("boost","长按 2 倍速","Right"), new("boostAlt","长按 2 倍速（备用）","D"),
+        new("prev","上一条","Up"), new("next","下一条","Down"),
+        new("back","快退 / 上一张","Left"), new("forward","快进 / 下一张","Right"),
+        new("boost","长按 2 倍速","Right"),
+        new("slower","减慢视频速度","A"), new("faster","增加视频速度","D"),
+        new("normalRate","在当前速度和正常速度之间切换","S"),
         new("like","点赞","Z"), new("comments","评论","X"), new("save","收藏","C"),
         new("author","查看作者","F"), new("follow","关注","G"), new("later","稍后再看","L"),
         new("auto","自动连播","K"), new("danmaku","弹幕","B"), new("clean","窗口全屏","J"),
@@ -45,21 +45,32 @@ public sealed partial class MainWindow
     }
 
     bool editingKeys;
-    async Task Shortcuts()
+    void Shortcuts()
     {
         var draft = new Dictionary<string,string>(prefs.Shortcuts);
         var rows = new StackPanel{Spacing=6,Margin=new(0,0,16,0)};
         var note = new TextBlock{TextWrapping=TextWrapping.Wrap,FontSize=13};
         var reset = new Button{Content="恢复默认"};
-        var dialog = new ContentDialog{Title="编辑快捷键", XamlRoot=Root.XamlRoot,
-            PrimaryButtonText="保存",CloseButtonText="取消",
-            Content=new StackPanel{Spacing=12,Children={note,
-                new ScrollViewer{Content=rows,MaxHeight=Math.Clamp(Root.ActualHeight-290,128,440)},reset}}};
+        editingKeys=false;
+        var path=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
+        var parent=ActionButton("设置",GoBack);
+        parent.Style=(Style)Application.Current.Resources["SubtleButtonStyle"];
+        parent.FontSize=26;
+        path.Children.Add(parent);
+        path.Children.Add(new FontIcon{Glyph="\uE76C",FontSize=14});
+        path.Children.Add(new TextBlock{Text="快捷键",VerticalAlignment=VerticalAlignment.Center,Style=(Style)Application.Current.Resources["TitleTextBlockStyle"]});
+        SettingsList.Children.Add(path);
+        SettingsList.Children.Add(note);
+        SettingsList.Children.Add(rows);
+        SettingsList.Children.Add(reset);
+        SettingsScroll.ChangeView(null,0,null);
+        void SaveKeys(){prefs.Shortcuts=new(draft);prefs.Save();}
         var buttons=new Dictionary<string,Button>();
         string? capture=null;
         void SelectKey(string? id)
         {
             capture=id;
+            editingKeys=id!=null;
             note.Text=id==null ? "点击按键后，按下新的键或组合键。" : "请按下新快捷键，可搭配 Ctrl、Alt 或 Shift。";
             foreach(var b in ShortcutBindings)
                 buttons[b.Id].Content=id==b.Id ? "请按键…" : DisplayKey(draft.GetValueOrDefault(b.Id,b.Default));
@@ -79,11 +90,11 @@ public sealed partial class MainWindow
             row.Children.Add(clear);
             rows.Children.Add(row);
             button.Click+=(_,_)=>SelectKey(capture==b.Id ? null : b.Id);
-            clear.Click+=(_,_)=>{draft[b.Id]="";SelectKey(null);};
+            clear.Click+=(_,_)=>{draft[b.Id]="";SaveKeys();SelectKey(null);};
         }
-        reset.Click+=(_,_)=>{draft.Clear();SelectKey(null);};
+        reset.Click+=(_,_)=>{draft.Clear();SaveKeys();SelectKey(null);};
         SelectKey(null);
-        dialog.PreviewKeyDown+=(_,e)=>
+        rows.PreviewKeyDown+=(_,e)=>
         {
             if(capture is not string id) return;
             e.Handled=true;
@@ -97,16 +108,9 @@ public sealed partial class MainWindow
                 return;
             }
             draft[id]=key;
+            SaveKeys();
             SelectKey(null);
         };
-        editingKeys=true;
-        try
-        {
-            if(await dialog.ShowAsync()!=ContentDialogResult.Primary) return;
-            prefs.Shortcuts=draft;
-            prefs.Save();
-        }
-        finally { editingKeys=false; }
     }
 
     VirtualKey heldKey;

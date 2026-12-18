@@ -22,7 +22,7 @@ public sealed partial class PlayerView
             return ExitAt <= now || (ExitAt - now) * Math.Max(Speed, nextSpeed) / 1000 <= width - 32;
         }
     }
-    private readonly DanmakuLane[] lanes = new DanmakuLane[10];
+    private readonly DanmakuLane[] lanes = new DanmakuLane[160];
     private long bulletGeneration, frozenAt;
     private readonly Dictionary<Grid, AnimationController> bulletAnimations = new();
 
@@ -231,9 +231,11 @@ public sealed partial class PlayerView
     {
         if (paused || !DanmakuEnabled || current == null || string.IsNullOrWhiteSpace(text) ||
             Stage.ActualWidth <= 0 || Comments.Children.Count >= 45) return;
-        var count = Math.Clamp((int)((Stage.ActualHeight - Comments.Margin.Top - 80) / 56), 1, lanes.Length);
+        var pitch=bulletSize*1.45+6;
+        var count=Math.Clamp((int)((Stage.ActualHeight-Comments.Margin.Top)*areas[bulletArea]/100/pitch),1,lanes.Length);
         var viewport = Stage.ActualWidth;
-        var velocity = Math.Max(95, viewport / 6);
+        RefreshBulletRate();
+        var velocity = Math.Max(95, viewport / 6)*bulletFactor;
         var now = Now;
         var lane = Array.FindIndex(lanes, 0, count, l => l.Available(now, viewport, velocity));
         if (lane < 0) return;
@@ -241,7 +243,7 @@ public sealed partial class PlayerView
         {
             Text = text.ReplaceLineEndings(" "), Foreground = new SolidColorBrush(Colors.White),
             MaxWidth = Math.Max(180, viewport), TextTrimming = TextTrimming.CharacterEllipsis,
-            FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+            FontSize = bulletSize, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
         };
         var line = new Grid { Children = { new Grid(), label } };
         line.Loaded += DrawDanmakuEffects;
@@ -249,7 +251,7 @@ public sealed partial class PlayerView
         var width = line.DesiredSize.Width;
         var duration = TimeSpan.FromSeconds((viewport + width) / velocity);
         lanes[lane] = new(now + (long)Math.Ceiling(duration.TotalMilliseconds), velocity);
-        Canvas.SetTop(line, 14 + lane * 29);
+        Canvas.SetTop(line, 8 + lane * pitch);
         Comments.Children.Add(line);
         ElementCompositionPreview.SetIsTranslationEnabled(line, true);
         var visual = ElementCompositionPreview.GetElementVisual(line);
@@ -257,12 +259,15 @@ public sealed partial class PlayerView
         var animation = compositor.CreateScalarKeyFrameAnimation();
         animation.InsertKeyFrame(0, (float)viewport);
         animation.InsertKeyFrame(1, -(float)width, compositor.CreateLinearEasingFunction());
-        animation.Duration = duration;
+        animation.Duration = TimeSpan.FromSeconds(duration.TotalSeconds*bulletFactor);
         var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
         var generation = bulletGeneration;
         visual.StartAnimation("Translation.X", animation);
         if (visual.TryGetAnimationController("Translation.X") is { } controller)
+        {
+            controller.PlaybackRate=(float)bulletFactor;
             bulletAnimations[line] = controller;
+        }
         batch.Completed += (_, _) =>
         {
             // A completion may arrive after a seek, a new video, or window teardown.

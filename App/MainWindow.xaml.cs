@@ -520,6 +520,7 @@ public sealed partial class MainWindow : Window
         pageToken.Cancel();
         pageToken = new();
         inbox?.Stop();
+        editingKeys=false;
         page = target;
         UserResults.Visibility=Show(target.Method=="SearchUsers");
         ClosePageSearch();
