@@ -45,7 +45,7 @@ public sealed partial class MainWindow
         bool useMica = prefs.PlayerBackground == 1;
         host.Background = useMica ? null : new SolidColorBrush(Colors.Black);
         if (useMica)
-            mica.SystemBackdrop ??= new MicaBackdrop { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt };
+            mica.SystemBackdrop ??= new PlayerMicaBackdrop();
         else
             mica.SystemBackdrop = null;
         mica.Visibility = Show(useMica);
@@ -281,6 +281,9 @@ public sealed partial class MainWindow
         bool immersive = mini || full || clean;
         Workspace.CornerRadius = immersive ? new(0) : new(12,0,0,0);
         Workspace.BorderThickness = immersive ? new(0) : new(1,1,0,0);
+        // SystemBackdropElement needs its own clip inside the workspace border.
+        var radius = Math.Max(0, Workspace.CornerRadius.TopLeft - Workspace.BorderThickness.Left);
+        VideoMica.CornerRadius = ArrivalMica.CornerRadius = new CornerRadius(radius,0,0,0);
         bool overlay = !mini && (fillContent || full || clean);
         if (immersive && Nav.IsPaneVisible)
         {
