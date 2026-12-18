@@ -443,12 +443,12 @@ public sealed partial class MainWindow : Window
             .Contains("--feed", StringComparer.OrdinalIgnoreCase);
         // Local cookies may outlive the server session. Show public pages immediately,
         // and wait for the profile only if the chosen destination requires it.
-        var waitForProfile = !openFeed && !string.IsNullOrEmpty(prefs.StartPage) &&
-            StartPageKeys.Contains(prefs.StartPage) && menus.ContainsKey(prefs.StartPage) && !CanUsePage(prefs.StartPage) && !prefs.Hidden.Contains(prefs.StartPage);
+        var waitForProfile = !openFeed && (!menus.Keys.Any(MenuEnabled) ||
+            (menus.ContainsKey(prefs.StartPage) && !CanUsePage(prefs.StartPage) && !prefs.Hidden.Contains(prefs.StartPage)));
         void Start()
         {
             var initial = StartupRoute(openFeed);
-            if (initial.Method != "Picks") history.Push(page);
+            if (initial.Method != "Picks" && MenuAvailable("Picks")) history.Push(page);
             Navigate(initial, false);
         }
         var revision = accountRevision;
@@ -501,7 +501,7 @@ public sealed partial class MainWindow : Window
                 if (closing || revision!=accountRevision || Api.Profile!=profileKey) return;
                 signedIn=false;
                 UpdateAccount();
-                if (page.NeedsLogin) { savedFeed = null; origins.Clear(); history.Clear(); Navigate(new("Picks","精选"),false); }
+                if (page.NeedsLogin) { savedFeed = null; origins.Clear(); history.Clear(); Navigate(StartupRoute(),false); }
                 else if (page.Method=="Settings") Settings();
                 else if (page.Method is "LiveRooms" or "LivePartitionRooms") Navigate(page,false);
                 PromptLoginOnce();
@@ -678,7 +678,9 @@ public sealed partial class MainWindow : Window
         if (current != null && clean) { Command("restore"); return; }
         if (page.Method == "Feed")
         {
-            Navigate(history.TryPop(out var route) ? route : new("Picks", "精选"), false);
+            if (history.TryPop(out var route)) Navigate(route,false);
+            else if (menus.Keys.FirstOrDefault(key=>key!="Feed" && MenuAvailable(key)) is { } key)
+                Navigate(new(key,(string)menus[key].Content),false);
             return;
         }
         if (current != null) { LeavePlayer(); return; }

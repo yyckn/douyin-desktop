@@ -577,7 +577,7 @@ public sealed partial class MainWindow
                     navigationOptions.IsExpanded=true;
                     var checkboxes=((StackPanel)navigationOptions.Content).Children.Cast<Border>()
                         .Select(row=>(CheckBox)row.Child).ToArray();
-                    if(checkboxes.Length!=menus.Keys.Count(CanUsePage) || checkboxes[0].IsEnabled)
+                    if(checkboxes.Length!=menus.Keys.Count(CanUsePage) || checkboxes.Any(c=>!c.IsEnabled))
                         throw new Exception("Navigation options do not match available pages");
                     var feedOption=checkboxes.Single(c=>(string)c.Content=="推荐");
                     feedOption.IsChecked=false;
@@ -588,6 +588,14 @@ public sealed partial class MainWindow
                     if(menus["Feed"].Visibility!=Visibility.Visible || Preferences.Read().Hidden.Contains("Feed") ||
                         !startPageBox.Items.Cast<ComboBoxItem>().Any(x=>(string)x.Tag=="Feed"))
                         throw new Exception("Navigation choice did not return");
+                    var liveOption=checkboxes.Single(c=>(string)c.Content=="直播");
+                    foreach(var option in checkboxes.Where(c=>c!=liveOption)) option.IsChecked=false;
+                    if(liveOption.IsEnabled || StartupRoute().Method!="LiveRooms" || startPageBox.Items.Count!=1 ||
+                        menus["Picks"].Visibility!=Visibility.Collapsed)
+                        throw new Exception("Last navigation choice must stay visible");
+                    feedOption.IsChecked=true;
+                    if(!liveOption.IsEnabled) throw new Exception("Last navigation choice remained locked");
+                    foreach(var option in checkboxes) option.IsChecked=true;
                     navigationOptions.IsExpanded=false;
                     prefs.StartPage="Picks";
                     prefs.Shortcuts=new(){["next"]="Ctrl+Q",["nextAlt"]=""};

@@ -132,7 +132,7 @@ public sealed partial class MainWindow
         if(closing || selectedAccount!=account || revision!=accountRevision) return;
         signedIn=restored!=null;
         if(signedIn) UpdateAccount(restored);
-        Navigate(new("Picks","精选"),false);
+        Navigate(MenuAvailable("Picks") ? new("Picks","精选") : StartupRoute(),false);
         if (prompt) PromptLoginOnce();
     }
 
@@ -277,7 +277,7 @@ public sealed partial class MainWindow
             await account.Forget();
             prefs.Accounts.Remove(key);prefs.AccountAvatars.Remove(key);
             prefs.Positions.Clear();prefs.Save();savedFeed = null; origins.Clear(); history.Clear();signedIn=false;UpdateAccount();
-            Navigate(new("Feed","推荐"),false);
+            Navigate(MenuAvailable("Feed") ? new("Feed","推荐") : StartupRoute(),false);
             Toast("已退出登录");
             return;
         }
@@ -540,26 +540,44 @@ public sealed partial class MainWindow
         header.Children.Add(new FontIcon{Glyph="\uE700",FontSize=19});
         var label=new StackPanel{Spacing=3,VerticalAlignment=VerticalAlignment.Center,Children={
             new TextBlock{Text=title,TextWrapping=TextWrapping.Wrap},
-            new TextBlock{Text="选择要在导航栏中显示的栏目",FontSize=12,Opacity=.7,TextWrapping=TextWrapping.Wrap}
+            new TextBlock{Text="选择要在导航栏中显示的栏目，至少保留一个",FontSize=12,Opacity=.7,TextWrapping=TextWrapping.Wrap}
         }};
         Grid.SetColumn(label,1);
         header.Children.Add(label);
         var options=new StackPanel();
+        var choices=new Dictionary<string,CheckBox>();
+        void UpdateEnabled()
+        {
+            bool multiple=choices.Values.Count(c=>c.IsChecked==true)>1;
+            foreach(var choice in choices.Values)
+                choice.IsEnabled=multiple || choice.IsChecked!=true;
+        }
+        void Changed(object sender,RoutedEventArgs args)
+        {
+            if(!choices.Values.Any(c=>c.IsChecked==true))
+            {
+                ((CheckBox)sender).IsChecked=true;
+                return;
+            }
+            foreach(var (key,choice) in choices)
+            {
+                if(choice.IsChecked==true) prefs.Hidden.Remove(key);
+                else if(!prefs.Hidden.Contains(key)) prefs.Hidden.Add(key);
+            }
+            UpdateEnabled();
+            RefreshNavigation();
+            FillStartPages();
+            prefs.Save();
+        }
         foreach(var (id,item) in menus.Where(pair=>CanUsePage(pair.Key)))
         {
             var option=new CheckBox
             {
-                Content=item.Content,IsChecked=MenuAvailable(id),IsEnabled=id!="Picks",
+                Content=item.Content,IsChecked=MenuAvailable(id),
+                VerticalContentAlignment=VerticalAlignment.Center,Padding=new(8,0,0,0),
                 HorizontalAlignment=HorizontalAlignment.Stretch,MinHeight=50,Margin=new(50,0,16,0)
             };
-            void Changed(object sender,RoutedEventArgs args)
-            {
-                if(option.IsChecked==true) prefs.Hidden.Remove(id);
-                else if(!prefs.Hidden.Contains(id)) prefs.Hidden.Add(id);
-                RefreshNavigation();
-                FillStartPages();
-                prefs.Save();
-            }
+            choices.Add(id,option);
             option.Checked+=Changed;
             option.Unchecked+=Changed;
             options.Children.Add(new Border
@@ -569,6 +587,7 @@ public sealed partial class MainWindow
                 Child=option
             });
         }
+        UpdateEnabled();
         var expander=new Expander
         {
             Header=header,Content=options,MinHeight=66,Padding=new(0),

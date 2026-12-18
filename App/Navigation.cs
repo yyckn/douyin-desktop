@@ -9,15 +9,22 @@ public sealed partial class MainWindow
     private bool updatingStartPages;
     private static readonly string[] StartPageKeys = ["Picks", "Feed", "FollowFeed", "FriendFeed", "Drama", "LiveRooms"];
     private bool CanUsePage(string key) => signedIn || !new Route(key,"").NeedsLogin;
-    private bool MenuAvailable(string key) => key=="Picks" || (CanUsePage(key) && !prefs.Hidden.Contains(key));
+    private bool MenuEnabled(string key) => CanUsePage(key) && !prefs.Hidden.Contains(key);
+    // A signed-out user may have kept only account pages. Keep their saved selection intact.
+    private bool MenuAvailable(string key) => MenuEnabled(key) || (key=="Feed" && !menus.Keys.Any(MenuEnabled));
+
+    private string[] AvailableStartPages()
+    {
+        var pages=StartPageKeys.Where(MenuAvailable).ToArray();
+        return pages.Length>0 ? pages : menus.Keys.Where(MenuAvailable).ToArray();
+    }
 
     private Route StartupRoute(bool feedOverride = false)
     {
-        var key = prefs.StartPage;
         if (feedOverride) return new("Feed","推荐");
-        if (!StartPageKeys.Contains(key) || !menus.TryGetValue(key,out var item) || !MenuAvailable(key))
-            return menus.ContainsKey("Feed") && MenuAvailable("Feed") ? new("Feed","推荐") : new("Picks","精选");
-        return new(key,(string)item.Content);
+        var pages=AvailableStartPages();
+        var key=pages.Contains(prefs.StartPage) ? prefs.StartPage : pages.Contains("Feed") ? "Feed" : pages[0];
+        return new(key,(string)menus[key].Content);
     }
 
     private void RefreshNavigation()
@@ -48,10 +55,9 @@ public sealed partial class MainWindow
         {
             startPageBox.Items.Clear();
             var selected=StartupRoute().Method;
-            foreach(var key in StartPageKeys)
+            foreach(var key in AvailableStartPages())
             {
-                if(!menus.TryGetValue(key, out var item) || !MenuAvailable(key)) continue;
-                var option=new ComboBoxItem { Tag=key, Content=(string)item.Content };
+                var option=new ComboBoxItem { Tag=key, Content=(string)menus[key].Content };
                 startPageBox.Items.Add(option);
                 if (key==selected) startPageBox.SelectedItem=option;
             }
