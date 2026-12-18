@@ -136,10 +136,11 @@
       <Button Grid.Column="2" x:Name="ContextAction" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed" Click="ContextClick"/>
       <Button Grid.Column="3" x:Name="ChooseFolder" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed" Click="BrowseLocal" Content="打开文件夹"/>
       <StackPanel x:Name="HeaderTools" Grid.Column="4" Orientation="Horizontal" Spacing="6">
-      <Grid x:Name="LocalFind" Visibility="Collapsed" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" VerticalAlignment="Center" MaxWidth="380">
+      <Grid x:Name="LocalFind" Visibility="Collapsed" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4" VerticalAlignment="Center" MaxWidth="380">
        <TextBox x:Name="PageQuery" PlaceholderText="搜索本页已加载的内容" TextChanged="PageQueryChanged" KeyDown="PageQueryKey"/>
        <TextBlock x:Name="MatchCount" Grid.Column="1" VerticalAlignment="Center"/>
-       <Button Grid.Column="2" Click="EndPageFind" AutomationProperties.Name="关闭页内搜索"><FontIcon Glyph="&#xE711;" FontSize="14"/></Button>
+       <Button Grid.Column="2" x:Name="SubmitPersonal" Click="SubmitPersonalClick" Visibility="Collapsed" ToolTipService.ToolTip="搜索（Enter）" AutomationProperties.Name="搜索当前栏目"><FontIcon Glyph="&#xE721;" FontSize="14"/></Button>
+       <Button Grid.Column="3" Click="EndPageFind" AutomationProperties.Name="关闭页内搜索"><FontIcon Glyph="&#xE711;" FontSize="14"/></Button>
       </Grid>
        <Button x:Name="PageFind" Style="{StaticResource ToolButton}" AutomationProperties.Name="搜索当前页" ToolTipService.ToolTip="搜索当前页" Click="BeginPageFind"><FontIcon Glyph="&#xE721;" FontSize="17"/></Button><Button x:Name="Refresh" Style="{StaticResource ToolButton}" ToolTipService.ToolTip="刷新" AutomationProperties.Name="刷新" Tag="refresh" Click="Act"><FontIcon Glyph="&#xE72C;" FontSize="17"/></Button>
       </StackPanel>

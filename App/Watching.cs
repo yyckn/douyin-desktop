@@ -81,6 +81,23 @@ public sealed partial class MainWindow
         player.Focus(FocusState.Programmatic);
         Run(async () =>
         {
+            if (PersonalQuery(page) && inner==null && index>=0 && v.PlayURL.Length==0 && v.Album==null)
+            {
+                try
+                {
+                    var detail=await Api.Call<Video>("Video",new {id=v.ID},ct);
+                    ct.ThrowIfCancellationRequested();
+                    if(detail.ID!=v.ID) throw new ApiException("未能获取该作品的播放信息。");
+                    current=v=detail;
+                    items[index]=new Card{Video=v};
+                    RenderInfo(v);
+                }
+                catch
+                {
+                    if(!ct.IsCancellationRequested) LeavePlayer();
+                    throw;
+                }
+            }
             if (v.Live is { WebRID.Length: > 0, HLS.Length: 0, H264HLS.Length: 0, Streams.Length: 0 } live)
             {
                 v = await Api.Call<Video>("LiveRoom", new { id=live.WebRID },ct);

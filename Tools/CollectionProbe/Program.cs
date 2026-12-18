@@ -33,11 +33,13 @@ class Program
             web.IsMuted=true;
             web.NewWindowRequested+=(_,e)=>e.Handled=true;
             web.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
-            web.Navigate("https://www.douyin.com/user/self?showTab=favorite_collection");
-            var script=File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"collection.js"));
+            var tab=Environment.GetEnvironmentVariable("PROBE_TAB")??"favorite_collection";
+            if(tab is not ("post" or "record" or "like" or "favorite_collection")) throw new ArgumentException();
+            web.Navigate("https://www.douyin.com/user/self?showTab="+tab);
+            var script=File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"PersonalSearch.js"));
             async Task<JsonElement> Read(string action)
             {
-                var response=await web.ExecuteScriptAsync($"({script})({JsonSerializer.Serialize(action)},{JsonSerializer.Serialize(keyword)})");
+                var response=await web.ExecuteScriptAsync($"({script})({JsonSerializer.Serialize(action)},{JsonSerializer.Serialize(tab)},{JsonSerializer.Serialize(keyword)})");
                 return JsonSerializer.Deserialize<JsonElement>(response);
             }
             async Task<Dictionary<string,JsonElement>> WaitForCards(bool searching,HashSet<string> previous)
@@ -48,10 +50,12 @@ class Program
                 {
                     await Task.Delay(500);
                     var state=await Read("read");
+                    if(i==8) Console.WriteLine($"state={state.GetProperty("status")} cards={state.GetProperty("rows").GetArrayLength()}");
                     if(state.GetProperty("status").GetString()!="ready" ||
                        state.GetProperty("searching").GetBoolean()!=searching) continue;
                     int count=batch.Count;
                     var cards=state.GetProperty("rows").EnumerateArray().ToArray();
+                    if(searching && !state.GetProperty("changed").GetBoolean()) continue;
                     if(previous.Count>0 && !cards.Any(x=>!previous.Contains(x.GetProperty("id").GetString()!))) continue;
                     foreach(var card in cards)
                         batch[card.GetProperty("id").GetString()!]=card;
@@ -64,23 +68,30 @@ class Program
             var before=await WaitForCards(false,new());
             Console.WriteLine($"Initial cards: {before.Count}");
             if(before.Count==0) throw new InvalidOperationException("Collection unavailable");
+            if(keyword=="--sample") {
+                var titles=before.Values.Select(x=>x.GetProperty("desc").GetString()!).ToArray();
+                var words=titles.SelectMany(t=>System.Text.RegularExpressions.Regex.Matches(t,@"[\p{L}\d]{2,}").Select(m=>m.Value))
+                    .Where(w=>titles.Count(t=>t.Contains(w))==1).OrderByDescending(w=>w.Length);
+                keyword=words.Select(w=>w.Substring((w.Length-2)/2,2)).FirstOrDefault()??"";
+                if(keyword=="") throw new InvalidOperationException();
+            }
             await Read("search");
-            var first=await WaitForCards(true,before.Keys.ToHashSet());
+            var first=await WaitForCards(true,new());
             if(first.Count==0) throw new InvalidOperationException("No distinct result set observed");
             void Report(string phase,Dictionary<string,JsonElement> rows)
             {
-                var titles=rows.Values.Select(x=>x.GetProperty("title").GetString()!).ToArray();
+                var titles=rows.Values.Select(x=>x.GetProperty("desc").GetString()!).ToArray();
                 var covers=rows.Values.Count(x=>x.GetProperty("cover").GetString()!.StartsWith("https://"));
                 Console.WriteLine($"{phase}: unique={rows.Count}, new={rows.Keys.Except(before.Keys).Count()}, titles={titles.Count(t=>t.Length>0)}, literal={titles.Count(t=>t.Contains(keyword))}, covers={covers}");
             }
             Report("Search",first);
             var seen=first.Keys.ToHashSet();
-            for(int page=1;page<=2;page++)
+            for(int page=1;page<=(tab=="post"?0:2);page++)
             {
                 var scroll=await Read("next");
                 var next=await WaitForCards(true,seen);
                 int added=next.Keys.Except(seen).Count();
-                Console.WriteLine($"Scroll {page}: added={added}, moved={scroll.GetProperty("moved")}");
+                Console.WriteLine($"Scroll {page}: added={added}");
                 if(added==0) { Console.WriteLine("Further pagination not demonstrated"); break; }
                 seen.UnionWith(next.Keys);
                 Report("After scroll",next);

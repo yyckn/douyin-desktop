@@ -13,7 +13,7 @@ public sealed class Card
     public string Subtitle => Video is { } v
         ? v.Local ? "本地视频" : v.Author
         : User is { } u ? $"{Count(u.Followers)} 粉丝   ·   {Count(u.Works)} 作品" : Series?.Author ?? "";
-    public Visibility LikesVisible => Video is { Local:false, Live:null } ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility LikesVisible => Video is { Local:false, Live:null, Likes:>=0 } ? Visibility.Visible : Visibility.Collapsed;
     public string LikesLabel => Video is { } v ? Count(v.Likes) : "";
     public string PublishDate => Video is { Created.Year: > 1971, Live:null } v ? $"  {v.Created.LocalDateTime:M月d日}" : "";
     public string Badge => Video?.Live is { } live ? "直播中  " + live.Viewers :

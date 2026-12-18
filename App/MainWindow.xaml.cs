@@ -46,7 +46,7 @@ public sealed partial class MainWindow : Window
                 if (method=="Posts")
                 {
                     var posts=page.SecUID=="" ? "MyPosts" : "Posts";
-                    if (page.Method!=posts) Navigate(page with {Method=posts,Tab=0});
+                    if (page.Method!=posts) Navigate(page with {Method=posts,Tab=0,Keyword=""});
                 }
                 else Run(()=>ShowProfileList(u,method,label,count));
             };
@@ -312,7 +312,7 @@ public sealed partial class MainWindow : Window
         Tiles.ItemsSource = items;
         UserResults.ItemsSource = items;
         historyDelay.Tick+=(_,_)=>{
-            if(page.Method!="History" || !string.IsNullOrWhiteSpace(PageQuery.Text) || !hasMore || items.Count==0 || closing)
+            if((page.Method!="History" && !PersonalQuery(page)) || FilteringCards || !hasMore || items.Count==0 || closing)
             {
                 historyDelay.Stop();
                 return;
@@ -333,7 +333,7 @@ public sealed partial class MainWindow : Window
             Run(Fetch);
         };
         items.CollectionChanged+=(_,_)=>{
-            if (PageQuery.Text.Length>0 && !filterPending)
+            if (SearchTab(page)=="" && PageQuery.Text.Length>0 && !filterPending)
             {
                 filterPending=true;
                 DispatcherQueue.TryEnqueue(()=>{filterPending=false;FilterTiles();});
@@ -348,7 +348,7 @@ public sealed partial class MainWindow : Window
                 historyScroll=viewer;
                 QueueHistoryPage();
                 viewer.ViewChanged+=(_,_)=>{
-                if(page.Method=="History") return;
+                if(page.Method=="History" || PersonalQuery(page)) return;
                 if (!FilteringCards && !busy && current==null && hasMore && items.Count is >0 and <500 && viewer.VerticalOffset>0 &&
                     viewer.ScrollableHeight-viewer.VerticalOffset<viewer.ViewportHeight*.6)
                     Run(Fetch);
@@ -372,6 +372,7 @@ public sealed partial class MainWindow : Window
             StopWatching();
             badgeLifetime?.Cancel();
             inbox?.Stop();
+            CloseSearchView();
             account.Close();
             prefs.Save();
             Api.Close();
@@ -546,17 +547,22 @@ public sealed partial class MainWindow : Window
         LeavePlayer();
         pageToken.Cancel();
         pageToken = new();
+        CloseSearchView();
         inbox?.Stop();
         editingKeys=false;
         bool settingsTransition=page.Method=="Settings" && target.Method=="Settings" && page.Tab!=target.Tab;
         page = target;
         historyDelay.Stop();
-        historyMatches.Clear();
-        historyQuery="";
-        PageQuery.PlaceholderText=target.Method=="History"?"搜索已加载的观看历史":"搜索本页已加载的内容";
+        resettingFind=true;
+        PageQuery.PlaceholderText=SearchHint(target);
+        SubmitPersonal.Visibility=Show(SearchTab(target)!="");
         UserResults.Visibility=Show(target.Method=="SearchUsers");
         ClosePageSearch();
+        Tiles.ItemsSource=items;
+        MatchCount.Text="";
         PageFind.Visibility=Show(!target.IsSearch);
+        if(PersonalQuery(target)) PageQuery.Text=target.Keyword;
+        resettingFind=false;
         ResizeTiles(Tiles.ActualWidth);
         TitleBack.IsEnabled = history.Count > 0;
         busy = false;
@@ -601,12 +607,13 @@ public sealed partial class MainWindow : Window
         followLiveChip=null;
         Filters.Children.Clear();
         Chips.Visibility = Visibility.Collapsed;
+        if(PersonalQuery(target)) ShowPageFind(target.Method!="History");
         if (restore != null)
         {
             foreach (var card in restore.Cards) { items.Add(card); seen.Add(card.Key); }
             pageNo = restore.Number;
             hasMore = restore.More;
-            More.Visibility = Show(page.Method is not ("Feed" or "History") && hasMore);
+            More.Visibility = Show(!PersonalQuery(page) && page.Method is not ("Feed" or "History") && hasMore);
             QueueHistoryPage();
             foreach (var point in restore.Parents.Reverse()) parents.Push(point);
             Run(() => SetupFilters(target, pageToken.Token, true));
@@ -668,6 +675,7 @@ public sealed partial class MainWindow : Window
     Button? followLiveChip;
     Button Chip(string title, Route target, bool selected)
     {
+        if(SearchTab(page)!="" && page.Method!=target.Method) target=target with {Keyword=""};
         var button = ActionButton(title, () => Navigate(target, false));
         button.Style = (Style)Application.Current.Resources[selected ? "AccentButtonStyle" : "SubtleButtonStyle"];
         button.CornerRadius = new(6);
@@ -726,11 +734,12 @@ public sealed partial class MainWindow : Window
             if (p.Method is "Collected" or "CollectedMixes")
                 Chip(p.Method=="Collected"?"查看收藏合集":"查看收藏视频",
                     p with { Method=p.Method=="Collected"?"CollectedMixes":"Collected" },false);
-            var u = restored && own && self!=null ? self : await Api.Call<Profile>(own?"Self":"Profile", new {p.SecUID},ct);
+            var u = (restored || PersonalQuery(p)) && own && self!=null ? self : await Api.Call<Profile>(own?"Self":"Profile", new {p.SecUID},ct);
             if (ct.IsCancellationRequested) return;
             profile = u;
             PageHeading.Visibility = Visibility.Collapsed;
             ProfileBanner.Visibility = Visibility.Visible;
+            if(PersonalQuery(p)) PageQuery.Focus(FocusState.Programmatic);
             ProfileAvatar.ProfilePicture = Card.Image(u.Avatar,180);
             ProfileAvatar.DisplayName = ProfileNickname.Text = u.Name;
             ProfileCover.Source = null;
@@ -766,7 +775,7 @@ public sealed partial class MainWindow : Window
                 await FetchRecommendations(ct);
                 return;
             }
-            Card[] rows = p.Method switch
+            Card[] rows = PersonalQuery(p) ? await SearchPage(p,ct) : p.Method switch
             {
                 "SearchUsers" or "Following" or "Followers" => (await Api.Call<Profile[]>(p.Method,query,ct)).Select(u=>new Card{User=u}).ToArray(),
                 "CollectedMixes" => (await Api.Call<Mix[]>(p.Method,query,ct)).Select(m=>new Card{Series=m}).ToArray(),
@@ -791,7 +800,10 @@ public sealed partial class MainWindow : Window
                 UpdateNavigationButtons();
                 WarmNeighbors();
             }
-            if (items.Count == 0)
+            if(PersonalQuery(p)) MatchCount.Text=$"{items.Count} 项";
+            if(items.Count==0 && PersonalQuery(p))
+                NoResults("没有找到相关作品","换个关键词，或清空搜索框返回列表。");
+            else if (items.Count == 0)
                 NoResults(p.Method=="Local"?"还没有本地视频":"暂无内容", p.Method=="Local"?"选择一个包含视频的文件夹，或切换分类。":"试试刷新或切换分类。");
             else if (before==0 && p.Method=="SearchUsers") UserResults.ScrollIntoView(items[0]);
             else if (before==0) Tiles.ScrollIntoView(items[0]);
@@ -814,8 +826,9 @@ public sealed partial class MainWindow : Window
             if (!ct.IsCancellationRequested)
             {
                 busy = false;
-                More.Content=p.Method=="History"?"重试":"加载更多";
-                More.Visibility = Show(!FilteringCards && p.Method != "Feed" && (p.Method!="History" || failed) && hasMore && items.Count>0);
+                if(PersonalQuery(p) && (!hasMore || failed && items.Count==0)) CloseSearchView();
+                More.Content=p.Method=="History" || PersonalQuery(p)?"重试":"加载更多";
+                More.Visibility = Show(!FilteringCards && p.Method != "Feed" && ((p.Method!="History" && !PersonalQuery(p)) || failed) && hasMore && items.Count>0);
                 if(failed) historyDelay.Stop();
                 else QueueHistoryPage();
                 Progress.Visibility = FeedProgress.Visibility = FeedSurface.Visibility = Visibility.Collapsed;
@@ -880,7 +893,11 @@ public sealed partial class MainWindow : Window
     bool filterPending;
     void BeginPageFind(object sender,RoutedEventArgs args)
     {
-        var host = sender == ProfileFind ? ProfileActions : HeaderTools;
+        ShowPageFind(ReferenceEquals(sender,ProfileFind));
+    }
+    void ShowPageFind(bool profileSearch)
+    {
+        var host = profileSearch ? ProfileActions : HeaderTools;
         if (LocalFind.Parent != host)
         {
             if (LocalFind.Parent is Panel previous) previous.Children.Remove(LocalFind);
@@ -897,12 +914,12 @@ public sealed partial class MainWindow : Window
         bool isProfile=LocalFind.Parent==ProfileActions;
         bool compact=PageHeader.ActualWidth<620;
         foreach(var child in ProfileActions.Children)
-            if(child is Button button && button!=ProfileFind)
+            if(child is Button button && !ReferenceEquals(button,ProfileFind))
                 button.Visibility=Show(!compact);
         Refresh.Visibility=Show(!compact);
         double reserved=compact ? 145 : isProfile ? 400 : 310;
         LocalFind.Width=Math.Clamp(PageHeader.ActualWidth-reserved,145,380);
-        MatchCount.Visibility=Show(LocalFind.Width>225);
+        MatchCount.Visibility=Show(LocalFind.Width>(SearchTab(page)==""?225:290));
     }
     void ClosePageSearch()
     {
@@ -912,56 +929,58 @@ public sealed partial class MainWindow : Window
         foreach(var child in ProfileActions.Children)
             if(child is Button button) button.Visibility=Visibility.Visible;
     }
-    void EndPageFind(object sender,RoutedEventArgs args)=>ClosePageSearch();
+    void EndPageFind(object sender,RoutedEventArgs args)
+    {
+        if(PersonalQuery(page)) Navigate(page with {Keyword=""},false);
+        else ClosePageSearch();
+    }
     void PageQueryKey(object sender,KeyRoutedEventArgs e)
     {
         if(e.Key==Windows.System.VirtualKey.Escape){ EndPageFind(sender,e); e.Handled=true; }
+        if(e.Key==Windows.System.VirtualKey.Enter && SearchTab(page)!="")
+        {
+            e.Handled=true;
+            SubmitPersonalClick(sender,e);
+        }
+    }
+    void SubmitPersonalClick(object sender,RoutedEventArgs e)
+    {
+        var term=PageQuery.Text.Trim();
+        if(SearchTab(page)!="" && term.Length>0 && (term!=page.Keyword || !busy))
+            Navigate(page with {Keyword=term},false);
     }
     readonly DispatcherTimer historyDelay=new();
     ScrollViewer? historyScroll;
-    readonly System.Collections.ObjectModel.ObservableCollection<Card> historyMatches=new();
-    string historyQuery="";
-    int historyChecked;
     void QueueHistoryPage()
     {
         historyDelay.Stop();
-        if(page.Method!="History" || busy || !hasMore || items.Count==0 ||
-            !string.IsNullOrWhiteSpace(PageQuery.Text)) return;
+        if((page.Method!="History" && !PersonalQuery(page)) || busy || !hasMore || items.Count==0 || FilteringCards) return;
         historyDelay.Interval=TimeSpan.FromMilliseconds(250);
         historyDelay.Start();
     }
-    bool FilteringCards => !string.IsNullOrWhiteSpace(PageQuery.Text);
+    bool FilteringCards => SearchTab(page)!="" ? PageQuery.Text.Trim()!=page.Keyword : !string.IsNullOrWhiteSpace(PageQuery.Text);
     void PageQueryChanged(object sender,TextChangedEventArgs args)
     {
-        FilterTiles();
-        if(More!=null && page.Method is ("MyPosts" or "Posts" or "Liked" or "Collected" or "History"))
+        if(resettingFind || Tiles==null) return;
+        if(SearchTab(page)!="")
+        {
+            if(PageQuery.Text.Length==0 && PersonalQuery(page))
+            {
+                Navigate(page with {Keyword=""},false);
+                return;
+            }
+            MatchCount.Text=FilteringCards?"回车搜索":PersonalQuery(page)?$"{items.Count} 项":"";
             More.Visibility=Show(!FilteringCards && !busy && hasMore && items.Count>0 &&
-                (page.Method!="History" || More.Content as string=="重试"));
+                (page.Method!="History" && !PersonalQuery(page) || More.Content as string=="重试"));
+        }
+        else FilterTiles();
         QueueHistoryPage();
     }
     void FilterTiles()
     {
-        if(Tiles==null || MatchCount==null) return;
+        if(Tiles==null || MatchCount==null || SearchTab(page)!="") return;
         var query=PageQuery.Text.Trim();
-        if(query.Length==0){Tiles.ItemsSource=items;MatchCount.Text="";historyQuery="";historyMatches.Clear();return;}
-        if(page.Method=="History")
-        {
-            if(historyQuery!=query || historyChecked>items.Count)
-            {
-                historyQuery=query;
-                historyChecked=0;
-                historyMatches.Clear();
-            }
-            while(historyChecked<items.Count)
-            {
-                var card=items[historyChecked++];
-                if(string.Join(" ",card.Title,card.Subtitle,card.Video?.Author).Contains(query,StringComparison.OrdinalIgnoreCase))
-                    historyMatches.Add(card);
-            }
-            if(!ReferenceEquals(Tiles.ItemsSource,historyMatches)) Tiles.ItemsSource=historyMatches;
-            MatchCount.Text=$"{historyMatches.Count} / {items.Count} 项";
-            return;
-        }
+        if(query.Length==0){Tiles.ItemsSource=items;MatchCount.Text="";return;}
         var matches=items.Where(c=>string.Join(" ",c.Title,c.Subtitle,c.User?.Handle,c.User?.Signature,c.Video?.Author)
             .Contains(query,StringComparison.OrdinalIgnoreCase)).ToList();
         Tiles.ItemsSource=matches;
@@ -982,7 +1001,7 @@ public sealed partial class MainWindow : Window
     }
     void TileRealized(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
-        if(page.Method=="History") return;
+        if(page.Method=="History" || PersonalQuery(page)) return;
         if (args.InRecycleQueue || args.ItemIndex!=items.Count-3 || busy || !hasMore || pageNo==0) return;
         var ct=pageToken.Token;
         DispatcherQueue.TryEnqueue(()=>

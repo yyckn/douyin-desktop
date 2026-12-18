@@ -101,6 +101,7 @@ public sealed partial class MainWindow
         LeavePlayer();
         pageToken.Cancel();
         inbox?.Stop();
+        CloseSearchView();
         await account.Retire();
         Api.Switch(key);
         account=new(BrowserHost,AccountOverlay);
@@ -255,6 +256,7 @@ public sealed partial class MainWindow
         if(active)
         {
             LeavePlayer();inbox?.Stop();pageToken.Cancel();
+            CloseSearchView();
             await Api.Call<bool>("Logout");
             await account.Forget();
             prefs.Accounts.Remove(key);prefs.AccountAvatars.Remove(key);

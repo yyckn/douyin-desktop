@@ -28,6 +28,7 @@
     <Content Include="..\Core\core.exe" Link="core.exe" Condition="Exists('..\Core\core.exe')" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\LICENSE;..\NOTICE" Link="%(Filename)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\*" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+    <Content Include="PersonalSearch.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
   </ItemGroup>
   <!-- Unpackaged XAML assets are generated after the SDK gathers publish items. -->
   <Target Name="PublishXamlAssets" AfterTargets="Publish">
