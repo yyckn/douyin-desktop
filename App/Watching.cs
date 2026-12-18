@@ -739,7 +739,7 @@ public sealed partial class MainWindow
                     AddDownloads(downloadsMenu, v);
                     downloadsMenu.ShowAt(DownloadButton);
                     break;
-                case "coverDownload": case "download": case "delete": case "category": LocalAction(action); break;
+                case "audioDownload": case "coverDownload": case "download": case "delete": case "category": LocalAction(action); break;
                 case "audio": player?.Handle(action); break;
                 case "related":
                     const int relatedTab = 3;
@@ -783,6 +783,8 @@ public sealed partial class MainWindow
     void AddDownloads(MenuFlyout menu, Video v)
     {
         AddVideoAction(menu,v,v.Album==null?"下载视频":"下载图片","download","\uE896");
+        if (v.Album==null || !string.IsNullOrWhiteSpace(v.Album.MusicURL))
+            AddVideoAction(menu,v,"下载音频","audioDownload","\uE8D6");
         if (v.Album == null) AddVideoAction(menu,v,"下载封面","coverDownload","\uE91B");
     }
     void OptionsMenu(Video v,FrameworkElement? target=null,Windows.Foundation.Point point=default)
@@ -794,7 +796,11 @@ public sealed partial class MainWindow
             Add(v.Later?"移出稍后再看":"稍后再看","later","\uE823");
             Add(v.Recommended?"取消推荐":"推荐给朋友","recommend","\uE8E1");
             Add("不感兴趣","ignore","\uE711");
-            if (target!=null) AddDownloads(menu, v);
+            if (target!=null)
+            {
+                menu.Items.Add(new MenuFlyoutSeparator());
+                AddDownloads(menu, v);
+            }
         }
         if (target!=null)
         {
@@ -805,7 +811,7 @@ public sealed partial class MainWindow
         }
         if (v.Local || v.Live != null) return;
         if (v.Album == null) Add("我的弹幕","mybullets","\uE90A");
-        menu.Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedRight;
+        menu.Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Left;
         menu.ShowAt(Options);
     }
     async Task Interact(Video v,string action)

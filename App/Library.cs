@@ -56,17 +56,16 @@ public sealed partial class MainWindow
             return;
         }
         if (current is not { } v) return;
-        if ((action=="download" || action=="coverDownload") && !v.Local && v.Live==null)
+        if (action is ("download" or "coverDownload" or "audioDownload") && !v.Local && v.Live==null)
         {
-            bool cover=action=="coverDownload";
-            string key=cover?v.ID+":cover":v.ID;
+            string key=action switch { "coverDownload"=>v.ID+":cover", "audioDownload"=>v.ID+":audio", _=>v.ID };
             if (jobs.Values.FirstOrDefault(x=>x.VideoId==key) is { } existing)
             {
                 existing.Show();
                 return;
             }
             if (!downloads.Add(key)) return;
-            try { await Download(v,key,cover); }
+            try { await Download(v,key,action); }
             finally { downloads.Remove(key); }
             return;
         }
@@ -104,14 +103,18 @@ public sealed partial class MainWindow
         menu.ShowAt(Options);
     });
 
-    async Task Download(Video v,string key,bool cover)
+    async Task Download(Video v,string key,string action)
     {
+        bool audio=action=="audioDownload";
+        string audioSource=v.Album?.MusicURL ?? v.ReplayAudioURLs.FirstOrDefault(s=>!string.IsNullOrWhiteSpace(s)) ?? v.PlayURL;
+        if (audio && string.IsNullOrWhiteSpace(audioSource)) { Toast("此作品暂无可下载的音频"); return; }
         var folder=await PickFolder(PickerLocationId.Downloads);
         if (folder==null) return;
         string name=string.Join("_",(v.Author+" "+v.Desc).Split(Path.GetInvalidFileNameChars())).Trim(' ','.');
         if (name.Length>64) name=name[..64].TrimEnd();
+        if (name.Length>0 && char.IsHighSurrogate(name[^1])) name=name[..^1];
         name+=" "+string.Concat(v.ID.Where(char.IsDigit));
-        bool group=v.Album!=null && !cover;
+        bool group=v.Album!=null && action=="download";
         if(group)
         {
             name=string.Join("_",v.Desc.Split(Path.GetInvalidFileNameChars())).Trim(' ','.');
@@ -120,8 +123,9 @@ public sealed partial class MainWindow
             if(string.IsNullOrWhiteSpace(name)) name="图文 "+string.Concat(v.ID.Where(char.IsDigit));
             if(System.Text.RegularExpressions.Regex.IsMatch(name,@"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)",System.Text.RegularExpressions.RegexOptions.IgnoreCase)) name="_"+name;
         }
-        var job=new Transfer(this,key,folder.Path,name.Trim(),group);
-        if(cover)
+        var job=new Transfer(this,key,folder.Path,name.Trim(),group,audio);
+        if (audio) job.Files.Add((audioSource,".m4a"));
+        else if(action=="coverDownload")
         {
             string url=new[]{v.Cover,v.Poster,v.WideCover}.FirstOrDefault(s=>!string.IsNullOrWhiteSpace(s))??"";
             if(url==""){Toast("此视频暂无可下载的封面");return;}
@@ -236,12 +240,16 @@ public sealed partial class MainWindow
         catch(Exception){Toast("无法打开下载文件或所在位置。");}
     }
 
-    sealed class Transfer(MainWindow owner,string id,string folder,string name,bool group)
+    sealed class Transfer(MainWindow owner,string id,string folder,string name,bool group,bool audio)
     {
         public string VideoId=>id;
         public readonly string Tag=Guid.NewGuid().ToString("N")[..16];
         public readonly List<(string Url,string Suffix)> Files=[];
         string Temp(int i)=>Path.Combine(folder,$".{Tag}-{i}.partial");
+        string AudioTemp=>Path.Combine(folder,$".{Tag}-audio.partial");
+        bool audioFetched;
+        double audioPercent;
+        string? failureMessage;
         CancellationTokenSource? running;
         string state="正在下载";
         bool restart, cancelled, warned;
@@ -253,6 +261,12 @@ public sealed partial class MainWindow
         {
             var data=new NotificationData { SequenceNumber=++sequence };
             data.Values["status"]=state+(Files.Count>1?$" · {index+1}/{Files.Count}":"");
+            if (audioFetched)
+            {
+                data.Values["value"]=(audioPercent/100).ToString(CultureInfo.InvariantCulture);
+                data.Values["amount"]=$"{audioPercent:0}%";
+                return data;
+            }
             data.Values["value"]=total>0 ? Math.Clamp((index+(double)bytes/total)/Files.Count,0,1).ToString(CultureInfo.InvariantCulture) : "indeterminate";
             data.Values["amount"]=total>0?$"{100d*bytes/total:0}% · {bytes/1048576d:0.0} MB":$"{bytes/1048576d:0.0} MB";
             return data;
@@ -266,11 +280,11 @@ public sealed partial class MainWindow
                 var notifier=owner.notifier ?? throw new InvalidOperationException();
                 string Link(string action)=>Scheme+":"+Tag+":"+action;
                 var binding=new XElement("binding",new XAttribute("template","ToastGeneric"),
-                    new XElement("text",done||failed?state:"下载作品"),new XElement("text",name));
+                    new XElement("text",done||failed?state:audio?"下载音频":"下载作品"),new XElement("text",audio?name+".m4a":name));
                 if(!done && !failed)
                     binding.Add(new XElement("progress",new XAttribute("value","{value}"),
                         new XAttribute("status","{status}"),new XAttribute("valueStringOverride","{amount}")));
-                if(failed) binding.Add(new XElement("text","请检查网络和保存位置后重试。"));
+                if(failed) binding.Add(new XElement("text",failureMessage ?? "请检查网络和保存位置后重试。"));
                 var actions=new XElement("actions");
                 void Button(string label,string key)=>actions.Add(new XElement("action",
                     new XAttribute("content",label),new XAttribute("arguments",Link(key)),
@@ -312,8 +326,13 @@ public sealed partial class MainWindow
         void Cleanup()
         {
             owner.jobs.Remove(Tag);
-            for(int i=0;i<Files.Count;i++)
-                try{File.Delete(Temp(i));}catch(IOException){}catch(UnauthorizedAccessException){}
+            for(int i=0;i<Files.Count;i++) DeleteTemp(Temp(i));
+            if (audio) DeleteTemp(AudioTemp);
+        }
+
+        static void DeleteTemp(string path)
+        {
+            try{File.Delete(path);}catch(IOException){}catch(UnauthorizedAccessException){}
         }
 
         public async void Start(bool reset=false)
@@ -325,6 +344,7 @@ public sealed partial class MainWindow
             using var source=new CancellationTokenSource();
             running=source;
             var ct=source.Token;
+            failureMessage=null;
             try
             {
                 if(restart)
@@ -333,13 +353,30 @@ public sealed partial class MainWindow
                     index=0;
                     bytes=total=0;
                     validator=null;
+                    audioFetched=false;
+                    audioPercent=0;
                     for(int i=0;i<Files.Count;i++) File.Delete(Temp(i));
                 }
-                Show();
+                if (!audioFetched) Show();
                 while(index<Files.Count)
                 {
-                    await Fetch(ct);
+                    if (!audioFetched) await Fetch(ct);
                     ct.ThrowIfCancellationRequested();
+                    if (audio)
+                    {
+                        audioFetched=true;
+                        audioPercent=0;
+                        state="正在提取音频";
+                        Show();
+                        var progress=new Progress<double>(percent=>
+                        {
+                            if (running!=source || ct.IsCancellationRequested || state!="正在提取音频") return;
+                            audioPercent=Math.Clamp(percent,0,100);
+                            UpdateProgress();
+                        });
+                        await AudioExport.SaveAsync(Temp(index),AudioTemp,progress,ct);
+                        ct.ThrowIfCancellationRequested();
+                    }
                     index++;
                     bytes=total=0;
                     validator=null;
@@ -356,7 +393,7 @@ public sealed partial class MainWindow
                 for(int i=0;i<Files.Count;i++)
                 {
                     var suffix=Files[i].Suffix;
-                    if(suffix!=".mp4")
+                    if(!audio && suffix!=".mp4")
                     {
                         using var file=File.OpenRead(Temp(i));
                         var header=new byte[16];
@@ -367,7 +404,7 @@ public sealed partial class MainWindow
                     }
                     string path=Path.Combine(destination,group?suffix:name+suffix);
                     for(int n=1;File.Exists(path);n++) path=Path.Combine(folder,$"{name} ({n}){suffix}");
-                    File.Move(Temp(i),path);
+                    File.Move(audio?AudioTemp:Temp(i),path);
                     first??=path;
                 }
                 File.WriteAllText(Receipt(Tag),first);
@@ -376,9 +413,20 @@ public sealed partial class MainWindow
                 Show();
             }
             catch(Exception) when(ct.IsCancellationRequested){}
+            catch(InvalidDataException ex) when(audioFetched)
+            {
+                failureMessage=ex.Message;
+                state="下载失败";
+                Show();
+            }
             catch(Exception ex){App.Report(ex);state="下载失败";Show();}
             finally
             {
+                if (audioFetched)
+                {
+                    DeleteTemp(AudioTemp);
+                    if (state is "下载失败" or "下载完成") DeleteTemp(Temp(0));
+                }
                 running=null;
                 if(cancelled) Cleanup();
                 else if(ct.IsCancellationRequested && state=="正在下载") Start();
@@ -414,12 +462,17 @@ public sealed partial class MainWindow
             {
                 await output.WriteAsync(buf.AsMemory(0,count),ct);
                 bytes+=count;
-                if(warned || Environment.TickCount64-last<600) continue;
-                last=Environment.TickCount64;
-                try{owner.notifier?.Update(Progress(),Tag,"downloads");}
-                catch(Exception){warned=true;}
+                UpdateProgress();
             }
             if(bytes==0 || total>0 && bytes!=total) throw new IOException();
+        }
+
+        void UpdateProgress()
+        {
+            if(warned || Environment.TickCount64-last<600) return;
+            last=Environment.TickCount64;
+            try{owner.notifier?.Update(Progress(),Tag,"downloads");}
+            catch(Exception){warned=true;}
         }
     }
 }
