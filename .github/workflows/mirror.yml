@@ -17,7 +17,7 @@ jobs:
   mirror:
     if: github.repository == 'yyckn/douyin-desktop' && (github.event_name == 'release' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
         with:

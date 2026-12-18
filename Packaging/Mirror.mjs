@@ -1,6 +1,7 @@
 import { createHash, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const repo = 'yyckn/douyin-desktop';
 const gh = 'https://api.github.com/repos/' + repo + '/releases';
@@ -16,13 +17,20 @@ async function request(url, options = {}, optional = false) {
     try {
         response = await fetch(url, {redirect:'error', signal:AbortSignal.timeout(180000), ...options});
     } catch (err) {
-        throw new Error(options.method + ' ' + new URL(url).host + ' failed: ' + (err.cause?.code || err.name));
+        const code = err.cause?.code || err.name;
+        // Never log the signed upload URL.
+        const error = new Error((options.method || 'GET') + ' ' + new URL(url).host + ' failed: ' + code);
+        error.retryable = ['TimeoutError','ECONNRESET','ETIMEDOUT','EPIPE','EAI_AGAIN','UND_ERR_SOCKET',
+            'UND_ERR_CONNECT_TIMEOUT','UND_ERR_HEADERS_TIMEOUT','UND_ERR_BODY_TIMEOUT'].includes(code);
+        throw error;
     }
     if (optional && response.status === 404) return null;
     if (!response.ok) {
         const code = (await response.json().catch(()=>({})))?.errcode;
-        throw new Error((options.method || 'GET') + ' ' + new URL(url).host + ' HTTP ' + response.status +
+        const error = new Error((options.method || 'GET') + ' ' + new URL(url).host + ' HTTP ' + response.status +
             (Number.isInteger(code) ? ' API code ' + code : ''));
+        error.retryable = [408,429,500,502,503,504].includes(response.status);
+        throw error;
     }
     return response;
 }
@@ -71,13 +79,25 @@ assert(process.env.CNB_RELEASE_TOKEN, 'Missing CNB_RELEASE_TOKEN');
 async function upload(id, name, data, overwrite=false) {
     console.log('Uploading', name);
     const path = '/' + id + '/asset-upload-';
-    const {upload_url,verify_url} = await api(cnb, path+'url','POST',
-        {asset_name:name, size:data.length, overwrite, ttl:0});
-    const confirm = new URL(verify_url, cnb + '/').href;
-    assert(confirm.startsWith(cnb + path + 'confirmation/'), 'Unexpected CNB confirmation endpoint');
-    assert(new URL(upload_url).protocol === 'https:');
-    await request(upload_url, {method:'PUT', body:data});
-    await api(cnb, confirm.slice(cnb.length), 'POST');
+    for (let attempt=1; ; attempt++) {
+        // Get a fresh URL for each transfer. Confirm only the successful attempt.
+        const {upload_url,verify_url} = await api(cnb, path+'url','POST',
+            {asset_name:name, size:data.length, overwrite, ttl:0});
+        const confirm = new URL(verify_url, cnb + '/').href;
+        assert(confirm.startsWith(cnb + path + 'confirmation/'), 'Unexpected CNB confirmation endpoint');
+        assert(new URL(upload_url).protocol === 'https:');
+        try {
+            const timeoutMs = name === installer ? 480_000 : 180_000;
+            await request(upload_url, {method:'PUT', body:data, signal:AbortSignal.timeout(timeoutMs)});
+        } catch (error) {
+            if (!error.retryable || attempt >= 3) throw error;
+            console.warn(`::warning::${name} upload attempt ${attempt} failed: ${error.message}. Retrying.`);
+            await delay(10_000 * attempt);
+            continue;
+        }
+        await api(cnb, confirm.slice(cnb.length), 'POST');
+        return;
+    }
 }
 
 async function publish(tagName, name, body, preview, files, latest=false) {
