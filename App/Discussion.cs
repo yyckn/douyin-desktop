@@ -427,15 +427,15 @@ public sealed partial class MainWindow
         Grid.SetColumn(body, 1);
         grid.Children.Add(body);
 
-        var name = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        var name = new TextBlock { FontSize = 14, TextWrapping = TextWrapping.Wrap };
         void Person(string label, string id)
         {
-            var user = AccentLink();
+            var user = AccentLink(bold: false);
             user.Inlines.Add(new TextRun { Text = label });
             user.Click += (_, _) => OpenCommentUser(id);
             name.Inlines.Add(user);
             if (id.Length != 0 && id == current?.AuthorID)
-                name.Inlines.Add(new TextRun { Text = "  作者", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                name.Inlines.Add(new TextRun { Text = "  作者", Foreground = user.Foreground });
         }
         Person(c.Author, c.AuthorID);
         if (c.ReplyTo.Length > 0)
@@ -444,7 +444,7 @@ public sealed partial class MainWindow
             Person(c.ReplyTo, c.ReplyToID);
         }
         body.Children.Add(name);
-        if (c.Text.Length > 0) body.Children.Add(CommentText(c));
+        if (c.Text.Length > 0) body.Children.Add(CommentText(c, ct));
         for (int i = 0; i < c.Pics.Length; i++)
         {
             var pic = c.Pics[i];
@@ -523,11 +523,37 @@ public sealed partial class MainWindow
         return grid;
     }
 
-    RichTextBlock CommentText(Comment c)
+    // Keep malformed times such as 1:75:02 from matching a shorter suffix.
+    [GeneratedRegex(@"(?<![0-9])(?<![0-9][:：])(?:(?<h>[0-9]{1,2})[:：](?<m>[0-5][0-9])|(?<m>[0-9]{1,3}))[:：](?<s>[0-5][0-9])(?![0-9]|[:：][0-9])")]
+    private static partial Regex CommentTimePattern();
+
+    RichTextBlock CommentText(Comment c, CancellationToken ct)
     {
         var text = new RichTextBlock { IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap };
         var paragraph = new Paragraph();
         text.Blocks.Add(paragraph);
+        bool CanSeekTo(int seconds) => !ct.IsCancellationRequested &&
+            current is { Live:null, Album:null } && player != null && seconds < player.DurationSeconds;
+
+        void AddText(string value)
+        {
+            int start = 0;
+            foreach (Match match in CommentTimePattern().Matches(value))
+            {
+                var parts = match.Groups;
+                int hours = parts["h"].Success ? int.Parse(parts["h"].ValueSpan) : 0;
+                int seconds = hours * 3600 + int.Parse(parts["m"].ValueSpan) * 60 + int.Parse(parts["s"].ValueSpan);
+                if (!CanSeekTo(seconds)) continue;
+                if (match.Index > start) paragraph.Inlines.Add(new TextRun { Text = value[start..match.Index] });
+                var timestamp = AccentLink(bold: false);
+                timestamp.Inlines.Add(new TextRun { Text = match.Value });
+                timestamp.Click += (_, _) => { if (CanSeekTo(seconds)) player!.Seek(seconds); };
+                paragraph.Inlines.Add(timestamp);
+                start = match.Index + match.Length;
+            }
+            if (start < value.Length) paragraph.Inlines.Add(new TextRun { Text = value[start..] });
+        }
+
         // The Go client supplies UTF-8 byte offsets, including text before supplementary characters.
         var raw = Encoding.UTF8.GetBytes(c.Text);
         int cursor = 0;
@@ -536,32 +562,36 @@ public sealed partial class MainWindow
             var part = Encoding.UTF8.GetString(raw, cursor, end - cursor);
             foreach (var word in Regex.Split(part, @"(\[[^\[\]\r\n]{1,20}\])"))
             {
-                if (word.StartsWith('[') && word.EndsWith(']'))
+                if (word.StartsWith('[') && word.EndsWith(']') && !CommentTimePattern().IsMatch(word))
                 {
                     var slot = new InlineUIContainer();
                     paragraph.Inlines.Add(slot);
                     RenderSmile(slot, word);
                 }
-                else if (word.Length > 0) paragraph.Inlines.Add(new TextRun { Text = word });
+                else if (word.Length > 0) AddText(word);
             }
         }
         foreach (var link in c.Links)
         {
-            if (link.Start < cursor || link.End > raw.Length || link.Start >= link.End ||
-                link.Kind is not (1 or 2 or 4)) continue;
-            if (link.Kind == 2 && (!Uri.TryCreate(link.Target, UriKind.Absolute, out var uri) ||
-                uri.Scheme is not ("https" or "http") ||
-                !(uri.Host == "douyin.com" || uri.Host.EndsWith(".douyin.com", StringComparison.OrdinalIgnoreCase)))) continue;
+            if (link.Start < cursor || link.End > raw.Length || link.Start >= link.End) continue;
             Plain(link.Start);
-            var item = AccentLink();
-            item.Inlines.Add(new TextRun { Text = Encoding.UTF8.GetString(raw, link.Start, link.End - link.Start) });
+            cursor = link.End;
+            string label = Encoding.UTF8.GetString(raw, link.Start, link.End - link.Start);
+            if (link.Kind is not (1 or 2 or 4) || link.Kind == 2 && (!Uri.TryCreate(link.Target, UriKind.Absolute, out var uri) ||
+                uri.Scheme is not ("https" or "http") ||
+                !(uri.Host == "douyin.com" || uri.Host.EndsWith(".douyin.com", StringComparison.OrdinalIgnoreCase))))
+            {
+                paragraph.Inlines.Add(new TextRun { Text = label });
+                continue;
+            }
+            var item = AccentLink(bold: link.Kind != 1);
+            item.Inlines.Add(new TextRun { Text = label });
             item.Click += (_, _) =>
             {
                 if (link.Kind == 1) GoUser(link.Target);
                 else Run(() => Search(link.Target));
             };
             paragraph.Inlines.Add(item);
-            cursor = link.End;
         }
         Plain(raw.Length);
         return text;

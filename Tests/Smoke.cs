@@ -664,6 +664,17 @@ public sealed partial class MainWindow
                     if (player.FrameWidth!=320 || player.FrameHeight!=180 || Like.Visibility==Visibility.Visible ||
                         RailAuthor.Visibility==Visibility.Visible || Discuss.Visibility==Visibility.Visible)
                         throw new Exception("Local playback or action visibility");
+                    var timed = CommentText(new Comment {
+                        Text = "🙂@甲 [赞] 看这里：0:02 和 00：03 [0:04] 0:06 1:75:02",
+                        Links = [new(4,8,1,"test-user")]
+                    }, videoToken.Token);
+                    var parts = ((Microsoft.UI.Xaml.Documents.Paragraph)timed.Blocks[0]).Inlines;
+                    var links = parts.OfType<Microsoft.UI.Xaml.Documents.Hyperlink>().ToArray();
+                    if (!links.Select(link=>((Microsoft.UI.Xaml.Documents.Run)link.Inlines[0]).Text)
+                            .SequenceEqual(new[]{"@甲","0:02","00：03","0:04"}) ||
+                        links.Any(link=>link.FontWeight.Weight!=Microsoft.UI.Text.FontWeights.Normal.Weight) ||
+                        parts.OfType<Microsoft.UI.Xaml.Documents.InlineUIContainer>().Count()!=1)
+                        throw new Exception("Comment timestamps, mention or emoji");
                     Act(TitleBack,new());
                     if (!items.Contains(row) || current!=null || Browse.Visibility!=Visibility.Visible)
                         throw new Exception("Missing local list");
