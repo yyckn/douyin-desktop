@@ -244,25 +244,40 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         root.Children.Insert(0,panel);
         var owner=new OfficialAccount(panel,panel,profile);
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(24));
+        var started=Environment.TickCount64;
+        void Trace(string phase) => DiagnosticsLog.Log($"author.block phase={phase} ms={Environment.TickCount64-started}");
         try
         {
+            Trace("init");
             var web=await owner.Ensure().WaitAsync(timeout.Token);
             owner.view!.IsTabStop=false;
             web.PermissionRequested+=(_,args)=>args.State=CoreWebView2PermissionState.Deny;
             var url=AuthorUrl(id);
+            Trace("load");
             await owner.Load(web,url).WaitAsync(timeout.Token);
             var state="find";
+            Trace(state);
             var since=Environment.TickCount64;
             while (stillActive())
             {
                 var elapsed=Environment.TickCount64-since;
-                if (elapsed>7000) return "unknown";
+                if (elapsed>7000)
+                {
+                    Trace("timeout");
+                    return state switch
+                    {
+                        "find" => "noTrigger",
+                        "hover" or "menu" => "noMenu",
+                        "confirm" => "noConfirm",
+                        _ => "unknown"
+                    };
+                }
                 var script=$"({BlockScript.Value})({JsonSerializer.Serialize(url)},{JsonSerializer.Serialize(state)},{elapsed})";
                 var json=await web.ExecuteScriptAsync(script).AsTask().WaitAsync(timeout.Token);
                 var next=JsonSerializer.Deserialize<string>(json);
                 if (next is not ("find" or "hover" or "menu" or "confirm" or "result" or "recheck" or "checking"))
                     return next ?? "unknown";
-                if (next!=state) { state=next; since=Environment.TickCount64; }
+                if (next!=state) { state=next; Trace(state); since=Environment.TickCount64; }
                 await Task.Delay(180,timeout.Token);
             }
             return "cancelled";

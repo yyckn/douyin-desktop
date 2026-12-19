@@ -1,7 +1,8 @@
 (url, state, elapsed) => {
   // Never continue on a redirected profile or press an unrelated confirmation.
   if (location.origin + location.pathname.replace(/\/$/, "") !== url) return "moved";
-  const visible = e => e.getClientRects().length && getComputedStyle(e).visibility === "visible";
+  const visible = e => e.getClientRects().length && getComputedStyle(e).visibility === "visible" &&
+    !e.closest('[aria-hidden="true"],[hidden]');
   const all = (root, selector) => [...root.querySelectorAll(selector)].filter(visible);
   const text = e => e.innerText?.trim() || "";
   const dialogs = all(document, '[role="dialog"],.semi-modal,.semi-modal-content,[aria-modal="true"]');
@@ -30,15 +31,29 @@
 
   const header = all(document,'[data-e2e="user-info"],[data-e2e="user-detail-info"]')[0];
   if (!header) return state;
-  const more = all(header,'[data-e2e="user-more"],[data-e2e="user-info-more"],[aria-label="更多"],[title="更多"]')[0]
-    || all(header,'[aria-haspopup="menu"],.semi-dropdown-trigger').find(e => !text(e) || text(e)==="更多");
-  if (!more) return state;
+  // Douyin places the profile actions beside user-info. The ellipsis is an
+  // unlabelled button inside an aria-haspopup="true" wrapper, next to Share.
+  const details = all(document,'[data-e2e="user-detail"]');
+  const profile = header.closest('[data-e2e="user-detail"]') || (details.length===1 ? details[0] : header);
+  const labelled = all(profile,'[data-e2e="user-more"],[data-e2e="user-info-more"]');
+  const dots = all(profile,'[aria-haspopup="true"] button,[aria-haspopup="menu"] button,button[aria-haspopup]')
+    .filter(button => !text(button) && !button.closest('[data-e2e="user-share-container"]') &&
+      [...button.querySelectorAll('svg[viewBox]')].some(svg =>
+        svg.getAttribute("viewBox").trim().split(/[\s,]+/).join(" ") === "0 0 12 4"));
+  const candidates = labelled.length ? labelled : dots.length ? dots :
+    all(header,'[aria-label="更多"],[title="更多"],[aria-haspopup="menu"],.semi-dropdown-trigger')
+      .filter(e => !text(e) || /^(更多|…|\.\.\.)$/.test(text(e)));
+  if (candidates.length !== 1) return state;
+  const more = candidates[0];
   const hover = () => more.dispatchEvent(new MouseEvent("mouseover",{bubbles:true}));
   if (state === "find") { hover(); return "hover"; }
-  const menus = innermost(all(document,'.semi-dropdown-menu,[role="menu"],.semi-popover-content'));
+  const expanded = () => more.closest('[aria-expanded]')?.getAttribute("aria-expanded")==="true";
+  const a = more.getBoundingClientRect();
+  const menus = innermost(all(document,'.semi-dropdown-menu,[role="menu"],.semi-popover-content')).filter(menu => {
+    const b = menu.getBoundingClientRect();
+    return Math.max(a.left-b.right,b.left-a.right,a.top-b.bottom,b.top-a.bottom)<=48;
+  });
   if (menus.length === 1) {
-    const a = more.getBoundingClientRect(), b = menus[0].getBoundingClientRect();
-    if (Math.max(a.left-b.right,b.left-a.right,a.top-b.bottom,b.top-a.bottom)>48) return "manual";
     const items = all(menus[0],'button,[role="menuitem"],li,span,div');
     const submitted = ["confirm","result","recheck","checking"].includes(state);
     if (items.some(e => /^(解除拉黑|取消拉黑|移出黑名单)$/.test(text(e))))
@@ -48,9 +63,9 @@
       if (block.length === 1) { block[0].click(); return "confirm"; }
     }
   } else if (!menus.length && elapsed>=600) {
-    if (state==="hover" && more.getAttribute("aria-expanded")!=="true") { more.click(); return "menu"; }
+    if (state==="hover" && !expanded()) { more.click(); return "menu"; }
     if (state==="result" || (state==="confirm" && elapsed>3000)) { hover(); return "recheck"; }
-    if (state==="recheck" && more.getAttribute("aria-expanded")!=="true") {
+    if (state==="recheck" && !expanded()) {
       more.click();
       return "checking";
     }

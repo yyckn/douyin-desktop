@@ -53,6 +53,13 @@ public sealed partial class MainWindow
                 status="unknown";
             }
             if (!Active() || status=="cancelled") return;
+            var outcome=status switch
+            {
+                "blocked" or "already" or "verify" or "login" or "failed" or "moved" or
+                "noTrigger" or "noMenu" or "noConfirm" or "manual" => status,
+                _ => "unknown"
+            };
+            DiagnosticsLog.Log($"author.block result={outcome}");
             if (status is "blocked" or "already")
             {
                 InvalidateLists();
@@ -64,6 +71,10 @@ public sealed partial class MainWindow
                 "verify" => "抖音要求安全验证，请打开作者主页完成验证后再操作。",
                 "login" => "抖音登录已失效，请重新登录后再操作。",
                 "failed" => $"拉黑 {author} 失败，请在抖音主页查看。",
+                "moved" => "页面跳转到了其他地址，已停止操作。请核对作者主页。",
+                "noTrigger" => "没有找到作者主页的「…」按钮，请打开主页手动拉黑。",
+                "noMenu" => "作者菜单中没有找到「拉黑」，请打开主页核对。",
+                "noConfirm" or "manual" => "未能识别抖音的拉黑确认弹窗，请打开主页核对。",
                 _ => $"未能确认 {author} 的拉黑结果，请在作者主页核对。"
             },InfoBarSeverity.Warning);
             Notice.ActionButton=status=="login" ? ActionButton("去登录",()=>ShowLogin(false)) :
