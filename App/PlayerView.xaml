@@ -178,11 +178,17 @@
                         <FontIcon x:Name="Speaker" Glyph="&#xE767;" FontSize="17"/>
                         <Button.Flyout>
                             <Flyout Placement="Top">
-                                <StackPanel Orientation="Vertical" Spacing="8" RequestedTheme="Dark" PointerWheelChanged="VolumeWheel">
-                                    <Button Style="{StaticResource Transport}" Tag="mute" Click="Act" ToolTipService.ToolTip="静音">
+                                <Flyout.FlyoutPresenterStyle>
+                                    <Style TargetType="FlyoutPresenter" BasedOn="{StaticResource DefaultFlyoutPresenterStyle}">
+                                        <Setter Property="MinWidth" Value="0"/>
+                                        <Setter Property="Padding" Value="10,12"/>
+                                    </Style>
+                                </Flyout.FlyoutPresenterStyle>
+                                <StackPanel HorizontalAlignment="Center" Spacing="8" RequestedTheme="Dark" PointerWheelChanged="VolumeWheel">
+                                    <Button HorizontalAlignment="Center" Style="{StaticResource Transport}" Tag="mute" Click="Act" ToolTipService.ToolTip="静音">
                                         <FontIcon x:Name="MuteIcon" Glyph="&#xE767;" FontSize="16"/>
                                     </Button>
-                                    <Slider x:Name="Volume" Orientation="Vertical" Minimum="0" Maximum="100" Value="65" Height="130"
+                                    <Slider x:Name="Volume" HorizontalAlignment="Center" Orientation="Vertical" Minimum="0" Maximum="100" Value="65" Height="130"
                                             AutomationProperties.Name="音量" ValueChanged="VolumeChanged"/>
                                 </StackPanel>
                             </Flyout>
