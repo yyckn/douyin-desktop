@@ -215,6 +215,12 @@ public sealed partial class MainWindow
             if (Title!="抖音 Desktop" || TitleName.Text!=Title) throw new Exception("Window branding");
             while (!Root.IsLoaded) await Task.Delay(50);
             if(new Preferences().StartPage!="Feed") throw new Exception("Default startup");
+            var quickReturn = new Video { ID="quick-return" };
+            swipePositions[quickReturn.ID]=(2.5,1000);
+            if (SwipePosition(quickReturn,6000)!=2.5 || SwipePosition(quickReturn,6000)!=0)
+                throw new Exception("Five-second swipe resume boundary or consumption");
+            swipePositions[quickReturn.ID]=(2.5,1000);
+            if (SwipePosition(quickReturn,6001)!=0) throw new Exception("Expired swipe position");
             Navigate(new("Picks","精选"),false);
             await CheckPreview();
             Log("Image preview decode, zoom, replacement and close OK");

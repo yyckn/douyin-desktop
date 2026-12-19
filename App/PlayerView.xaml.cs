@@ -57,7 +57,8 @@ public sealed partial class PlayerView : UserControl
         UpdateButtons();
     }
 
-    public void Play(Video video, BitmapImage? preview = null, string? prefetched = null, bool feed = false, string preference = "智能", long trace = 0)
+    public void Play(Video video, BitmapImage? preview = null, string? prefetched = null, bool feed = false, string preference = "智能", long trace = 0,
+        double startPosition = 0)
     {
         Stop();
         current = video;
@@ -116,6 +117,8 @@ public sealed partial class PlayerView : UserControl
                 var stream=definitions[initial];
                 definitions[initial]=(stream.Name,[prefetched,..stream.Urls]);
             }
+            if (!LiveNow && startPosition > 0 && (duration <= 0 || startPosition < duration))
+                position = startPosition;
             SelectResolution(preference);
         }
 
@@ -499,6 +502,8 @@ public sealed partial class PlayerView : UserControl
     {
         if (AutoNext && !SwipeActive)
         {
+            // The last engine sample can still point just before the end.
+            position = duration;
             Pause(true);
             Command?.Invoke("next");
         }

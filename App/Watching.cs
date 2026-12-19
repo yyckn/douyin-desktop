@@ -93,8 +93,30 @@ public sealed partial class MainWindow
         return current.Live == null ? discussion != null : videoCommentsOpen;
     }
 
-    void OpenVideo(Video v, int index, BitmapImage? preview = null, int sideTab = 0, PlaybackPoint? resumePoint = null)
+    readonly Dictionary<string, (double Position, long LeftAt)> swipePositions = new();
+
+    double SwipePosition(Video next, long requestedAt)
     {
+        // Judge the return before the transition, but save the outgoing frame after it.
+        foreach (var entry in swipePositions)
+            if (requestedAt - entry.Value.LeftAt > 5_000) swipePositions.Remove(entry.Key);
+
+        swipePositions.Remove(next.ID, out var saved);
+        if (current is { Live:null, Album:null, ID.Length:>0 } previous && player != null)
+        {
+            double position = player.PositionSeconds;
+            if (position > 0 && (player.DurationSeconds <= 0 || position < player.DurationSeconds))
+                swipePositions[previous.ID] = (position, Environment.TickCount64);
+        }
+        return saved.Position;
+    }
+
+    void OpenVideo(Video v, int index, BitmapImage? preview = null, int sideTab = 0, PlaybackPoint? resumePoint = null,
+        long? swipeRequestedAt = null)
+    {
+        double startPosition = 0;
+        if (swipeRequestedAt is long requestedAt) startPosition = SwipePosition(v, requestedAt);
+        else swipePositions.Clear();
         bool entering = current == null;
         if (entering) videoCommentsOpen = false;
         else if (current is { Live:null, Local:false }) videoCommentsOpen = discussion != null;
@@ -189,10 +211,10 @@ public sealed partial class MainWindow
             player.SetFullViewportWidth(SwipeViewport.ActualWidth);
             var warm=clips.GetValueOrDefault(Resolution.Source(v,prefs.DefaultQuality));
             DiagnosticsLog.Log($"play.resolved play={trace} cache={(warm==null?"miss":warm.Local==null?"pending":"hit")} ms={Environment.TickCount64-started}");
-            player.Play(v, preview, warm?.Local, feed: true, preference: prefs.DefaultQuality, trace:trace);
+            player.Play(v, preview, warm?.Local, feed: true, preference: prefs.DefaultQuality, trace:trace, startPosition:startPosition);
             if (authActive) { authResume=true; player.Handle("pause"); }
             WarmNeighbors();
-            if (page.Method=="History" && inner==null && index>=0 && v.Live==null && prefs.Resume)
+            if (startPosition==0 && page.Method=="History" && inner==null && index>=0 && v.Live==null && prefs.Resume)
             {
                 if (resumePoint!=null) player.Seek(resumePoint.Position);
                 else if (prefs.Positions.TryGetValue(v.ID,out double position)) player.Seek(position);
@@ -608,6 +630,7 @@ public sealed partial class MainWindow
     }
     async Task MoveToNeighbor(int delta)
     {
+        long requestedAt = Environment.TickCount64;
         FinishPanelMotion();
         var direction = delta;
         if (player?.Reverse == true) delta = -delta;
@@ -629,7 +652,8 @@ public sealed partial class MainWindow
         }
         var preview = await SlideTo(next, direction, token);
         if (token.IsCancellationRequested || current!=v || authActive) return;
-        OpenVideo(next,selected+delta,preview, inner == null ? 0 : Math.Max(0, SideTabs.SelectedIndex));
+        OpenVideo(next,selected+delta,preview, inner == null ? 0 : Math.Max(0, SideTabs.SelectedIndex),
+            swipeRequestedAt:requestedAt);
     }
 
     void Act(object sender, RoutedEventArgs e) => Command((string)((FrameworkElement)sender).Tag);
