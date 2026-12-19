@@ -258,6 +258,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
             var state="find";
             Trace(state);
             var since=Environment.TickCount64;
+            long retryAt=700;
             while (stillActive())
             {
                 var elapsed=Environment.TickCount64-since;
@@ -272,12 +273,20 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
                         _ => "unknown"
                     };
                 }
-                var script=$"({BlockScript.Value})({JsonSerializer.Serialize(url)},{JsonSerializer.Serialize(state)},{elapsed})";
+                // Only retry menu discovery. A slow page may replace the original
+                // trigger after navigation completes. Never replay a write action.
+                bool retryMenu=(state is "menu" or "checking") && elapsed>=retryAt;
+                if (retryMenu)
+                {
+                    retryAt=elapsed+700;
+                    Trace("menuRetry");
+                }
+                var script=$"({BlockScript.Value})({JsonSerializer.Serialize(url)},{JsonSerializer.Serialize(state)},{elapsed},{JsonSerializer.Serialize(retryMenu)})";
                 var json=await web.ExecuteScriptAsync(script).AsTask().WaitAsync(timeout.Token);
                 var next=JsonSerializer.Deserialize<string>(json);
                 if (next is not ("find" or "hover" or "menu" or "confirm" or "result" or "recheck" or "checking"))
                     return next ?? "unknown";
-                if (next!=state) { state=next; Trace(state); since=Environment.TickCount64; }
+                if (next!=state) { state=next; Trace(state); since=Environment.TickCount64; retryAt=700; }
                 await Task.Delay(180,timeout.Token);
             }
             return "cancelled";

@@ -16,7 +16,8 @@ function fixture() {
   const dotButton = {
     ...element,
     querySelectorAll: selector => selector==="svg[viewBox]" ? [{getAttribute: () => "0, 0, 12, 4"}] : [],
-    dispatchEvent: () => events.push("hover")
+    dispatchEvent: () => events.push("hover"),
+    click: () => events.push("open")
   };
   const detail = {...element, querySelectorAll: selector => selector.includes('[aria-haspopup="true"] button') ? [dotButton] : []};
   const header = {...element, closest: selector => selector==='[data-e2e="user-detail"]' ? detail : null};
@@ -34,7 +35,7 @@ function fixture() {
   }};
   const run = runInNewContext(script, {document, location: new URL(page), MouseEvent: class {},
     getComputedStyle: () => ({visibility: "visible"})});
-  return {run, events, item, dialog, document, element};
+  return {run, events, item, dialog, document, element, detail, dotButton, menu};
 }
 
 test("the profile actions are siblings of user-info, with an unlabelled ellipsis", () => {
@@ -61,6 +62,49 @@ test("stop on redirection, already blocked, or unrelated confirmation", () => {
   dialog.innerText="安全验证";
   assert.equal(run(page,"confirm",700),"verify");
   assert.deepEqual(events,["hover","action"]);
+});
+
+test("a late profile replaces the ellipsis after the first click; retry only the menu", () => {
+  const {run,events,document,detail,dotButton}=fixture();
+  const query=document.querySelectorAll;
+  let ready=false;
+  document.querySelectorAll=s=>s.includes('[role="menu"]') && !ready ? [] : query(s);
+  assert.equal(run(page,"find",0),"hover");
+  assert.equal(run(page,"hover",700),"menu");
+  assert.equal(run(page,"menu",800,true),"menu");
+  const replacement={...dotButton, dispatchEvent:()=>{ready=true;events.push("retry");}};
+  detail.querySelectorAll=s=>s.includes('[aria-haspopup="true"] button') ? [replacement] : [];
+  assert.equal(run(page,"menu",1500,false),"menu");
+  assert.equal(run(page,"menu",2200,true),"menu");
+  assert.equal(run(page,"menu",2400,false),"confirm");
+  assert.equal(run(page,"confirm",800,true),"result");
+  assert.equal(run(page,"result",900,true),"blocked");
+  assert.deepEqual(events,["hover","open","hover","retry","action","confirm"]);
+});
+
+test("an offscreen menu can finish positioning without toggling it closed", () => {
+  const {run,events,menu,element}=fixture();
+  menu.getBoundingClientRect=()=>({left:-11000,right:-10800,top:0,bottom:100});
+  assert.equal(run(page,"find",0),"hover");
+  assert.equal(run(page,"hover",700),"menu");
+  menu.getBoundingClientRect=element.getBoundingClientRect;
+  assert.equal(run(page,"menu",900,true),"confirm");
+  assert.deepEqual(events,["hover","action"]);
+});
+
+test("retrying the result check never presses block a second time", () => {
+  const {run,events,item,document}=fixture();
+  const query=document.querySelectorAll;
+  let show=false;
+  document.querySelectorAll=s=>s.includes('[role="menu"]') && !show ? [] : query(s);
+  assert.equal(run(page,"result",700),"recheck");
+  assert.equal(run(page,"recheck",700),"checking");
+  assert.equal(run(page,"checking",800,true),"checking");
+  show=true;
+  assert.equal(run(page,"checking",1900,true),"checking");
+  item.innerText="解除拉黑";
+  assert.equal(run(page,"checking",2200,true),"blocked");
+  assert.deepEqual(events,["hover","open","hover"]);
 });
 
 // Reproduce the unlabelled Douyin card, including a text wrap in its warning.

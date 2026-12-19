@@ -1,4 +1,4 @@
-(url, state, elapsed) => {
+(url, state, elapsed, retryMenu=false) => {
   // Never continue on a redirected profile or press an unrelated confirmation.
   if (location.origin + location.pathname.replace(/\/$/, "") !== url) return "moved";
   const visible = e => e.getClientRects().length && getComputedStyle(e).visibility === "visible" &&
@@ -79,7 +79,8 @@
   if (state === "find") { hover(); return "hover"; }
   const expanded = () => more.closest('[aria-expanded]')?.getAttribute("aria-expanded")==="true";
   const a = more.getBoundingClientRect();
-  const menus = innermost(all(document,'.semi-dropdown-menu,[role="menu"],.semi-popover-content')).filter(menu => {
+  const popups = innermost(all(document,'.semi-dropdown-menu,[role="menu"],.semi-popover-content'));
+  const menus = popups.filter(menu => {
     const b = menu.getBoundingClientRect();
     return Math.max(a.left-b.right,b.left-a.right,a.top-b.bottom,b.top-a.bottom)<=48;
   });
@@ -93,12 +94,14 @@
       if (block.length === 1) { block[0].click(); return "confirm"; }
     }
   } else if (!menus.length && elapsed>=600) {
-    if (state==="hover" && !expanded()) { more.click(); return "menu"; }
-    if (state==="result") { hover(); return "recheck"; }
-    if (state==="recheck" && !expanded()) {
-      more.click();
-      return "checking";
+    // Semi mounts its popup offscreen before positioning it beside the trigger.
+    // Clicking while it is being positioned can close an already opening menu.
+    if (state==="hover" || state==="recheck") {
+      if (!expanded() && !popups.length) more.click();
+      return state==="hover" ? "menu" : "checking";
     }
+    if (state==="result") { hover(); return "recheck"; }
+    if (retryMenu && (state==="menu" || state==="checking")) hover();
   }
   return state;
 }
