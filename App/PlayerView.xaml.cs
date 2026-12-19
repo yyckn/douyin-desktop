@@ -64,7 +64,7 @@ public sealed partial class PlayerView : UserControl
         Stop();
         current = video;
         playbackTrace = trace;
-        mpvSelected=UseMpv && !Album && !LiveNow && video.ReplayAudioURLs.Length==0 && MpvBridge.Available;
+        mpvSelected=UseMpv && !Album && video.ReplayAudioURLs.Length==0 && MpvBridge.Available;
         DiagnosticsLog.Log($"play.engine play={trace} selected={(UseMpv?"libmpv":"windows")} actual={(mpvSelected?"libmpv":"windows")}");
         sourceAttempt = 0;
         playbackStarted=Now;
@@ -140,6 +140,7 @@ public sealed partial class PlayerView : UserControl
         current = null;
         ReleasePlayer();
         definitions.Clear();
+        liveVariants=[];
         smartLabel = decodedLabel = null;
         remaining.Clear();
         photo = -1;
@@ -162,7 +163,7 @@ public sealed partial class PlayerView : UserControl
         var actual = index==quality ? decodedLabel : null;
         actual ??= index==0 ? smartLabel : definitions[index].Name;
         if (string.IsNullOrEmpty(actual) || actual==choice || actual=="智能" || actual.StartsWith("线路 ")) return choice;
-        if (LiveNow) actual=actual.Split('（')[0];
+        if (LiveNow) actual=BaseLiveLabel(actual);
         return toolbar ? $"{choice}({actual})" : $"{choice}（{actual}）";
     }
 
@@ -195,6 +196,7 @@ public sealed partial class PlayerView : UserControl
     {
         if ((uint)index >= definitions.Count) return;
         quality = index;
+        if (LiveNow) mpvSelected=UseMpv && MpvBridge.Available;
         failed = false;
         Failure.Visibility = Visibility.Collapsed;
         resumeAt = LiveNow ? 0 : position;
@@ -279,7 +281,7 @@ public sealed partial class PlayerView : UserControl
         // MediaOpened applies the initial seek and track selection before the clock starts.
     }
 
-    private void OpenNext()
+    private void OpenNext(bool preferHls=false)
     {
         ReleasePlayer();
         ready = false;
@@ -305,7 +307,7 @@ public sealed partial class PlayerView : UserControl
                 UpdateResolutionLabel();
                 if (mpvSelected)
                 {
-                    _=OpenMpv(uri);
+                    _=OpenMpv(uri,preferHls);
                     return;
                 }
                 if (!LiveNow && !Album && uri.Host == "www.douyin.com" &&

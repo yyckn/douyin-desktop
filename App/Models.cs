@@ -80,6 +80,7 @@ public sealed partial class LiveStream
 {
     public int Width { get; set; }
     public int Height { get; set; }
+    public int Bitrate { get; set; }
     public string Name { get; set; } = "";
     public string SDKKey { get; set; } = "";
     public string URL { get; set; } = "";

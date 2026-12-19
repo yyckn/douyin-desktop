@@ -5,14 +5,20 @@ public sealed partial class PlayerView
     private static string? LiveSize(int width, int height) =>
         Math.Min(width,height) is > 0 and var edge ? $"{edge}P" : null;
 
-    // Preserve service ordering for equal-sized renditions. Each numbered
-    // entry owns its own primary and backup addresses.
+    private LiveStream[] liveVariants=[];
+    private static string BaseLiveLabel(string name) =>
+        name.IndexOf('P') is >0 and var p ? name[..(p+1)] : name;
+
+    // Retain the variants that belong to the playing stream, even when chat
+    // refreshes the room metadata and its signed stream addresses change.
     private void BuildLiveDefinitions(Live room)
     {
         definitions.Clear();
         definitions.Add(("智能", []));
-        foreach (var stream in room.Streams.Where(s => s.URL.Length > 0)
-                     .OrderByDescending(s => Math.Min(s.Width,s.Height)))
+        liveVariants=room.Streams.Where(s=>s.URL.Length>0)
+            .OrderByDescending(s=>Math.Min(s.Width,s.Height))
+            .ThenByDescending(s=>s.Bitrate).ToArray();
+        foreach (var stream in liveVariants)
         {
             var label = LiveSize(stream.Width,stream.Height) ?? $"线路 {definitions.Count}";
             definitions.Add((label, [stream.URL, stream.BackupURL]));
@@ -23,28 +29,32 @@ public sealed partial class PlayerView
             automatic=[video.PlayURL, ..video.PlayBackupURLs];
         definitions[0] = ("智能", automatic);
         if (definitions.Count==1 && automatic.Length>0) definitions.Add(("线路 1",automatic));
-        NumberLiveDefinitions();
+        LabelLiveDefinitions();
         smartLabel = definitions.Skip(1).FirstOrDefault(d=>d.Urls.Contains(automatic.FirstOrDefault())).Name;
     }
 
-    private void NumberLiveDefinitions()
+    private void LabelLiveDefinitions()
     {
-        var counts = new Dictionary<string,int>();
-        for (int i=1; i<definitions.Count; i++)
+        var groups=Enumerable.Range(1,definitions.Count-1).GroupBy(i=>BaseLiveLabel(definitions[i].Name));
+        foreach (var group in groups)
         {
-            var (name,urls) = definitions[i];
-            string label = name.Split('（')[0];
-            int n = counts[label] = counts.GetValueOrDefault(label)+1;
-            definitions[i] = (n==1 ? label : $"{label}（{n}）",urls);
+            var indexes=group.OrderByDescending(i=>liveVariants.ElementAtOrDefault(i-1)?.Bitrate).ToArray();
+            for (int n=0;n<indexes.Length;n++)
+            {
+                int i=indexes[n];
+                string suffix=n==indexes.Length-1 ? "" : n==0 ? "高码率" :
+                    indexes.Length==3 ? "中码率" : $"中码率 {n}";
+                definitions[i]=(group.Key+suffix,definitions[i].Urls);
+            }
         }
     }
 
     private void UpdateLiveSize(string label)
     {
         int index = quality>0 ? quality : definitions.FindIndex(1,d=>d.Urls.Contains(activeAddress));
-        if (index<=0 || definitions[index].Name.Split('（')[0]==label) return;
+        if (index<=0 || BaseLiveLabel(definitions[index].Name)==label) return;
         definitions[index] = (label,definitions[index].Urls);
-        NumberLiveDefinitions();
+        LabelLiveDefinitions();
         if (selectedResolution is not ("智能" or "最高")) selectedResolution=definitions[quality].Name;
     }
 

@@ -321,6 +321,7 @@ var ErrLiveEnded = errors.New("主播已下播")
 // LiveStream is one quality variant advertised for a live room.
 type LiveStream struct {
 	Width, Height int    // advertised frame dimensions, zero when unavailable
+	Bitrate       int    // advertised video bits per second
 	Name          string // e.g. "原画", "蓝光", "超清", "高清", "标清"
 	SDKKey        string // e.g. "origin", "uhd", "hd", "sd", "ld", "md"
 	URL           string // primary https HLS URL
@@ -448,20 +449,26 @@ func liveMapName(key string, res map[string]string) string {
 	}
 }
 
-func liveDimensions(paramsJSON string) (int, int) {
+func liveVideoParams(paramsJSON string) (int, int, int) {
 	var params struct {
 		Resolution string
+		VBitrate   json.RawMessage
 	}
 	if json.Unmarshal([]byte(paramsJSON), &params) != nil {
-		return 0, 0
+		return 0, 0, 0
+	}
+	rate, err := strconv.ParseFloat(strings.Trim(string(params.VBitrate), `"`), 64)
+	bitrate := 0
+	if err == nil && rate > 0 && rate <= 1e9 {
+		bitrate = int(rate)
 	}
 	x, y, ok := strings.Cut(strings.ToLower(params.Resolution), "x")
 	w, ew := strconv.Atoi(strings.TrimSpace(x))
 	h, eh := strconv.Atoi(strings.TrimSpace(y))
 	if !ok || ew != nil || eh != nil || w <= 0 || h <= 0 || w > 16384 || h > 16384 {
-		return 0, 0
+		return 0, 0, bitrate
 	}
-	return w, h
+	return w, h, bitrate
 }
 
 func sdkParamsCodec(paramsJSON string) (codec string, isH264 bool) {
@@ -524,10 +531,14 @@ func parseLiveStreams(stream rawStreamURL) (streams []LiveStream, qualities []Qu
 			return LiveStream{}, false
 		}
 		codec, isH264 := sdkParamsCodec(main.Params)
-		width, height := liveDimensions(main.Params)
-		if width == 0 || primary == "" && backup.Params != "" {
-			if w, h := liveDimensions(backup.Params); w > 0 {
+		width, height, bitrate := liveVideoParams(main.Params)
+		if backup.Params != "" && (width == 0 || bitrate == 0 || primary == "") {
+			w, h, rate := liveVideoParams(backup.Params)
+			if w > 0 && (width == 0 || primary == "") {
 				width, height = w, h
+			}
+			if rate > 0 && (bitrate == 0 || primary == "") {
+				bitrate = rate
 			}
 		}
 		if primary == "" {
@@ -552,7 +563,7 @@ func parseLiveStreams(stream rawStreamURL) (streams []LiveStream, qualities []Qu
 			flv, backupFLV = backupFLV, ""
 		}
 		return LiveStream{
-			Width: width, Height: height,
+			Width: width, Height: height, Bitrate: bitrate,
 			Name:      name,
 			SDKKey:    key,
 			URL:       primary,

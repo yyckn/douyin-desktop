@@ -91,6 +91,7 @@ public sealed partial class PlayerView
         Still.Source=null;
         Still.Margin=new(0);
         definitions.Clear();
+        liveVariants=[];
     }
 }
 

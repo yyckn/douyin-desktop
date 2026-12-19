@@ -31,17 +31,20 @@ internal static class MpvBridge
 public sealed partial class PlayerView
 {
     internal bool UseMpv { get; set; }
-    private bool mpvSelected, mpvStarting, mpvEndHandled;
+    private bool mpvSelected, mpvStarting, mpvEndHandled, mpvLiveFlv;
     private nint mpv;
     private int mpvGeneration;
+    private (int Width,int Height) mpvSize;
     private long mpvIgnoreStallUntil;
     private nint PanelPointer => ((WinRT.IWinRTObject)MpvScreen).NativeObject.ThisPtr;
     private static readonly SemaphoreSlim CreationGate=new(1);
 
-    private async Task OpenMpv(Uri uri)
+    private async Task OpenMpv(Uri uri, bool preferHls)
     {
         int generation=mpvGeneration;
         mpvStarting=true;
+        mpvSize=default;
+        mpvLiveFlv=false;
         mpvEndHandled=false;
         sourceStarted=Now;
         sourceAttempt++;
@@ -52,6 +55,8 @@ public sealed partial class PlayerView
         try
         {
             int w=current!.W, h=current.H;
+            var variant=LiveNow ? liveVariants.FirstOrDefault(s=>s.URL==activeAddress || s.BackupURL==activeAddress) : null;
+            if (variant is { Width:>0, Height:>0 }) (w,h)=(variant.Width,variant.Height);
             if(w<1 || h<1) {w=1920;h=1080;}
             int target=definitions[quality].Name switch
             {
@@ -82,6 +87,15 @@ public sealed partial class PlayerView
             mpv=handle;
             handle=0;
             ApplyVolume();
+            // Keep activeAddress as HLS so both engines have a compatible fallback.
+            if (!preferHls && variant!=null &&
+                Uri.TryCreate(variant.URL==activeAddress ? variant.FLV : variant.BackupFLV,UriKind.Absolute,out var flv)
+                && flv.Scheme=="https")
+            {
+                uri=flv;
+                mpvLiveFlv=true;
+            }
+            if (LiveNow) PlaybackDiagnostic($"live_transport engine=libmpv format={(mpvLiveFlv?"flv":"hls")}");
             int load=MpvBridge.engine_load(mpv,uri.IsFile?uri.LocalPath:uri.AbsoluteUri);
             if(load<0) { FallbackMpv(load); return; }
             // Start audio only once a video frame has been submitted to DXGI.
@@ -97,16 +111,11 @@ public sealed partial class PlayerView
                 {
                     mpvStarting=false;
                     ready=true;
-                    if(snapshot.Duration>0) duration=snapshot.Duration;
-                    if(snapshot.Width>0 && snapshot.Height>0)
-                    {
-                        videoAspect=(double)snapshot.Width/snapshot.Height;
-                        UpdateResolutionLabel(snapshot.Width,snapshot.Height);
-                    }
-                    UpdateVideoSurface();
+                    if(!LiveNow && snapshot.Duration>0) duration=snapshot.Duration;
+                    UpdateMpvSize(snapshot);
                     Still.Source=null;
                     Spinner.IsActive=false;
-                    if(resumeAt>0) MpvBridge.engine_set(mpv,"time-pos",resumeAt);
+                    if(!LiveNow && resumeAt>0) MpvBridge.engine_set(mpv,"time-pos",resumeAt);
                     resumeAt=0;
                     ApplyRate();
                     ApplyListening();
@@ -131,6 +140,15 @@ public sealed partial class PlayerView
     }
 
     private static string Hardware(MpvBridge.Snapshot s) => s.Hardware switch {1=>"d3d11va",2=>"other",_=>"software"};
+    private void UpdateMpvSize(MpvBridge.Snapshot state)
+    {
+        if (state.Width<=0 || state.Height<=0 || mpvSize==(state.Width,state.Height)) return;
+        mpvSize=(state.Width,state.Height);
+        videoAspect=(double)state.Width/state.Height;
+        UpdateResolutionLabel(state.Width,state.Height);
+        UpdateVideoSurface();
+    }
+
     private void SetMpvPause(bool pause)
     {
         if(mpv==0 || !ready) return;
@@ -156,9 +174,10 @@ public sealed partial class PlayerView
 
     private void FallbackMpv(int code)
     {
-        PlaybackDiagnostic($"fallback from=libmpv to=windows code={code}");
-        mpvSelected=false;
-        if(ready) resumeAt=position;
+        bool retryHls=LiveNow && mpvLiveFlv;
+        PlaybackDiagnostic($"fallback from=libmpv to={(retryHls?"libmpv_hls":"windows")} code={code}");
+        mpvSelected=retryHls;
+        if(ready && !LiveNow) resumeAt=position;
         if(activeAddress!=null)
         {
             var rest=remaining.ToArray();
@@ -166,8 +185,8 @@ public sealed partial class PlayerView
             remaining.Enqueue(activeAddress);
             foreach(var url in rest) remaining.Enqueue(url);
         }
-        Hint("libmpv 播放异常，本条已切换到 Windows 原生引擎");
-        OpenNext();
+        if (!retryHls) Hint("libmpv 播放异常，本条已切换到 Windows 原生引擎");
+        OpenNext(preferHls:retryHls);
     }
 
     private bool TickMpv(long now)
@@ -181,11 +200,13 @@ public sealed partial class PlayerView
             if(!mpvEndHandled)
             {
                 mpvEndHandled=true;
-                Finish();
+                if (LiveNow) FallbackMpv(-107);
+                else Finish();
             }
             return false;
         }
         mpvEndHandled=false;
+        if (LiveNow) UpdateMpvSize(state);
         if(state.Buffering!=0 && bufferingSince==0)
         {
             bufferingSince=now;
