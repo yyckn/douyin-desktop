@@ -189,7 +189,7 @@ public sealed partial class MainWindow
         Thread.Items.Clear();
         Thread.Header = Thread.Footer = null;
         commentIds.Clear();
-        liveIds.Clear();
+        ClearLiveMessages();
         commentPage = 0;
         CommentProgress.Visibility=Visibility.Collapsed;
         commentLoading = false;
@@ -219,7 +219,7 @@ public sealed partial class MainWindow
         if (animate && player?.AnimationsEnabled==true) SlidePanel(from,Aside.Width);
         if (live)
         {
-            Thread.Footer = new TextBlock { Text = "正在接收直播消息…", Opacity = .7 };
+            LiveStatusText("正在接收直播消息…");
             if (!waitForLive && (bulletSession == null || player?.DanmakuEnabled!=true)) BeginBullets();
         }
     }
@@ -844,7 +844,7 @@ public sealed partial class MainWindow
             {
                 var message = await Api.Call<LiveMessage>("SendLiveComment", new { room = v.Live, text }, ct);
                 ct.ThrowIfCancellationRequested();
-                if (message != null) AppendLive(message);
+                if (message != null) AppendLiveBatch([message]);
             }
             else if (Bullet.IsChecked == true)
             {
@@ -875,8 +875,7 @@ public sealed partial class MainWindow
                     commentIds.Add(sent.ID);
                     Thread.Items.Insert(0, CommentSlot(sent, ct));
                     Thread.ScrollIntoView(Thread.Items[0]);
-                    AsideTitle.Text = $"评论  {Card.Count(++v.Comments)}";
-                    DiscussText.Text = Card.Count(v.Comments);
+                    DiscussText.Text = Card.Count(++v.Comments);
                     if (Thread.Footer is TextBlock) Thread.Footer = null;
                 }
             }
@@ -1110,33 +1109,15 @@ public sealed partial class MainWindow
                 var messages = await Api.Call<LiveMessage[]>("LivePoll", new { room=new {room.RoomID,room.WebRID} }, ct);
                 ct.ThrowIfCancellationRequested();
                 failures = 0;
-                if(discussion!=null && Thread.Items.Count==0) Thread.Footer=new TextBlock{Text="等待直播间新消息…",Opacity=.7};
-                foreach (var msg in messages)
-                {
-                    if (msg.Text == "" || msg.ID != 0 && !liveIds.Add(msg.ID)) continue;
-                    if (liveIds.Count > 3000) liveIds.Clear();
-                    player?.ShowDanmaku(msg.Text);
-                    if (discussion != null) AppendLive(msg);
-                }
-                if (discussion != null && messages.Length > 0 && Thread.Items.Count > 0)
-                    Thread.ScrollIntoView(Thread.Items[Thread.Items.Count - 1]);
+                AppendLiveBatch(messages);
             }
             catch (ApiException ex) when (!ex.Verify && failures++ < 3)
             {
-                if (discussion != null) Thread.Footer = new TextBlock { Text = "正在重连直播消息…" };
+                if (discussion != null) LiveStatusText("正在重连直播消息…");
             }
             await Task.Delay(1200 * (failures + 1), ct);
         }
         if (!ct.IsCancellationRequested) { bulletSession?.Dispose(); bulletSession = null; }
     }
 
-    void AppendLive(LiveMessage msg)
-    {
-        Thread.Footer = null;
-        var block = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        if (msg.User != "") block.Inlines.Add(new TextRun { Text = msg.User + "  ", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-        block.Inlines.Add(new TextRun { Text = msg.Text + (msg.GiftCount > 1 ? $" × {msg.GiftCount}" : "") });
-        Thread.Items.Add(block);
-        if (Thread.Items.Count > 200) Thread.Items.RemoveAt(0);
-    }
 }

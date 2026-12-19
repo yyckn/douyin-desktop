@@ -64,20 +64,17 @@ public sealed partial class PlayerView
         Still.Margin=new(0,0,0,inset);
         if(Album)PhotoIndex.Text=$"1 / {item.Album!.Photos.Length}";
         definitions.Clear();
-        definitions.Add(("智能",[]));
         if(item.Live is {} live)
+            BuildLiveDefinitions(live);
+        else
         {
-            foreach(var stream in live.Streams)
-                if(stream.URL.Length>0)definitions.Add((stream.Name,[]));
-        }
-        else if(!Album)
-        {
+            smartLabel=Resolution.Automatic(item);
+            definitions.Add(("智能",[]));
             foreach(var q in item.Qualities)
                 if(!string.IsNullOrWhiteSpace(q.URL))definitions.Add((q.Name,[]));
         }
-        smartLabel=Resolution.Automatic(item);
         decodedLabel=null;
-        quality=Resolution.Resolve(qualityPreference,definitions.Select(d=>d.Name).ToArray());
+        quality=Resolution.Resolve(qualityPreference,definitions.Select(d=>d.Name).ToArray(),LiveNow);
         selectedResolution=qualityPreference is "智能" or "最高" ? qualityPreference : definitions[quality].Name;
         DefinitionText.Text=ResolutionLabel(selectedResolution,quality,true);
         ApplyVolume();
@@ -207,10 +204,10 @@ public sealed partial class MainWindow
         panel.Style=Aside.Style;
         view.AsideContent.Width=AsideContent.Width;
         view.AsideContent.Padding=AsideContent.Padding;
-        view.AsideBodyFill.Visibility=Show(!bottomDrawer && item.Live==null);
+        view.AsideBodyFill.Visibility=Show(!bottomDrawer);
         tab=SetPanelContent(view,item,tab);
         view.CommentProgress.Visibility=Show(tab==0 && item.Live==null);
-        if(tab==1)
+        if(tab==1 && item.Live==null)
         {
             view.SideAvatar.ProfilePicture=Card.Image(item.Avatar,96);
             view.SideAvatar.DisplayName=item.Author;

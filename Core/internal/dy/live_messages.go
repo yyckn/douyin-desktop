@@ -14,7 +14,7 @@ import (
 	"unicode/utf8"
 )
 
-// LiveMessage is a comment, a gift combo, or a change to the room's 福袋.
+// LiveMessage also carries public audience updates on the existing room stream.
 type LiveMessage struct {
 	ID        uint64
 	User      string
@@ -22,6 +22,40 @@ type LiveMessage struct {
 	GiftCount uint64
 	Badges    []LiveBadge
 	Lottery   LiveLottery
+	Audience  *LiveAudience `json:",omitempty"`
+}
+
+type LiveAudience struct {
+	Total   uint64
+	Viewers []LiveViewer
+}
+
+type LiveViewer struct {
+	Name, Avatar string
+}
+
+// RoomUserSeq carries the room count and a partial, public list of contributors.
+// Do not infer presence from chat messages or expose hidden account identifiers.
+func liveAudience(payload []field) *LiveAudience {
+	a := &LiveAudience{Total: protoField(payload, 3).v}
+	for _, rank := range payload {
+		if rank.n != 2 || len(a.Viewers) >= 100 {
+			continue
+		}
+		entry, _ := fields(rank.raw)
+		user, _ := fields(protoField(entry, 2).raw)
+		name := strings.TrimSpace(string(protoField(user, 3).raw))
+		if name == "" || !utf8.ValidString(name) {
+			continue
+		}
+		thumb, _ := fields(protoField(user, 9).raw)
+		avatar := httpsURL(string(protoField(thumb, 1).raw))
+		if !strings.HasPrefix(avatar, "https://") || !utf8.ValidString(avatar) {
+			avatar = ""
+		}
+		a.Viewers = append(a.Viewers, LiveViewer{Name: name, Avatar: avatar})
+	}
+	return a
 }
 
 type LiveBadge struct {
@@ -73,7 +107,7 @@ func liveMessages(batch []field) []LiveMessage {
 		}
 		kind := string(protoField(msg, 1).raw)
 		switch kind {
-		case "WebcastChatMessage", "WebcastGiftMessage", "WebcastLotteryEventMessage", "WebcastLotteryEventNewMessage", "WebcastLotteryDrawResultEventMessage":
+		case "WebcastChatMessage", "WebcastGiftMessage", "WebcastLotteryEventMessage", "WebcastLotteryEventNewMessage", "WebcastLotteryDrawResultEventMessage", "WebcastRoomUserSeqMessage":
 		default:
 			continue
 		}
@@ -86,6 +120,8 @@ func liveMessages(batch []field) []LiveMessage {
 		common, _ := fields(protoField(payload, 1).raw)
 		m := LiveMessage{ID: cmp.Or(protoField(common, 2).v, protoField(msg, 3).v)}
 		switch kind {
+		case "WebcastRoomUserSeqMessage":
+			m.Audience = liveAudience(payload)
 		case "WebcastChatMessage":
 			m.User, m.Badges = liveUser(protoField(payload, 2).raw)
 			m.Text = string(protoField(payload, 3).raw)
@@ -102,7 +138,7 @@ func liveMessages(batch []field) []LiveMessage {
 				m.Lottery.Prize = strings.ToValidUTF8(string(protoField(payload, 18).raw), "")
 			}
 		}
-		if m.Lottery.ID != 0 || m.Text != "" && utf8.ValidString(m.Text) {
+		if m.Audience != nil || m.Lottery.ID != 0 || m.Text != "" && utf8.ValidString(m.Text) {
 			out = append(out, m)
 		}
 	}

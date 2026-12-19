@@ -88,20 +88,12 @@ public sealed partial class PlayerView : UserControl
         else
         {
             Still.Source = preview ?? Bitmap(string.IsNullOrEmpty(video.Poster) ? video.Cover : video.Poster);
-            var main = new List<string> { video.PlayURL };
-            main.AddRange(video.PlayBackupURLs);
             if (video.Live is { } live)
-            {
-                main.AddRange((string[])[live.H264HLS, live.HLS]);
-                foreach (var stream in live.Streams.OrderByDescending(s => s.H264))
-                {
-                    main.AddRange((string[])[stream.URL, stream.BackupURL]);
-                    if (!string.IsNullOrEmpty(stream.URL))
-                        definitions.Add((stream.Name, [stream.URL, stream.BackupURL]));
-                }
-            }
+                BuildLiveDefinitions(live);
             else
             {
+                var main = new List<string> { video.PlayURL };
+                main.AddRange(video.PlayBackupURLs);
                 foreach (var q in video.Qualities)
                 {
                     if (string.IsNullOrWhiteSpace(q.URL)) continue;
@@ -109,14 +101,14 @@ public sealed partial class PlayerView : UserControl
                     main.AddRange((string[])[q.URL, .. q.BackupURLs]);
                 }
 
-            }
-            smartLabel = Resolution.Automatic(video);
-            definitions.Insert(0, ("智能", main.ToArray()));
-            int initial=Resolution.Resolve(preference, definitions.Select(d=>d.Name).ToArray());
-            if (prefetched!=null)
-            {
-                var stream=definitions[initial];
-                definitions[initial]=(stream.Name,[prefetched,..stream.Urls]);
+                smartLabel = Resolution.Automatic(video);
+                definitions.Insert(0, ("智能", main.ToArray()));
+                if (prefetched!=null)
+                {
+                    int initial=Resolution.Resolve(preference, definitions.Select(d=>d.Name).ToArray());
+                    var stream=definitions[initial];
+                    definitions[initial]=(stream.Name,[prefetched,..stream.Urls]);
+                }
             }
             if (!LiveNow && startPosition > 0 && (duration <= 0 || startPosition < duration))
                 position = startPosition;
@@ -169,14 +161,16 @@ public sealed partial class PlayerView : UserControl
         if (choice is not ("智能" or "最高")) return choice;
         var actual = index==quality ? decodedLabel : null;
         actual ??= index==0 ? smartLabel : definitions[index].Name;
-        if (string.IsNullOrEmpty(actual) || actual==choice) return choice;
+        if (string.IsNullOrEmpty(actual) || actual==choice || actual=="智能" || actual.StartsWith("线路 ")) return choice;
+        if (LiveNow) actual=actual.Split('（')[0];
         return toolbar ? $"{choice}({actual})" : $"{choice}（{actual}）";
     }
 
     private void UpdateResolutionLabel(int width=0,int height=0)
     {
         if (Album || (uint)quality>=definitions.Count) return;
-        decodedLabel=Resolution.FromSize(width,height);
+        decodedLabel=LiveNow ? LiveSize(width,height) : Resolution.FromSize(width,height);
+        if (LiveNow && decodedLabel!=null) UpdateLiveSize(decodedLabel);
         if (quality==0 && decodedLabel!=null) smartLabel=decodedLabel;
         var text=ResolutionLabel(selectedResolution,quality,true);
         if (DefinitionText.Text==text) return;
@@ -186,7 +180,7 @@ public sealed partial class PlayerView : UserControl
 
     private void SelectResolution(string preference)
     {
-        int index=Resolution.Resolve(preference,definitions.Select(d=>d.Name).ToArray());
+        int index=Resolution.Resolve(preference,definitions.Select(d=>d.Name).ToArray(),LiveNow);
         selectedResolution = preference is "智能" or "最高" ? preference : definitions[index].Name;
         if (index==quality && (player!=null || mpvStarting || mpv!=0) && !failed)
         {
@@ -207,7 +201,9 @@ public sealed partial class PlayerView : UserControl
         remaining.Clear();
         // Keep backup addresses for the selected rendition ahead of lower qualities.
         var urls = definitions[index].Urls.AsEnumerable();
-        if (!LiveNow && index > 0 && definitions[index].Name is not ("4K" or "2K"))
+        if (LiveNow && index > 0)
+            urls = urls.Concat(definitions.Skip(index+1).SelectMany(d=>d.Urls));
+        else if (index > 0 && definitions[index].Name is not ("4K" or "2K"))
         {
             var lower = definitions.Skip(index+1).Where(d => d.Name is "1080P" or "720P" or "540P");
             urls = urls.Concat(lower.SelectMany(d => d.Urls));
@@ -297,7 +293,7 @@ public sealed partial class PlayerView : UserControl
             {
                 activeAddress = address;
                 PlaybackDiagnostic($"route kind={(uri.IsFile?"file":uri.IsLoopback?"loopback":"remote")}");
-                if (!LiveNow && !Album && quality>0 && !definitions[quality].Urls.Contains(address))
+                if (!Album && quality>0 && !definitions[quality].Urls.Contains(address))
                 {
                     int fallback=definitions.FindIndex(1, d=>d.Urls.Contains(address));
                     if(fallback>0)

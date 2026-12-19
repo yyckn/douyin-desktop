@@ -252,6 +252,7 @@ public sealed partial class MainWindow
             while (prefs.Positions.Count>200) prefs.Positions.Remove(prefs.Positions.Keys.First());
         }
         videoToken.Cancel();
+        audience=null;
         bulletWindows.Clear();
         ActivePage.SetCaptionExpanded(false);
         CloseShare();
@@ -440,11 +441,9 @@ public sealed partial class MainWindow
     void UpdateAsideBackdrop(double width)
     {
         if (AsideBodyFill == null) return;
-        bool expose = !bottomDrawer && Aside.Visibility == Visibility.Visible && SideTabs.Visibility == Visibility.Visible;
+        bool expose = !bottomDrawer && Aside.Visibility == Visibility.Visible;
         WorkspaceFill.Margin = new(0,0,expose ? width : 0,0);
         AsideBodyFill.Visibility = Show(expose);
-        if (!bottomDrawer && !expose && Aside.Visibility == Visibility.Visible)
-            Aside.Style = (Style)Aside.Resources["LivePaneStyle"];
     }
 
     bool bottomDrawer;
@@ -581,7 +580,8 @@ public sealed partial class MainWindow
         view.Like.Visibility=view.Save.Visibility=Show(!live && !v.Local);
         view.Discuss.Visibility=view.Share.Visibility=Show(!v.Local);
         RenderLike(view,v);
-        view.DiscussText.Text=live?"聊天":Card.Count(v.Comments);
+        view.DiscussText.Text=live?"互动":Card.Count(v.Comments);
+        DiscussionHint(view.Discuss, live ? "互动" : "评论");
         view.SaveText.Text=Card.Count(v.Collects);
         view.ShareText.Text=live?"分享":Card.Count(v.Shares);
         if (v.Saved) view.SaveIcon.Foreground=new SolidColorBrush(Windows.UI.Color.FromArgb(255,255,192,31));
@@ -718,11 +718,13 @@ public sealed partial class MainWindow
                     else if (discussion!=null) EndThread(true);
                     else GoBack();
                     break;
+                case "refreshLive": Run(() => RefreshLiveRoom(v)); break;
                 case "retry":
+                    if (v.Live != null) { Run(() => RefreshLiveRoom(v)); break; }
                     if (v.Local) OpenVideo(v,selected);
                     else Run(async ()=>
                     {
-                        var fresh=await Api.Call<Video>(v.Live==null?"Video":"LiveRoom",new{id=v.Live?.WebRID??v.ID, refresh=true},videoToken.Token);
+                        var fresh=await Api.Call<Video>("Video",new{id=v.ID, refresh=true},videoToken.Token);
                         if (current==v) OpenVideo(fresh,selected);
                     });
                     break;

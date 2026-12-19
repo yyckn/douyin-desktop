@@ -35,6 +35,17 @@ func TestLiveMessagesDecodeChatAndGift(t *testing.T) {
 	}
 }
 
+func TestLiveAudience(t *testing.T) {
+	viewer := pb(nil).str(3, "观众").bytes(9, pb(nil).str(1, "https://example.test/avatar"))
+	seq := pb(nil).uint(3, 128).bytes(2, pb(nil).bytes(2, viewer)).bytes(2, pb(nil).uint(1, 1))
+	msg := pb(nil).str(1, "WebcastRoomUserSeqMessage").bytes(2, seq)
+	got, err := LiveMessages(pb(nil).bytes(8, pb(nil).bytes(1, msg)))
+	want := []LiveMessage{{Audience: &LiveAudience{Total: 128, Viewers: []LiveViewer{{Name: "观众", Avatar: "https://example.test/avatar"}}}}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, error %v", got, err)
+	}
+}
+
 func TestLiveMessagesDecodeLottery(t *testing.T) {
 	const draw = 1796314320
 	const lottery = 7002348001234439123

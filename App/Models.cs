@@ -78,6 +78,8 @@ public sealed partial class Live
 
 public sealed partial class LiveStream
 {
+    public int Width { get; set; }
+    public int Height { get; set; }
     public string Name { get; set; } = "";
     public string SDKKey { get; set; } = "";
     public string URL { get; set; } = "";
@@ -207,11 +209,15 @@ public sealed partial class Danmaku
 
 public sealed partial class LiveMessage
 {
+    public LiveAudience? Audience { get; set; }
     public ulong ID { get; set; }
     public ulong GiftCount { get; set; }
     public string User { get; set; } = "";
     public string Text { get; set; } = "";
 }
+
+public sealed record LiveViewer(string Name, string Avatar);
+public sealed record LiveAudience(ulong Total, LiveViewer[]? Viewers);
 
 public sealed partial class Category
 {

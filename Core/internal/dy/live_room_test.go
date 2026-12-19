@@ -75,6 +75,20 @@ func TestParseLiveStreamsAndRoom(t *testing.T) {
 	}
 }
 
+func TestLiveStreamSizes(t *testing.T) {
+	var s rawStreamURL
+	s.SDK.Pull.Data = `{"data":{
+		"origin":{"main":{"hls":"https://test/origin","sdk_params":"{\"resolution\":\"1080x1920\"}"}},
+		"uhd":{"backup":{"hls":"https://test/uhd","sdk_params":"{\"resolution\":\"1920X1080\"}"}},
+		"sd":{"main":{"hls":"https://test/sd","sdk_params":"{\"resolution\":\"invalid\"}"}}
+	}}`
+	streams, _, _, _, _ := parseLiveStreams(s)
+	if len(streams) != 3 || streams[0].Width != 1080 || streams[0].Height != 1920 ||
+		streams[1].Width != 1920 || streams[1].Height != 1080 || streams[2].Width != 0 {
+		t.Fatalf("unexpected dimensions: %+v", streams)
+	}
+}
+
 func TestParseLiveStreamsFallbacks(t *testing.T) {
 	// Synthesize from hls_pull_url_map with resolution_name when SDK options/data are absent.
 	var s rawStreamURL

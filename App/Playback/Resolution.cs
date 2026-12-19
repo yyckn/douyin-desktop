@@ -21,6 +21,8 @@ internal static class Resolution
     static int Rank(string name)
     {
         var label = name.ToUpperInvariant();
+        if (label.IndexOf('P') is > 0 and var p && int.TryParse(label.AsSpan(0,p),out int pixels))
+            return pixels;
         if (label.Contains("4K") || label.Contains("2160")) return 2160;
         if (label.Contains("2K") || label.Contains("1440")) return 1440;
         foreach (var n in new[]{1080,720,540,480,360,240})
@@ -29,19 +31,22 @@ internal static class Resolution
     }
 
     // The first entry is always the service's automatic stream.
-    internal static int Resolve(string preference, string[] labels)
+    internal static int Resolve(string preference, string[] labels, bool live=false)
     {
         if (labels.Length < 2 || preference=="智能") return 0;
         int ceiling = preference=="最高" ? int.MaxValue : Rank(preference);
-        int best=0, bestRank=0;
+        int best=0, bestRank=0, lowest=0, lowestRank=int.MaxValue;
         for (int i=1;i<labels.Length;i++)
         {
             if (labels[i]==preference) return i;
             int rank=Rank(labels[i]);
             if (rank==0) continue;
+            if (rank<lowestRank) {lowest=i;lowestRank=rank;}
             if (rank<=ceiling && rank>bestRank) {best=i;bestRank=rank;}
         }
-        return best==0 && preference=="最高" ? 1 : best;
+        if (best!=0) return best;
+        if (preference=="最高") return 1;
+        return live && ceiling>0 ? lowest : 0;
     }
 
     internal static string Source(Video v,string preference)

@@ -111,6 +111,11 @@ public sealed partial class MainWindow
         Options.Click+=Act;
         Aside.SizeChanged+=AsideSizeChanged;
         SideTabs.SelectionChanged+=SideTabChanged;
+        ActivePage.LiveChat.SizeChanged+=(_,_)=>{
+            var chat=ActivePage.LiveChat;
+            if(followLive && chat.Visibility==Visibility.Visible && current?.Live!=null)
+                chat.ChangeView(null,chat.ScrollableHeight,null,true);
+        };
         Gift.Click+=Act;
         CloseAside.Click+=Act;
         SideProfile.Click+=OpenSideProfile;
@@ -173,7 +178,6 @@ public sealed partial class MainWindow
     Border AsideBodyFill => ActivePage.AsideBodyFill;
     TabView SideTabs => ActivePage.SideTabs;
     TabViewItem MixTab => ActivePage.MixTab;
-    TextBlock AsideTitle => ActivePage.AsideTitle;
     Button Gift => ActivePage.Gift;
     Button CloseAside => ActivePage.CloseAside;
     ProgressBar CommentProgress => ActivePage.CommentProgress;

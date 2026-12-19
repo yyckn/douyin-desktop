@@ -165,7 +165,6 @@
    <Border.RenderTransform><TranslateTransform x:FieldModifier="public" x:Name="DrawerOffset"/></Border.RenderTransform>
    <Border.Resources>
     <Style x:Key="DrawerStyle" TargetType="Border"><Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}"/></Style>
-    <Style x:Key="LivePaneStyle" TargetType="Border"><Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}"/></Style>
     <Style x:Key="SideStyle" TargetType="Border"><Setter Property="Background" Value="Transparent"/></Style>
 
     <DataTemplate x:Key="CommentSearchTemplate">
@@ -198,12 +197,11 @@
        <x:Double x:Key="TabViewItemMinWidth">48</x:Double>
        <Thickness x:Key="TabViewItemHeaderPadding">8,0</Thickness>
       </TabView.Resources>
-      <TabViewItem Header="评论" IsClosable="False"><TabViewItem.IconSource><FontIconSource Glyph="&#xE90A;" FontSize="14"/></TabViewItem.IconSource></TabViewItem>
-      <TabViewItem Header="作者" IsClosable="False"><TabViewItem.IconSource><FontIconSource Glyph="&#xE77B;" FontSize="14"/></TabViewItem.IconSource></TabViewItem>
+      <TabViewItem x:FieldModifier="public" x:Name="ChatTab" Header="评论" IsClosable="False"><TabViewItem.IconSource><FontIconSource Glyph="&#xE90A;" FontSize="14"/></TabViewItem.IconSource></TabViewItem>
+      <TabViewItem x:FieldModifier="public" x:Name="PeopleTab" Header="作者" IsClosable="False"><TabViewItem.IconSource><FontIconSource Glyph="&#xE77B;" FontSize="14"/></TabViewItem.IconSource></TabViewItem>
       <TabViewItem x:FieldModifier="public" x:Name="MixTab" Header="合集" IsClosable="False" Visibility="Collapsed"><TabViewItem.IconSource><FontIconSource Glyph="&#xE8FD;" FontSize="14"/></TabViewItem.IconSource></TabViewItem>
-      <TabViewItem Header="相关推荐" IsClosable="False"><TabViewItem.IconSource><FontIconSource Glyph="&#xE8B2;" FontSize="14"/></TabViewItem.IconSource></TabViewItem>
+      <TabViewItem x:FieldModifier="public" x:Name="RelatedTab" Header="相关推荐" IsClosable="False"><TabViewItem.IconSource><FontIconSource Glyph="&#xE8B2;" FontSize="14"/></TabViewItem.IconSource></TabViewItem>
      </TabView>
-     <TextBlock x:FieldModifier="public" x:Name="AsideTitle" Visibility="Collapsed" Text="评论" VerticalAlignment="Center" Style="{ThemeResource SubtitleTextBlockStyle}"/>
      <Button Grid.Column="1" x:FieldModifier="public" x:Name="Gift" Style="{StaticResource DiscussionButton}" Tag="gift" Visibility="Collapsed" ToolTipService.ToolTip="选择直播礼物" AutomationProperties.Name="选择直播礼物"><FontIcon Glyph="&#xF133;" FontSize="17"/></Button>
      <Button Grid.Column="2" x:FieldModifier="public" x:Name="CloseAside" Style="{StaticResource DiscussionButton}" Tag="close" ToolTipService.ToolTip="关闭侧栏" AutomationProperties.Name="关闭侧栏"><FontIcon Glyph="&#xE711;" FontSize="14"/></Button>
     </Grid>
@@ -211,6 +209,20 @@
     <ListView Grid.Row="1" x:FieldModifier="public" x:Name="Thread" Margin="0,0,-12,0" Padding="0,0,14,0" SelectionMode="None" IsItemClickEnabled="False">
      <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="Padding" Value="0,6"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListView.ItemContainerStyle>
     </ListView>
+    <ScrollViewer x:FieldModifier="public" x:Name="LiveChat" Grid.Row="1" Margin="0,0,-12,0" Padding="0,5,14,0"
+                  Visibility="Collapsed" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel Spacing="8">
+      <StackPanel x:FieldModifier="public" x:Name="LiveLines" Spacing="8"/>
+      <TextBlock x:FieldModifier="public" x:Name="LiveStatus" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+     </StackPanel>
+    </ScrollViewer>
+    <Grid x:FieldModifier="public" x:Name="AudiencePanel" Grid.Row="1" Grid.RowSpan="3" RowDefinitions="Auto,*" RowSpacing="8" Visibility="Collapsed">
+     <TextBlock x:FieldModifier="public" x:Name="AudienceSummary" Margin="4,6,4,0" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+     <ListView x:FieldModifier="public" x:Name="AudienceList" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="False"
+               Margin="0,0,-12,0" Padding="0,0,14,0">
+      <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="Padding" Value="4,6"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListView.ItemContainerStyle>
+     </ListView>
+    </Grid>
     <Grid x:FieldModifier="public" x:Name="AuthorPanel" Grid.Row="1" Grid.RowSpan="3" RowDefinitions="Auto,*" RowSpacing="10" Visibility="Collapsed">
      <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" RowSpacing="8">
       <PersonPicture x:FieldModifier="public" x:Name="SideAvatar" Width="38" Height="38"/>

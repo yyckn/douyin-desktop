@@ -320,10 +320,11 @@ var ErrLiveEnded = errors.New("主播已下播")
 
 // LiveStream is one quality variant advertised for a live room.
 type LiveStream struct {
-	Name      string // e.g. "原画", "蓝光", "超清", "高清", "标清"
-	SDKKey    string // e.g. "origin", "uhd", "hd", "sd", "ld", "md"
-	URL       string // primary https HLS URL
-	BackupURL string // backup https HLS URL, if advertised
+	Width, Height int    // advertised frame dimensions, zero when unavailable
+	Name          string // e.g. "原画", "蓝光", "超清", "高清", "标清"
+	SDKKey        string // e.g. "origin", "uhd", "hd", "sd", "ld", "md"
+	URL           string // primary https HLS URL
+	BackupURL     string // backup https HLS URL, if advertised
 	// FLV and BackupFLV are the same variant as HTTP-FLV, which comes a few
 	// seconds nearer the live edge than the HLS (#41).
 	FLV, BackupFLV string
@@ -447,6 +448,22 @@ func liveMapName(key string, res map[string]string) string {
 	}
 }
 
+func liveDimensions(paramsJSON string) (int, int) {
+	var params struct {
+		Resolution string
+	}
+	if json.Unmarshal([]byte(paramsJSON), &params) != nil {
+		return 0, 0
+	}
+	x, y, ok := strings.Cut(strings.ToLower(params.Resolution), "x")
+	w, ew := strconv.Atoi(strings.TrimSpace(x))
+	h, eh := strconv.Atoi(strings.TrimSpace(y))
+	if !ok || ew != nil || eh != nil || w <= 0 || h <= 0 || w > 16384 || h > 16384 {
+		return 0, 0
+	}
+	return w, h
+}
+
 func sdkParamsCodec(paramsJSON string) (codec string, isH264 bool) {
 	if paramsJSON == "" {
 		return "", false
@@ -507,6 +524,12 @@ func parseLiveStreams(stream rawStreamURL) (streams []LiveStream, qualities []Qu
 			return LiveStream{}, false
 		}
 		codec, isH264 := sdkParamsCodec(main.Params)
+		width, height := liveDimensions(main.Params)
+		if width == 0 || primary == "" && backup.Params != "" {
+			if w, h := liveDimensions(backup.Params); w > 0 {
+				width, height = w, h
+			}
+		}
 		if primary == "" {
 			primary, secondary = secondary, ""
 			bakCodec, bakH264 := sdkParamsCodec(backup.Params)
@@ -529,6 +552,7 @@ func parseLiveStreams(stream rawStreamURL) (streams []LiveStream, qualities []Qu
 			flv, backupFLV = backupFLV, ""
 		}
 		return LiveStream{
+			Width: width, Height: height,
 			Name:      name,
 			SDKKey:    key,
 			URL:       primary,
@@ -609,13 +633,13 @@ func parseLiveStreams(stream rawStreamURL) (streams []LiveStream, qualities []Qu
 	dedup := streams[:0]
 	seen := make(map[string]int, len(streams))
 	for _, st := range streams {
-		if idx, ok := seen[st.Name]; ok {
+		if idx, ok := seen[st.URL]; ok {
 			if !dedup[idx].H264 && st.H264 {
 				dedup[idx] = st
 			}
 			continue
 		}
-		seen[st.Name] = len(dedup)
+		seen[st.URL] = len(dedup)
 		dedup = append(dedup, st)
 	}
 	streams = dedup
@@ -630,7 +654,7 @@ func parseLiveStreams(stream rawStreamURL) (streams []LiveStream, qualities []Qu
 	defOpt := stream.SDK.Pull.Options.DefaultQuality
 	if defOpt.Name != "" || defOpt.SDKKey != "" {
 		for _, st := range streams {
-			if (defOpt.Name != "" && st.Name == defOpt.Name) || (defOpt.SDKKey != "" && st.SDKKey == defOpt.SDKKey) {
+			if (defOpt.SDKKey == "" && st.Name == defOpt.Name) || (defOpt.SDKKey != "" && st.SDKKey == defOpt.SDKKey) {
 				defaultQuality = st.Name
 				hls = st.URL
 				break

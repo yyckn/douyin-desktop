@@ -133,7 +133,7 @@ public sealed partial class PlayerView
             }
             ThinProgress.Value=percent;
         }
-        var label = LiveNow ? "直播中" : $"{Time(seconds)} / {Time(duration)}";
+        var label = LiveNow ? "" : $"{Time(seconds)} / {Time(duration)}";
         if (Clock.Text != label) Clock.Text = label;
     }
 

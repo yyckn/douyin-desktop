@@ -168,6 +168,10 @@
                             ToolTipService.ToolTip="播放或暂停">
                         <FontIcon x:Name="PlayIcon" Glyph="&#xE769;" FontSize="17"/>
                     </Button>
+                    <Button x:Name="RefreshLive" Style="{StaticResource Transport}" Tag="refreshLive" Click="Act" Visibility="Collapsed"
+                            ToolTipService.ToolTip="刷新直播" AutomationProperties.Name="刷新直播">
+                        <FontIcon Glyph="&#xE72C;" FontSize="16"/>
+                    </Button>
                     <Button x:Name="TransportPrev" Style="{StaticResource Transport}" Tag="prev" Click="Act" ToolTipService.ToolTip="上一条">
                         <FontIcon Glyph="&#xE892;" FontSize="16"/>
                     </Button>

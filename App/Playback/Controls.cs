@@ -218,6 +218,7 @@ public sealed partial class PlayerView
         var rateSlot = Math.Max(slot, (int)Math.Ceiling(RateText.DesiredSize.Width) + 18);
         DefinitionText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var definitionSlot = Math.Max(slot, (int)Math.Ceiling(DefinitionText.DesiredSize.Width) + 18);
+        Place(RefreshLive, LiveNow);
         Place(Definition, definitions.Count > 1, definitionSlot);
         Place(Rate, !LiveNow, rateSlot);
         Place(Sound, true);
@@ -229,7 +230,7 @@ public sealed partial class PlayerView
         Place(AudioButton, true, secondary:true);
         Place(Chapters, current?.Chapters.Length > 0, secondary:true);
         OptionsButton.Visibility = Visible(overflow);
-        Clock.Visibility = Visible(available >= 110);
+        Clock.Visibility = Visible(!LiveNow && available >= 110);
         LoopText.Text = OrderLabel;
         // Measure only the labels needed by this video. The compact budget already
         // includes icon slots and a spare slot for overflow.
@@ -254,7 +255,7 @@ public sealed partial class PlayerView
             Include(FullScreenButton, FullScreenText);
             if (Definition.Visibility == Visibility.Visible) extra += 22;
         }
-        var labels = Visible(!overflow && available + slot >= extra + 110);
+        var labels = Visible(!overflow && available + slot >= extra + (LiveNow ? 0 : 110));
         ChaptersText.Visibility = BulletText.Visibility = LoopText.Visibility = RateIcon.Visibility =
             ModeText.Visibility = AudioText.Visibility = OptionsText.Visibility = MiniText.Visibility =
             CleanText.Visibility = FullScreenText.Visibility = DefinitionIcon.Visibility = labels;
@@ -565,6 +566,8 @@ public sealed partial class PlayerView
     private void Options(object sender, RoutedEventArgs e)
     {
         var options = new List<MenuFlyoutItemBase>();
+        if (LiveNow && RefreshLive.Visibility == Visibility.Collapsed)
+            options.Add(Entry("刷新直播", () => Dispatch("refreshLive")));
         if (Chapters.Visibility == Visibility.Collapsed && current?.Chapters.Length > 0)
             options.Add(Sub("章节", ChapterItems()));
         if (Rate.Visibility == Visibility.Collapsed && !LiveNow)
