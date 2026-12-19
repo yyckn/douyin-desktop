@@ -787,9 +787,10 @@ public sealed partial class MainWindow
         item.Click+=(_,_)=>{ if(current==v) Command(action); };
         menu.Items.Add(item);
     }
-    void AddDownloads(MenuFlyout menu, Video v)
+    void AddDownloads(MenuFlyout menu, Video v, bool contextMenu=false)
     {
         AddVideoAction(menu,v,v.Album==null?"下载视频":"下载图片","download","\uE896");
+        if (contextMenu && v.Album==null) AddFrameAction(menu);
         if (v.Album==null || !string.IsNullOrWhiteSpace(v.Album.MusicURL))
             AddVideoAction(menu,v,"下载音频","audioDownload","\uE8D6");
         if (v.Album == null) AddVideoAction(menu,v,"下载封面","coverDownload","\uE91B");
@@ -806,7 +807,7 @@ public sealed partial class MainWindow
             if (target!=null)
             {
                 menu.Items.Add(new MenuFlyoutSeparator());
-                AddDownloads(menu, v);
+                AddDownloads(menu, v, contextMenu:true);
             }
         }
         if (target!=null)

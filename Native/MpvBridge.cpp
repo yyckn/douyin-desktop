@@ -193,4 +193,51 @@ API void engine_pause(Engine* e,int paused) {
 API void engine_poll(Engine* e,Snapshot* s) { e->poll(); *s=e->state; }
 // The statistics reader owns its client until mpv_destroy, even if playback changes.
 API mpv_handle* engine_info_client(Engine* e) { return mpv_create_client(e->core, nullptr); }
+// Queue the shot at right-click, before the menu opens. A dedicated client
+// keeps the result independent of playback polling and subsequent navigation.
+API mpv_handle* engine_capture(Engine* e) {
+    auto client = mpv_create_client(e->core, nullptr);
+    if (!client) return nullptr;
+    const char* args[] = {"screenshot-raw", "video", nullptr};
+    if (mpv_command_async(client, 1, args) >= 0) return client;
+    mpv_destroy(client);
+    return nullptr;
+}
+
+// The returned pixels belong to the reply until the caller destroys client.
+API const void* capture_pixels(mpv_handle* client, int* width, int* height, int* stride) {
+    auto deadline = GetTickCount64() + 5000;
+    for (;;) {
+        auto now = GetTickCount64();
+        if (now >= deadline) return nullptr;
+        auto event = mpv_wait_event(client, (deadline - now) / 1000.0);
+        if (event->event_id == MPV_EVENT_SHUTDOWN || event->event_id == MPV_EVENT_NONE) return nullptr;
+        if (event->event_id != MPV_EVENT_COMMAND_REPLY || event->reply_userdata != 1) continue;
+        if (event->error < 0 || !event->data) return nullptr;
+        auto& result = static_cast<mpv_event_command*>(event->data)->result;
+        if (result.format != MPV_FORMAT_NODE_MAP) return nullptr;
+        auto map = result.u.list;
+        mpv_byte_array* pixels = nullptr;
+        const char* format = nullptr;
+        int64_t w = 0, h = 0, pitch = 0;
+        for (int i = 0; i < map->num; ++i) {
+            auto key = map->keys[i];
+            auto& value = map->values[i];
+            if (value.format == MPV_FORMAT_INT64) {
+                if (!strcmp(key,"w")) w = value.u.int64;
+                if (!strcmp(key,"h")) h = value.u.int64;
+                if (!strcmp(key,"stride")) pitch = value.u.int64;
+            }
+            if (!strcmp(key,"format") && value.format == MPV_FORMAT_STRING) format = value.u.string;
+            if (!strcmp(key,"data") && value.format == MPV_FORMAT_BYTE_ARRAY) pixels = value.u.ba;
+        }
+        if (!pixels || !format || (strcmp(format,"bgr0") && strcmp(format,"bgra")) ||
+            w <= 0 || w > 16384 || h <= 0 || h > 16384 || w*h > 40000000 ||
+            pitch < w*4 || pitch > INT_MAX || pixels->size < size_t((h-1)*pitch+w*4)) return nullptr;
+        *width = int(w);
+        *height = int(h);
+        *stride = int(pitch);
+        return pixels->data;
+    }
+}
 API void engine_destroy(Engine* e) { delete e; }
