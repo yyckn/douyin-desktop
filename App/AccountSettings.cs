@@ -186,7 +186,8 @@ public sealed partial class MainWindow
         AccountOverlay.IsHitTestVisible=true;
         AccountOverlay.Visibility=Visibility.Visible;
         Nav.IsEnabled=SearchBox.IsEnabled=AccountButton.IsEnabled=TitleBack.IsEnabled=false;
-        LoginDone.Content=author!=null?"拉黑":verify?"完成验证":"完成登录";
+        LoginDone.Visibility=Show(author==null);
+        LoginDone.Content=verify?"完成验证":"完成登录";
         CancelAccount.Content=author!=null?"关闭":"取消";
         CancelAccount.Focus(FocusState.Programmatic);
         LoadLogin();
@@ -194,7 +195,6 @@ public sealed partial class MainWindow
     async void LoadLogin()
     {
         int generation=++authGeneration;
-        bool enableAction=blockTarget==null;
         LoginDone.IsEnabled=ReloadAccount.IsEnabled=false;
         AccountHint.Text=verifying?"请在抖音官方页面完成验证，通过后将尝试自动返回。":"正在连接抖音官方账号服务…";
         try
@@ -203,9 +203,8 @@ public sealed partial class MainWindow
             {
                 AccountHint.Text=$"正在打开 @{target.Author} 的抖音主页…";
                 await account.ShowAuthor(target.AuthorID);
-                enableAction=true;
                 if (generation==authGeneration && !closing)
-                    AccountHint.Text=$"确认将 @{target.Author} 加入抖音黑名单？请核对下方的作者信息。";
+                    AccountHint.Text=$"请在 @{target.Author} 主页的「…」菜单中查看拉黑状态或手动拉黑。";
                 return;
             }
             var passed=await account.Show(verifying);
@@ -222,7 +221,7 @@ public sealed partial class MainWindow
         {
             if (generation==authGeneration && !closing)
             {
-                LoginDone.IsEnabled=enableAction;
+                LoginDone.IsEnabled=blockTarget==null;
                 ReloadAccount.IsEnabled=true;
             }
         }
@@ -252,27 +251,7 @@ public sealed partial class MainWindow
         else AccountButton.Focus(FocusState.Programmatic);
         if (authResume) player?.Handle("play");
     }
-    async void CompleteLogin(object sender,RoutedEventArgs args)
-    {
-        if (blockTarget is not { } target) { await FinishLogin(); return; }
-        if (current!=target || !signedIn || !CanBlockAuthor(target)) { EndLogin(); return; }
-        var generation=authGeneration;
-        LoginDone.IsEnabled=ReloadAccount.IsEnabled=false;
-        try
-        {
-            var result=await account.OpenBlockAction(target.AuthorID);
-            if (generation!=authGeneration || closing) return;
-            AccountHint.Text=result switch
-            {
-                "opened" => $"请在抖音页面确认拉黑 @{target.Author}，完成后点击「关闭」。",
-                "blocked" => $"@{target.Author} 已在黑名单中。",
-                "moved" => "当前页面已改变，点击「重新加载」返回原作者主页。",
-                _ => $"请在 @{target.Author} 主页右上角的「…」菜单中选择「拉黑」并确认。"
-            };
-        }
-        catch(Exception ex) { if (generation==authGeneration && !closing) AccountHint.Text=ex.Message; }
-        finally { if (generation==authGeneration && !closing) ReloadAccount.IsEnabled=true; }
-    }
+    async void CompleteLogin(object sender,RoutedEventArgs args) => await FinishLogin();
     async Task FinishLogin()
     {
         if (syncingAccount || closing || !authActive) return;

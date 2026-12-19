@@ -228,54 +228,51 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         finally { gate.Release(); }
     }
 
-    // Only activate the author's own menu item. Leave Douyin's confirmation
-    // and any verification to the user in the visible account overlay.
-    public async Task<string> OpenBlockAction(string id)
+    private static readonly Lazy<string> BlockScript=new(() =>
     {
-        var attempt=generation;
-        var url=AuthorUrl(id);
-        await gate.WaitAsync();
+        using var reader=new StreamReader(typeof(OfficialAccount).Assembly.GetManifestResourceStream("MyDouyin.BlockAuthor")!);
+        return reader.ReadToEnd();
+    });
+
+    // A separate control keeps the account page available for comments and login.
+    // One invocation owns one author page and can submit at most one confirmation.
+    public static async Task<string> BlockAuthor(Grid root,string profile,string id,Func<bool> stillActive)
+    {
+        var panel=new Grid { Width=1100, Height=760, Opacity=0, IsHitTestVisible=false,
+            HorizontalAlignment=HorizontalAlignment.Left, VerticalAlignment=VerticalAlignment.Top };
+        Grid.SetRowSpan(panel,2);
+        root.Children.Insert(0,panel);
+        var owner=new OfficialAccount(panel,panel,profile);
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(24));
         try
         {
-            for (int i=0;i<8;i++)
+            var web=await owner.Ensure().WaitAsync(timeout.Token);
+            owner.view!.IsTabStop=false;
+            web.PermissionRequested+=(_,args)=>args.State=CoreWebView2PermissionState.Deny;
+            var url=AuthorUrl(id);
+            await owner.Load(web,url).WaitAsync(timeout.Token);
+            var state="find";
+            var since=Environment.TickCount64;
+            while (stillActive())
             {
-                if (!visible || retired || attempt!=generation || view?.CoreWebView2 is not { } web ||
-                    !Uri.TryCreate(web.Source,UriKind.Absolute,out var source) ||
-                    source.GetLeftPart(UriPartial.Path).TrimEnd('/')!=url) return "moved";
-                var result=await web.ExecuteScriptAsync($$"""
-                    (() => {
-                      if (location.origin + location.pathname.replace(/\/$/,'') !== {{JsonSerializer.Serialize(url)}}) return 'moved';
-                      const visible = e => e.getClientRects().length && getComputedStyle(e).visibility==='visible';
-                      const header = document.querySelector('[data-e2e="user-info"],[data-e2e="user-detail-info"]');
-                      if (!header || !visible(header)) return 'wait';
-                      const more = [...header.querySelectorAll('[data-e2e="user-more"],[aria-label="更多"],[title="更多"],[aria-haspopup="menu"],.semi-dropdown-trigger')]
-                        .find(visible);
-                      if (!more) return 'wait';
-                      if ({{i}}===0) {
-                        more.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
-                        return 'wait';
-                      }
-                      const menus=[...document.querySelectorAll('.semi-dropdown-menu,[role="menu"],.semi-popover-content')].filter(visible);
-                      const roots=menus.filter(root=>!menus.some(other=>other!==root && root.contains(other)));
-                      if (!roots.length && {{i}}===3 && more.getAttribute('aria-expanded')!=='true') more.click();
-                      if (roots.length!==1) return 'wait';
-                      const a=more.getBoundingClientRect(), b=roots[0].getBoundingClientRect();
-                      if (Math.max(a.left-b.right,b.left-a.right,a.top-b.bottom,b.top-a.bottom)>48) return 'manual';
-                      const items=roots.flatMap(root=>[...root.querySelectorAll('button,[role="menuitem"],li,span,div')])
-                        .filter(e=>visible(e) && !e.closest('[role="dialog"],.semi-modal'));
-                      const label=e=>e.innerText?.trim();
-                      if (items.some(e=>['解除拉黑','取消拉黑','移出黑名单'].includes(label(e)))) return 'blocked';
-                      const item=items.findLast(e=>['拉黑','拉黑用户','加入黑名单'].includes(label(e)));
-                      if (item) {item.click();return 'opened';}
-                      return 'wait';
-                    })()
-                    """);
-                if (result!="\"wait\"") return JsonSerializer.Deserialize<string>(result) ?? "manual";
-                await Task.Delay(130);
+                var elapsed=Environment.TickCount64-since;
+                if (elapsed>7000) return "unknown";
+                var script=$"({BlockScript.Value})({JsonSerializer.Serialize(url)},{JsonSerializer.Serialize(state)},{elapsed})";
+                var json=await web.ExecuteScriptAsync(script).AsTask().WaitAsync(timeout.Token);
+                var next=JsonSerializer.Deserialize<string>(json);
+                if (next is not ("find" or "hover" or "menu" or "confirm" or "result" or "recheck" or "checking"))
+                    return next ?? "unknown";
+                if (next!=state) { state=next; since=Environment.TickCount64; }
+                await Task.Delay(180,timeout.Token);
             }
-            return "manual";
+            return "cancelled";
         }
-        finally { gate.Release(); }
+        finally
+        {
+            owner.retired=true;
+            owner.Close();
+            root.Children.Remove(panel);
+        }
     }
 
     public async Task<bool> Show(bool verify)

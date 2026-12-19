@@ -131,7 +131,7 @@ public sealed partial class MainWindow
     {
         if (authActive && args.Key==VirtualKey.Escape && !args.Handled) { EndLogin(); args.Handled=true; return; }
         if (args.Handled && args.OriginalSource is Slider) return;
-        if (authActive || editingKeys || videoInfoOpen || args.OriginalSource is TextBox or RichEditBox or PasswordBox ||
+        if (authActive || editingKeys || videoInfoOpen || blockPromptOpen || args.OriginalSource is TextBox or RichEditBox or PasswordBox ||
             FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox or RichEditBox or PasswordBox) return;
         var chord=Chord(args.Key);
         var action=ShortcutBindings.FirstOrDefault(b=>prefs.Shortcuts.GetValueOrDefault(b.Id,b.Default)==chord)?.Id;
