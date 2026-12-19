@@ -414,6 +414,32 @@ public sealed partial class MainWindow
 
     void PlaybackSettings()
     {
+        void Heading(string title)
+        {
+            var heading=new TextBlock
+            {
+                Text=title,
+                Style=(Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+                Margin=new(0,SettingsList.Children.Count==0 ? 0 : 16,0,4)
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHeadingLevel(heading,
+                Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
+            SettingsList.Children.Add(heading);
+        }
+
+        Heading("界面");
+        var backdrop=new ComboBox { ItemsSource=new[]{"黑色","Mica Alt（云母）","封面模糊"},
+            SelectedIndex=Math.Clamp(prefs.PlayerBackground,0,2), MinWidth=144 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(backdrop,"视频背景");
+        backdrop.SelectionChanged+=(_,_)=>{
+            if(backdrop.SelectedIndex<0) return;
+            prefs.PlayerBackground=backdrop.SelectedIndex;
+            prefs.Save();
+        };
+        SettingsRow("\uE790","视频背景","",backdrop);
+        SettingsRow("\uE9D9","显示高能进度条","全片平均每秒至少有 0.3 条弹幕时，在进度条上方显示热度曲线。",SettingsToggle(prefs.ShowDanmakuHeat,x=>prefs.ShowDanmakuHeat=x));
+
+        Heading("视频和音频");
         bool hasMpv=MpvBridge.Available;
         var engine=new ComboBox { ItemsSource=new[]{"libmpv（高性能）","Windows原生（兼容性好）"},
             SelectedIndex=prefs.UseMpv && hasMpv?0:1, MinWidth=216, IsEnabled=hasMpv };
@@ -426,15 +452,13 @@ public sealed partial class MainWindow
         SettingsRow("\uE714","播放引擎",hasMpv
             ? "将在下次重启软件后生效，部分直播、图文、音频仍然会使用 Windows 原生引擎。"
             : "当前安装未包含 libmpv 组件。",engine);
-        var backdrop=new ComboBox { ItemsSource=new[]{"黑色","Mica Alt（云母）","封面模糊"},
-            SelectedIndex=Math.Clamp(prefs.PlayerBackground,0,2), MinWidth=144 };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(backdrop,"播放器背景");
-        backdrop.SelectionChanged+=(_,_)=>{
-            if(backdrop.SelectedIndex<0) return;
-            prefs.PlayerBackground=backdrop.SelectedIndex;
-            prefs.Save();
-        };
-        SettingsRow("\uE790","播放器背景","",backdrop);
+        var quality=new ComboBox { ItemsSource=Resolution.Choices, SelectedItem=prefs.DefaultQuality, MinWidth=144 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(quality,"默认分辨率");
+        quality.SelectionChanged+=(_,_)=>{if(quality.SelectedItem is string value){prefs.DefaultQuality=value;prefs.Save();}};
+        SettingsRow("\uE7F4","默认分辨率","没有所选分辨率时，自动选择较低的可用分辨率。",quality);
+        SettingsRow("\uE767","响度平衡","根据视频的响度数据，减小切换视频时的音量差异。",SettingsToggle(prefs.LoudnessBalance,x=>prefs.LoudnessBalance=x));
+
+        Heading("功能");
         var doubleTap=new ComboBox { ItemsSource=new[]{"点赞","全屏","窗口全屏"}, SelectedItem=prefs.DoubleTapAction, MinWidth=144 };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(doubleTap,"双击视频操作");
         doubleTap.SelectionChanged+=(_,_)=>{
@@ -444,14 +468,8 @@ public sealed partial class MainWindow
             prefs.Save();
         };
         SettingsRow("\uE8B0","双击视频操作","",doubleTap);
-        var quality=new ComboBox { ItemsSource=Resolution.Choices, SelectedItem=prefs.DefaultQuality, MinWidth=144 };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(quality,"默认分辨率");
-        quality.SelectionChanged+=(_,_)=>{if(quality.SelectedItem is string value){prefs.DefaultQuality=value;prefs.Save();}};
-        SettingsRow("\uE7F4","默认分辨率","没有所选分辨率时，自动选择较低的可用分辨率。",quality);
-        SettingsRow("\uE9D9","显示高能进度条","全片平均每秒至少有 0.3 条弹幕时，在进度条上方显示热度曲线。",SettingsToggle(prefs.ShowDanmakuHeat,x=>prefs.ShowDanmakuHeat=x));
-        SettingsRow("\uE767","响度平衡","根据视频的响度数据，减小切换视频时的音量差异。",SettingsToggle(prefs.LoudnessBalance,x=>prefs.LoudnessBalance=x));
-        SettingsRow("\uE714","跳过直播","推荐、精选和关注中只显示非直播作品。",SettingsToggle(prefs.SkipLive,x=>prefs.SkipLive=x));
         SettingsRow("\uE823","记住播放进度","在本机保存最近 200 条进度，仅从观看历史打开时续播。",SettingsToggle(prefs.Resume,x=>{prefs.Resume=x;if(!x)prefs.Positions.Clear();}));
+        SettingsRow("\uE714","跳过直播","推荐、精选和关注中只显示非直播作品。",SettingsToggle(prefs.SkipLive,x=>prefs.SkipLive=x));
         SettingsRow("\uE81C","同步观看历史","登录后视频观看时长满2秒，将同步抖音账号的云端观看历史。",SettingsToggle(prefs.Record,x=>prefs.Record=x));
         var shortcutLink=new Button
         {
