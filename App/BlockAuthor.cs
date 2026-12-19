@@ -5,15 +5,16 @@ namespace MyDouyin;
 public sealed partial class MainWindow
 {
     bool blockPromptOpen;
+    readonly SemaphoreSlim blockQueue=new(1,1);
 
     async Task ConfirmBlockAuthor(Video target)
     {
         if (blockPromptOpen || current!=target || !CanBlockAuthor(target)) return;
-        const string operation="blockAuthor";
-        if (!writing.Add(operation)) { Toast("正在处理上一条拉黑请求，请稍候。"); return; }
+        string id=target.AuthorID;
+        string operation="blockAuthor:"+id;
+        if (!writing.Add(operation)) { Toast("正在处理这位作者的拉黑请求。"); return; }
         var profileKey=Api.Profile;
         var owner=account;
-        string id=target.AuthorID;
         string author=string.IsNullOrWhiteSpace(target.Author) ? "该作者" : "@"+target.Author;
         bool Active() => !closing && !authActive && signedIn && owner==account && profileKey==Api.Profile &&
             target.AuthorID==id && CanBlockAuthor(target);
@@ -22,12 +23,13 @@ public sealed partial class MainWindow
             var dialog=new ContentDialog
             {
                 XamlRoot=Root.XamlRoot, Title="拉黑此作者？",
-                Content=$"确认将 {author} 加入当前抖音账号的黑名单？以后可以在抖音的黑名单中解除拉黑。",
+                Content=$"确认将 {author} 加入当前抖音账号的黑名单？确认后将在后台处理，有下一条时自动切换。",
                 PrimaryButtonText="拉黑", CloseButtonText="取消", DefaultButton=ContentDialogButton.Close
             };
             var token=videoToken.Token;
             var view=player;
             bool resume=view?.IsPlaying==true;
+            bool confirmed=false;
             blockPromptOpen=true;
             try
             {
@@ -36,22 +38,34 @@ public sealed partial class MainWindow
                 using var cancel=token.Register(()=>DispatcherQueue.TryEnqueue(()=>{if (!result.IsCompleted) dialog.Hide();}));
                 if (await result!=ContentDialogResult.Primary || token.IsCancellationRequested ||
                     current!=target || !Active()) return;
+                confirmed=true;
             }
             finally
             {
                 blockPromptOpen=false;
-                if (resume && !token.IsCancellationRequested && !authActive && !closing && player==view)
+                if (!confirmed && resume && !token.IsCancellationRequested && !authActive && !closing && player==view)
                     view!.Handle("play");
             }
 
-            Toast($"正在拉黑 {author}…");
+            // The normal next action handles reverse order, inner lists and paging.
+            // Only navigation belongs to the current video's cancellation token.
+            Toast($"正在后台拉黑 {author}…");
+            if (selected>=0 && (view?.Reverse==true ? selected>0 : selected+1<PlaybackCount || PlaybackMore))
+                Run(()=>Step(1));
+
+            await blockQueue.WaitAsync();
             string status;
-            try { status=await OfficialAccount.BlockAuthor(Root,profileKey,id,Active); }
+            try
+            {
+                if (!Active()) return;
+                status=await OfficialAccount.BlockAuthor(Root,profileKey,id,Active);
+            }
             catch (Exception ex)
             {
                 DiagnosticsLog.Log($"author.block error={ex.GetType().Name}");
                 status="unknown";
             }
+            finally { blockQueue.Release(); }
             if (!Active() || status=="cancelled") return;
             var outcome=status switch
             {

@@ -2186,6 +2186,7 @@ type profile struct {
 	ShortID      string          `json:"short_id"`
 	Place        string          `json:"ip_location"`
 	FollowStatus int             `json:"follow_status"`
+	IsBlock      json.RawMessage `json:"is_block"`
 	LiveStatus   int             `json:"live_status"`
 	RoomID       string          `json:"room_id_str"`
 	RoomData     json.RawMessage `json:"room_data"`
@@ -2197,6 +2198,7 @@ func (p profile) user() User {
 		handle = p.ShortID
 	}
 	u := User{ID: p.SecUID, Name: p.Nickname, Signature: p.Signature, Avatar: p.Avatar.first(), Works: p.Works, Saves: p.Saves,
+		Blocked: string(p.IsBlock) == "true" || string(p.IsBlock) == "1",
 		Following: p.Following, Followers: p.Followers, Liked: p.Liked, UID: p.UID,
 		Handle: handle, Place: strings.TrimPrefix(p.Place, "IP属地："), FollowStatus: p.FollowStatus}
 	for _, image := range p.CoverList {
@@ -2517,6 +2519,7 @@ type User struct {
 	UID                         string // the numeric ID, which Self and Profile fill in
 	Handle, Place               string // 抖音号 and IP属地, which the same fill in
 	FollowStatus                int    // 0: not following, 1: following, 2: mutual
+	Blocked                     bool   // positive evidence only: the current user blocked this author
 	Live                        *Video // a room the account is broadcasting in now
 
 	// Nickname is, in a chat, the account's own name, where Name is the

@@ -168,6 +168,7 @@ public sealed partial class Profile
     public int Works { get; set; }
     public int Saves { get; set; }
     public int FollowStatus { get; set; }
+    public bool Blocked { get; set; }
     public Video? Live { get; set; }
 }
 

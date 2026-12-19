@@ -79,7 +79,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         return web;
     }
 
-    private async Task Load(CoreWebView2 web, string url, bool force = false)
+    private async Task Load(CoreWebView2 web, string url, bool force = false, bool waitForDomOnly = false)
     {
         if (!Official(url)) throw new ApiException("仅允许打开抖音官方账户页");
         if (!force && loaded == url && Official(web.Source)) return;
@@ -90,6 +90,10 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         {
             if (Official(e.Uri)) navigation = e.NavigationId;
         }
+        void DomReady(CoreWebView2 sender,CoreWebView2DOMContentLoadedEventArgs e)
+        {
+            if (e.NavigationId==navigation && Official(sender.Source)) done.TrySetResult();
+        }
         void Finished(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs e)
         {
             if (e.NavigationId != navigation) return;
@@ -98,13 +102,19 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         }
         web.NavigationStarting += Started;
         web.NavigationCompleted += Finished;
+        if (waitForDomOnly) web.DOMContentLoaded+=DomReady;
         try
         {
             web.Navigate(url);
             await done.Task.WaitAsync(TimeSpan.FromSeconds(29));
             loaded = url;
         }
-        finally { web.NavigationStarting -= Started; web.NavigationCompleted -= Finished; }
+        finally
+        {
+            web.NavigationStarting -= Started;
+            web.NavigationCompleted -= Finished;
+            if (waitForDomOnly) web.DOMContentLoaded-=DomReady;
+        }
     }
 
     // The platform guest SDK authorizes the public push stream once. No
@@ -234,6 +244,36 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         return reader.ReadToEnd();
     });
 
+    // A positive relation on the requested author's profile is enough to finish.
+    // Missing/false can be stale immediately after the write, so keep checking the UI.
+    static async Task<bool> CheckBlocked(string id,CancellationToken token)
+    {
+        try
+        {
+            var user=await Api.Call<Profile>("Profile",new {secUID=id},token);
+            return user is { Blocked:true } && user.ID==id;
+        }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested)
+                DiagnosticsLog.Log($"author.block profile={DiagnosticsLog.Outcome(ex)}");
+            return false;
+        }
+    }
+
+    internal static bool IsBlockWrite(string method,Uri uri) =>
+        method=="POST" && uri.Scheme=="https" && uri.IsDefaultPort &&
+        uri.Host is "www.douyin.com" or "www-hj.douyin.com" &&
+        uri.AbsolutePath.TrimEnd('/') is "/aweme/v1/web/commit/block/user" or
+            "/aweme/v1/web/user/block" or "/aweme/v1/web/block/user";
+
+    internal static bool BlockAccepted(JsonElement reply) =>
+        reply.ValueKind==JsonValueKind.Object &&
+        reply.TryGetProperty("status_code",out var status) && status.ValueKind==JsonValueKind.Number &&
+        status.TryGetInt32(out var value) && value==0 &&
+        (!reply.TryGetProperty("is_block",out var flag) || flag.ValueKind==JsonValueKind.True ||
+            flag.ValueKind==JsonValueKind.Number && flag.TryGetInt32(out var bit) && bit==1);
+
     // A separate control keeps the account page available for comments and login.
     // One invocation owns one author page and can submit at most one confirmation.
     public static async Task<string> BlockAuthor(Grid root,string profile,string id,Func<bool> stillActive)
@@ -243,7 +283,8 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         Grid.SetRowSpan(panel,2);
         root.Children.Insert(0,panel);
         var owner=new OfficialAccount(panel,panel,profile);
-        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(24));
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(18));
+        Action? unsubscribe=null;
         var started=Environment.TickCount64;
         void Trace(string phase) => DiagnosticsLog.Log($"author.block phase={phase} ms={Environment.TickCount64-started}");
         try
@@ -253,15 +294,50 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
             owner.view!.IsTabStop=false;
             web.PermissionRequested+=(_,args)=>args.State=CoreWebView2PermissionState.Deny;
             var url=AuthorUrl(id);
-            Trace("load");
-            await owner.Load(web,url).WaitAsync(timeout.Token);
+            var accepted=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var state="find";
+            long submittedAt=0;
+            Task<bool>? profileCheck=null;
+            // Observe the official page's own response only. Never reconstruct or
+            // replay a write. Other requests, including login, are ignored.
+            async void OnResponse(CoreWebView2 sender,CoreWebView2WebResourceResponseReceivedEventArgs args)
+            {
+                if (owner.retired || accepted.Task.IsCompleted || (state!="confirm" && submittedAt==0)) return;
+                try
+                {
+                    if (!Uri.TryCreate(args.Request.Uri,UriKind.Absolute,out var uri) ||
+                        !IsBlockWrite(args.Request.Method,uri) ||
+                        !Uri.TryCreate(sender.Source,UriKind.Absolute,out var page) ||
+                        page.GetLeftPart(UriPartial.Path).TrimEnd('/')!=url || args.Response.StatusCode!=200) return;
+                    using var content=await args.Response.GetContentAsync();
+                    if (content==null || owner.retired || content.Size>65536) return;
+                    using var stream=content.AsStreamForRead();
+                    using var body=await JsonDocument.ParseAsync(stream,cancellationToken:timeout.Token);
+                    if (BlockAccepted(body.RootElement)) accepted.TrySetResult(true);
+                }
+                catch(Exception ex)
+                {
+                    if (!owner.retired) DiagnosticsLog.Log($"author.block response={DiagnosticsLog.Outcome(ex)}");
+                }
+            }
+            web.WebResourceResponseReceived+=OnResponse;
+            unsubscribe=()=>web.WebResourceResponseReceived-=OnResponse;
+            Trace("load");
+            await owner.Load(web,url,waitForDomOnly:true).WaitAsync(timeout.Token);
             Trace(state);
             var since=Environment.TickCount64;
-            long retryAt=700;
+            long retryAt=400;
             while (stillActive())
             {
-                var elapsed=Environment.TickCount64-since;
+                long now=Environment.TickCount64;
+                var elapsed=now-since;
+                if (submittedAt!=0)
+                {
+                    if (accepted.Task.IsCompletedSuccessfully) { Trace("accepted"); return "blocked"; }
+                    if (profileCheck is { IsCompletedSuccessfully:true, Result:true }) { Trace("profileConfirmed"); return "blocked"; }
+                    if (now-submittedAt>=550) profileCheck??=CheckBlocked(id,timeout.Token);
+                    if (now-submittedAt>=4000) { Trace("unconfirmed"); return "unknown"; }
+                }
                 if (elapsed>7000)
                 {
                     Trace("timeout");
@@ -278,7 +354,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
                 bool retryMenu=(state is "menu" or "checking") && elapsed>=retryAt;
                 if (retryMenu)
                 {
-                    retryAt=elapsed+700;
+                    retryAt=elapsed+450;
                     Trace("menuRetry");
                 }
                 var script=$"({BlockScript.Value})({JsonSerializer.Serialize(url)},{JsonSerializer.Serialize(state)},{elapsed},{JsonSerializer.Serialize(retryMenu)})";
@@ -286,14 +362,25 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
                 var next=JsonSerializer.Deserialize<string>(json);
                 if (next is not ("find" or "hover" or "menu" or "confirm" or "result" or "recheck" or "checking"))
                     return next ?? "unknown";
-                if (next!=state) { state=next; Trace(state); since=Environment.TickCount64; retryAt=700; }
-                await Task.Delay(180,timeout.Token);
+                if (next!=state)
+                {
+                    state=next;
+                    Trace(state);
+                    since=Environment.TickCount64;
+                    retryAt=400;
+                    if (state=="result") submittedAt=since;
+                }
+                var pause=Task.Delay(state=="confirm" ? 90 : 140,timeout.Token);
+                if (submittedAt!=0) await Task.WhenAny(accepted.Task,pause);
+                else await pause;
             }
             return "cancelled";
         }
         finally
         {
             owner.retired=true;
+            timeout.Cancel();
+            unsubscribe?.Invoke();
             owner.Close();
             root.Children.Remove(panel);
         }
