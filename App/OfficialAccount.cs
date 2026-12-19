@@ -94,7 +94,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         {
             if (e.NavigationId != navigation) return;
             if (e.IsSuccess && Official(sender.Source)) done.TrySetResult();
-            else done.TrySetException(new ApiException("无法加载抖音官方验证页，请检查网络。（" + e.WebErrorStatus + "）"));
+            else done.TrySetException(new ApiException("无法加载抖音官方页面，请检查网络。（" + e.WebErrorStatus + "）"));
         }
         web.NavigationStarting += Started;
         web.NavigationCompleted += Finished;
@@ -210,6 +210,72 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
             return await pending.Task.WaitAsync(TimeSpan.FromSeconds(30));
         }
         finally { web.WebMessageReceived -= Receive; }
+    }
+
+    private static string AuthorUrl(string id) => "https://www.douyin.com/user/"+Uri.EscapeDataString(id);
+
+    public async Task ShowAuthor(string id)
+    {
+        var attempt=++generation;
+        visible=true;
+        await gate.WaitAsync();
+        try
+        {
+            if (!visible || generation!=attempt || retired) return;
+            var web=await Ensure();
+            if (visible && generation==attempt && !retired) await Load(web,AuthorUrl(id),force:true);
+        }
+        finally { gate.Release(); }
+    }
+
+    // Only activate the author's own menu item. Leave Douyin's confirmation
+    // and any verification to the user in the visible account overlay.
+    public async Task<string> OpenBlockAction(string id)
+    {
+        var attempt=generation;
+        var url=AuthorUrl(id);
+        await gate.WaitAsync();
+        try
+        {
+            for (int i=0;i<8;i++)
+            {
+                if (!visible || retired || attempt!=generation || view?.CoreWebView2 is not { } web ||
+                    !Uri.TryCreate(web.Source,UriKind.Absolute,out var source) ||
+                    source.GetLeftPart(UriPartial.Path).TrimEnd('/')!=url) return "moved";
+                var result=await web.ExecuteScriptAsync($$"""
+                    (() => {
+                      if (location.origin + location.pathname.replace(/\/$/,'') !== {{JsonSerializer.Serialize(url)}}) return 'moved';
+                      const visible = e => e.getClientRects().length && getComputedStyle(e).visibility==='visible';
+                      const header = document.querySelector('[data-e2e="user-info"],[data-e2e="user-detail-info"]');
+                      if (!header || !visible(header)) return 'wait';
+                      const more = [...header.querySelectorAll('[data-e2e="user-more"],[aria-label="更多"],[title="更多"],[aria-haspopup="menu"],.semi-dropdown-trigger')]
+                        .find(visible);
+                      if (!more) return 'wait';
+                      if ({{i}}===0) {
+                        more.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
+                        return 'wait';
+                      }
+                      const menus=[...document.querySelectorAll('.semi-dropdown-menu,[role="menu"],.semi-popover-content')].filter(visible);
+                      const roots=menus.filter(root=>!menus.some(other=>other!==root && root.contains(other)));
+                      if (!roots.length && {{i}}===3 && more.getAttribute('aria-expanded')!=='true') more.click();
+                      if (roots.length!==1) return 'wait';
+                      const a=more.getBoundingClientRect(), b=roots[0].getBoundingClientRect();
+                      if (Math.max(a.left-b.right,b.left-a.right,a.top-b.bottom,b.top-a.bottom)>48) return 'manual';
+                      const items=roots.flatMap(root=>[...root.querySelectorAll('button,[role="menuitem"],li,span,div')])
+                        .filter(e=>visible(e) && !e.closest('[role="dialog"],.semi-modal'));
+                      const label=e=>e.innerText?.trim();
+                      if (items.some(e=>['解除拉黑','取消拉黑','移出黑名单'].includes(label(e)))) return 'blocked';
+                      const item=items.findLast(e=>['拉黑','拉黑用户','加入黑名单'].includes(label(e)));
+                      if (item) {item.click();return 'opened';}
+                      return 'wait';
+                    })()
+                    """);
+                if (result!="\"wait\"") return JsonSerializer.Deserialize<string>(result) ?? "manual";
+                await Task.Delay(130);
+            }
+            return "manual";
+        }
+        finally { gate.Release(); }
     }
 
     public async Task<bool> Show(bool verify)

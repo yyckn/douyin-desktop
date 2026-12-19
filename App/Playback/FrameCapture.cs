@@ -139,7 +139,7 @@ public sealed partial class MainWindow
         {
             if (await shot.Read() is not { } pixels)
             {
-                Toast("无法读取该帧，请重新打开右键菜单再试。");
+                Toast("无法读取该帧，请重新打开菜单再试。");
                 return;
             }
             var picker = new FileSavePicker

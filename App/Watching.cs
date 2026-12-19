@@ -729,6 +729,11 @@ public sealed partial class MainWindow
                     });
                     break;
                 case "options": OptionsMenu(v); break;
+                case "blockAuthor":
+                    if (!CanBlockAuthor(v)) break;
+                    if (!signedIn) ShowLogin(false);
+                    else ShowAccountOverlay(false,v);
+                    break;
                 case "videoInfo": Run(() => ShowVideoInfo(v,videoToken.Token)); break;
                 case "saveMenu": SaveMenu(v); break;
                 case "lottery": Run(()=>Lottery(v)); break;
@@ -789,14 +794,17 @@ public sealed partial class MainWindow
         item.Click+=(_,_)=>{ if(current==v) Command(action); };
         menu.Items.Add(item);
     }
-    void AddDownloads(MenuFlyout menu, Video v, bool contextMenu=false)
+    void AddDownloads(MenuFlyout menu, Video v)
     {
         AddVideoAction(menu,v,v.Album==null?"下载视频":"下载图片","download","\uE896");
-        if (contextMenu && v.Album==null) AddFrameAction(menu);
+        if (v.Album==null) AddFrameAction(menu);
         if (v.Album==null || !string.IsNullOrWhiteSpace(v.Album.MusicURL))
             AddVideoAction(menu,v,"下载音频","audioDownload","\uE8D6");
         if (v.Album == null) AddVideoAction(menu,v,"下载封面","coverDownload","\uE91B");
     }
+    bool CanBlockAuthor(Video v) => !v.Local && v.Live==null && v.AuthorID is not ("" or "self" or "." or "..")
+        && v.AuthorID!=self?.ID && (v.AuthorUID.Length==0 || v.AuthorUID!=self?.UID);
+
     void OptionsMenu(Video v,FrameworkElement? target=null,Windows.Foundation.Point point=default)
     {
         var menu = new MenuFlyout();
@@ -808,8 +816,9 @@ public sealed partial class MainWindow
             Add("不感兴趣","ignore","\uE711");
             if (target!=null)
             {
+                if (CanBlockAuthor(v)) Add("拉黑此作者","blockAuthor","\uE733");
                 menu.Items.Add(new MenuFlyoutSeparator());
-                AddDownloads(menu, v, contextMenu:true);
+                AddDownloads(menu, v);
             }
         }
         if (target!=null)
