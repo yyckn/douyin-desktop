@@ -160,10 +160,12 @@ public sealed partial class PlayerView : UserControl
     private string ResolutionLabel(string choice, int index, bool toolbar=false)
     {
         if (choice is not ("智能" or "最高")) return choice;
-        var actual = index==quality ? decodedLabel : null;
+        // A decoded frame reports dimensions only. Live definitions also carry the bitrate tier.
+        var actual = LiveNow && choice=="最高" && index>0 ? definitions[index].Name
+            : index==quality ? decodedLabel : null;
         actual ??= index==0 ? smartLabel : definitions[index].Name;
         if (string.IsNullOrEmpty(actual) || actual==choice || actual=="智能" || actual.StartsWith("线路 ")) return choice;
-        if (LiveNow) actual=BaseLiveLabel(actual);
+        if (LiveNow && choice=="智能") actual=BaseLiveLabel(actual);
         return toolbar ? $"{choice}({actual})" : $"{choice}（{actual}）";
     }
 
