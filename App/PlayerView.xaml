@@ -178,12 +178,27 @@
                         <FontIcon x:Name="Speaker" Glyph="&#xE767;" FontSize="17"/>
                         <Button.Flyout>
                             <Flyout Placement="Top">
-                                <StackPanel Orientation="Vertical" Spacing="8" RequestedTheme="Dark" PointerWheelChanged="VolumeWheel">
-                                    <Button Style="{StaticResource Transport}" Tag="mute" Click="Act" ToolTipService.ToolTip="静音">
-                                        <FontIcon x:Name="MuteIcon" Glyph="&#xE767;" FontSize="16"/>
-                                    </Button>
-                                    <Slider x:Name="Volume" Orientation="Vertical" Minimum="0" Maximum="100" Value="65" Height="130"
-                                            AutomationProperties.Name="音量" ValueChanged="VolumeChanged"/>
+                                <StackPanel Width="252" Spacing="8" RequestedTheme="Dark">
+                                    <Grid ColumnSpacing="8" PointerWheelChanged="VolumeWheel">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="42"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button Style="{StaticResource Transport}" Tag="mute" Click="Act" ToolTipService.ToolTip="静音" AutomationProperties.Name="静音">
+                                            <FontIcon x:Name="MuteIcon" Glyph="&#xE767;" FontSize="16"/>
+                                        </Button>
+                                        <Slider x:Name="Volume" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                                Minimum="0" Maximum="100" Value="65" AutomationProperties.Name="音量" ValueChanged="VolumeChanged"/>
+                                        <TextBlock x:Name="VolumePercent" Grid.Column="2" VerticalAlignment="Center" TextAlignment="Right"/>
+                                    </Grid>
+                                    <Grid Margin="8,0,0,0">
+                                        <TextBlock Text="响度平衡" VerticalAlignment="Center"/>
+                                        <ToggleSwitch x:Name="LoudnessBalance" HorizontalAlignment="Right" MinWidth="0"
+                                                      OnContent="" OffContent="" AutomationProperties.Name="响度平衡"
+                                                      ToolTipService.ToolTip="根据视频提供的响度数据，减小切换视频时的音量差异"
+                                                      Toggled="LoudnessBalanceChanged"/>
+                                    </Grid>
                                 </StackPanel>
                             </Flyout>
                         </Button.Flyout>

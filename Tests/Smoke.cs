@@ -215,6 +215,13 @@ public sealed partial class MainWindow
             if (Title!="抖音 Desktop" || TitleName.Text!=Title) throw new Exception("Window branding");
             while (!Root.IsLoaded) await Task.Delay(50);
             if(new Preferences().StartPage!="Feed") throw new Exception("Default startup");
+            if (PlayerView.LoudnessGainDb(default)!=0 ||
+                PlayerView.LoudnessGainDb(new(true,-8,1))!=-6 ||
+                PlayerView.LoudnessGainDb(new(true,-14,1))!=0 ||
+                PlayerView.LoudnessGainDb(new(true,-24,0))!=0 ||
+                PlayerView.LoudnessGainDb(new(true,-24,.2))!=6 ||
+                Math.Abs(PlayerView.LoudnessGainDb(new(true,-24,.5))-5.0206)>.001)
+                throw new Exception("Loudness target, boost limit or peak headroom");
             var quickReturn = new Video { ID="quick-return" };
             swipePositions[quickReturn.ID]=(2.5,1000);
             if (SwipePosition(quickReturn,6000)!=2.5 || SwipePosition(quickReturn,6000)!=0)

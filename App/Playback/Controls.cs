@@ -18,7 +18,7 @@ public sealed partial class PlayerView
     private static readonly string[] Modes = ["适应窗口", "铺满裁切", "拉伸", "125%", "150%", "175%", "200%"];
     private static readonly double[] Rates = [.25, .5, .75, .9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
     private static readonly string PreferencesPath = Path.Combine(App.Folder, "playback.json");
-    private sealed record Preferences(int Mode, double Rate, double Volume, bool Auto, bool Bullet, bool Mute, int Area=1, int Alpha=100, int Size=15, int Motion=2, bool Sync=true, double Alternate=1.5, string? BulletFont=null);
+    private sealed record Preferences(int Mode, double Rate, double Volume, bool Auto, bool Bullet, bool Mute, int Area=1, int Alpha=100, int Size=15, int Motion=2, bool Sync=true, double Alternate=1.5, string? BulletFont=null, bool LoudnessBalance=false);
     private int mode;
     private bool clean, systemFull, hasOverlay, hovering, prepped, editingSearch;
     private const int ChromeHideDelayMs = 1500;
@@ -88,6 +88,7 @@ public sealed partial class PlayerView
                 speed = Rates.Contains(p.Rate) ? p.Rate : 1;
                 Volume.Value = (volume = Math.Clamp(p.Volume, 0, 1)) * 100;
                 muted = p.Mute;
+                LoudnessBalance.IsOn = p.LoudnessBalance;
             }
         }
         catch (Exception) { /* An unreadable preference file must not block playback. */ }
@@ -100,7 +101,7 @@ public sealed partial class PlayerView
         try
         {
             File.WriteAllText(PreferencesPath, JsonSerializer.Serialize(
-                new Preferences(mode, speed, volume, autoNext, DanmakuEnabled, muted,bulletArea,bulletOpacity,bulletSize,bulletMotion,syncBullets,alternateRate,bulletFont?.Source)));
+                new Preferences(mode, speed, volume, autoNext, DanmakuEnabled, muted,bulletArea,bulletOpacity,bulletSize,bulletMotion,syncBullets,alternateRate,bulletFont?.Source,LoudnessBalance.IsOn)));
         }
         catch (Exception) { Hint("播放设置无法保存"); }
     }
@@ -348,6 +349,13 @@ public sealed partial class PlayerView
 
     private void Act(object sender, RoutedEventArgs e) => Dispatch((string)((Button)sender).Tag);
     private void Retry(object sender, RoutedEventArgs e) => Command?.Invoke("retry");
+    private void LoudnessBalanceChanged(object sender, RoutedEventArgs e)
+    {
+        if (!prepped) return;
+        ApplyVolume();
+        SavePreferences();
+    }
+
     private void VolumeChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         if (!prepped) return;
@@ -586,7 +594,8 @@ public sealed partial class PlayerView
         if (Sound.Visibility == Visibility.Collapsed)
             options.Add(Sub("音量", new[] { Entry("静音", () => Handle("mute"), muted),
                 Entry("增加音量", () => Volume.Value = Math.Min(100,Volume.Value+10)),
-                Entry("降低音量", () => Volume.Value = Math.Max(0,Volume.Value-10)) }));
+                Entry("降低音量", () => Volume.Value = Math.Max(0,Volume.Value-10)),
+                Entry("响度平衡", () => LoudnessBalance.IsOn = !LoudnessBalance.IsOn, LoudnessBalance.IsOn) }));
         if (options.Count > 0) Menu(sender, options);
     }
 }

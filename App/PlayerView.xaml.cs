@@ -697,12 +697,37 @@ public sealed partial class PlayerView : UserControl
         catch (Exception) { Hint("此视频暂不支持该倍速"); }
     }
 
+    // One gain per video preserves dynamics and avoids analysing audio on the playback path.
+    internal static double LoudnessGainDb(LoudnessMeta meta)
+    {
+        const double targetLufs = -14, maxBoostDb = 6;
+        if (!meta.Valid || meta.LUFS is not (>= -60 and <= 0)) return 0;
+        double correction = targetLufs - meta.LUFS;
+        if (correction <= 0) return correction;
+        // Only boost with a known peak, leaving 1 dB of headroom for decoding.
+        if (meta.Peak is not (> 0 and <= 2)) return 0;
+        double headroom = Math.Max(0, -1 - 20 * Math.Log10(meta.Peak));
+        return Math.Min(correction, Math.Min(maxBoostDb, headroom));
+    }
+
     private void ApplyVolume()
     {
-        var gain = current?.Album?.MusicVolume is > 0 and < 100 and var percent ? percent / 100d : 1d;
-        if (mpv!=0) MpvBridge.engine_set(mpv,"volume",muted?0:volume*100);
-        if (player != null) { player.Volume = volume * gain; player.IsMuted = muted; }
-        if (audio != null) { audio.Volume = volume; audio.IsMuted = muted; }
+        double db = LoudnessBalance.IsOn && current is { Live:null, Album:null } video
+            ? LoudnessGainDb(video.Loudness) : 0;
+        if (mpv!=0)
+        {
+            // mpv's volume slider is cubic. Apply dB separately from the user's setting.
+            MpvBridge.engine_set(mpv,"volume-gain",db);
+            MpvBridge.engine_set(mpv,"volume",muted?0:volume*100);
+        }
+        if (player != null || audio != null)
+        {
+            double level = Math.Min(1, volume * Math.Pow(10, db / 20));
+            double music = current?.Album?.MusicVolume is > 0 and < 100 and var percent ? percent / 100d : 1d;
+            if (player != null) { player.Volume = level * music; player.IsMuted = muted; }
+            if (audio != null) { audio.Volume = level; audio.IsMuted = muted; }
+        }
+        VolumePercent.Text = $"{volume * 100:0}%";
         var icon = muted || volume <= 0 ? "\uE74F" : "\uE767";
         Speaker.Glyph = MuteIcon.Glyph = icon;
     }

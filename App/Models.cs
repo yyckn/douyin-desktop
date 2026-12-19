@@ -30,6 +30,7 @@ public sealed partial class Video
     public int Shares { get; set; }
     public int AwemeType { get; set; }
     public long Duration { get; set; }
+    public LoudnessMeta Loudness { get; set; }
     public long Size { get; set; }
     public DateTimeOffset Created { get; set; }
     public string[] PlayBackupURLs { get; set => field = value ?? []; } = [];
@@ -44,6 +45,8 @@ public sealed partial class Video
     public CoCreator[] CoCreators { get; set => field = value ?? []; } = [];
     public SearchPrompt CommentSearch { get; set; } = new();
 }
+
+public readonly record struct LoudnessMeta(bool Valid, double LUFS, double Peak);
 
 public sealed record CoCreator(string ID, string Name, string Avatar, string Role);
 
