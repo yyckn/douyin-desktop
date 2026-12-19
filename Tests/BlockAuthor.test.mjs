@@ -34,7 +34,7 @@ function fixture() {
   }};
   const run = runInNewContext(script, {document, location: new URL(page), MouseEvent: class {},
     getComputedStyle: () => ({visibility: "visible"})});
-  return {run, events, item, dialog};
+  return {run, events, item, dialog, document, element};
 }
 
 test("the profile actions are siblings of user-info, with an unlabelled ellipsis", () => {
@@ -61,4 +61,49 @@ test("stop on redirection, already blocked, or unrelated confirmation", () => {
   dialog.innerText="安全验证";
   assert.equal(run(page,"confirm",700),"verify");
   assert.deepEqual(events,["hover","action"]);
+});
+
+// Reproduce the unlabelled Douyin card, including a text wrap in its warning.
+function customCard() {
+  const f = fixture();
+  const {run,document,element,events}=f;
+  assert.equal(run(page,"find",0),"hover");
+  assert.equal(run(page,"hover",200),"confirm");
+  const query=document.querySelectorAll;
+  document.querySelectorAll=s=>s.includes('[role="dialog"]') || s.includes('[role="menu"]') ? [] : query(s);
+  const cancel={...element,innerText:"取消",textContent:"取消"};
+  const label={...element,innerText:"确认拉黑",textContent:"确认拉黑",click:()=>events.push("confirm")};
+  const warning="拉黑后，对方将无法搜索到你，也不能给你\n发私信";
+  const box={...element,innerText:warning+"\n取消\n确认拉黑",querySelectorAll:()=>[cancel,label],
+    contains:e=>e===cancel || e===label};
+  label.contains=e=>e===label;
+  label.parentElement=box;
+  document.body={innerText:box.innerText,querySelectorAll:()=>[cancel,label]};
+  document.elementFromPoint=()=>label;
+  return {...f,box,label,cancel};
+}
+
+test("wait for the custom card even after three seconds, then confirm once", () => {
+  const {run,events,document}=customCard();
+  const body=document.body;
+  document.body=null;
+  assert.equal(run(page,"confirm",3300),"confirm");
+  document.body=body;
+  assert.equal(run(page,"confirm",3600),"result");
+  assert.equal(run(page,"result",200),"blocked");
+  assert.deepEqual(events,["hover","action","confirm"]);
+});
+
+test("do not confirm unrelated text, missing cancel action, a disabled or obscured button", () => {
+  for (const change of [
+    f=>f.box.innerText="举报该账号？取消确认拉黑",
+    f=>f.cancel.innerText="返回",
+    f=>f.label.disabled=true,
+    f=>f.document.elementFromPoint=()=>f.cancel
+  ]) {
+    const f=customCard();
+    change(f);
+    assert.equal(f.run(page,"confirm",900),"confirm");
+    assert.deepEqual(f.events,["hover","action"]);
+  }
 });

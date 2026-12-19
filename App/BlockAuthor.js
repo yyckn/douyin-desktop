@@ -15,12 +15,42 @@
   if (/拉黑成功|已拉黑|已加入黑名单|加入黑名单成功/.test(notice)) return "blocked";
 
   const innermost = nodes => nodes.filter(e => !nodes.some(other => other !== e && e.contains(other)));
+  // The profile can render a custom confirmation card without dialog roles or
+  // button elements. Match the warning and BOTH actions in one compact subtree.
+  const compact = value => (value || "").replace(/[\s\u200b]/g,"");
+  const confirmCard = /^拉黑后[，,]对方将无法搜索到你[，,]也不能给你发私信[。.]?(取消确认拉黑|确认拉黑取消)$/;
+  const actions = 'button,[role="button"],div,span,a,strong,p';
+  if (state === "confirm" && compact(document.body?.innerText).includes("确认拉黑")) {
+    const labels = [...document.body.querySelectorAll(actions)]
+      .filter(e => compact(e.textContent)==="确认拉黑" && visible(e));
+    const targets = innermost(labels).filter(label => {
+      for (let box=label.parentElement; box && box!==document.body; box=box.parentElement) {
+        const content = compact(text(box));
+        if (content.length>90) break;
+        if (!confirmCard.test(content)) continue;
+        if (!all(box,actions).some(e=>compact(text(e))==="取消")) return false;
+        const button = label.closest('button,[role="button"]') || label;
+        if (!box.contains(button) || button.disabled || button.closest('[aria-disabled="true"],[inert]')) return false;
+        const rect = button.getBoundingClientRect();
+        const hit = document.elementFromPoint((rect.left+rect.right)/2,(rect.top+rect.bottom)/2);
+        return !!hit && (button.contains(hit) || (hit.contains(button) && compact(text(hit))==="确认拉黑"));
+      }
+      return false;
+    });
+    if (targets.length>1) return "manual";
+    if (targets.length===1) {
+      const button = targets[0].closest('button,[role="button"]') || targets[0];
+      button.click();
+      return "result";
+    }
+  }
   if (dialogs.length) {
     const boxes = innermost(dialogs);
     if (state !== "confirm" || boxes.length !== 1) return state;
     const box = boxes[0], title = text(box);
     if (!/拉黑|加入黑名单/.test(title) || /取消拉黑|解除拉黑|移出黑名单|举报并拉黑/.test(title))
       return "manual";
+    if (confirmCard.test(compact(title))) return state;
     const buttons = all(box,'button,[role="button"],.semi-button').filter(e =>
       !e.disabled && e.getAttribute("aria-disabled") !== "true" &&
       /^(确定|确认|拉黑|确定拉黑|确认拉黑|加入黑名单)$/.test(text(e)));
@@ -64,7 +94,7 @@
     }
   } else if (!menus.length && elapsed>=600) {
     if (state==="hover" && !expanded()) { more.click(); return "menu"; }
-    if (state==="result" || (state==="confirm" && elapsed>3000)) { hover(); return "recheck"; }
+    if (state==="result") { hover(); return "recheck"; }
     if (state==="recheck" && !expanded()) {
       more.click();
       return "checking";
