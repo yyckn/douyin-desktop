@@ -32,6 +32,7 @@ public sealed partial class PlayerView : UserControl
     private bool autoNext;
     public bool AutoNext { get => Reverse || autoNext; private set => autoNext = value; }
     public bool DanmakuEnabled { get; private set; }
+    internal bool LoudnessBalance { get; set; } = true;
     public bool IsPlaying => current != null && !paused && !failed;
     public double PositionSeconds => position;
     internal double DurationSeconds => duration;
@@ -712,7 +713,7 @@ public sealed partial class PlayerView : UserControl
 
     private void ApplyVolume()
     {
-        double db = LoudnessBalance.IsOn && current is { Live:null, Album:null } video
+        double db = LoudnessBalance && current is { Live:null, Album:null } video
             ? LoudnessGainDb(video.Loudness) : 0;
         if (mpv!=0)
         {
@@ -727,7 +728,6 @@ public sealed partial class PlayerView : UserControl
             if (player != null) { player.Volume = level * music; player.IsMuted = muted; }
             if (audio != null) { audio.Volume = level; audio.IsMuted = muted; }
         }
-        VolumePercent.Text = $"{volume * 100:0}%";
         var icon = muted || volume <= 0 ? "\uE74F" : "\uE767";
         Speaker.Glyph = MuteIcon.Glyph = icon;
     }

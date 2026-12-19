@@ -151,6 +151,7 @@ public sealed partial class MainWindow
         }
         player.UseMpv=useMpvAtStartup;
         player.ShowDanmakuHeat=prefs.ShowDanmakuHeat;
+        player.LoudnessBalance=prefs.LoudnessBalance;
         player.DoubleTapAction=prefs.DoubleTapAction;
         player.SetOrderContext(CanReverse);
         TitleBack.IsEnabled = true;
