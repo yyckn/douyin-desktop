@@ -44,6 +44,9 @@ public sealed partial class MessagesView : UserControl
     public MessagesView()
     {
         InitializeComponent();
+        Draft.TextCompositionStarted += (_, _) => _composing = true;
+        Draft.TextCompositionEnded += (_, _) => _composing = false;
+        Draft.LostFocus += (_, _) => _composing = false;
         Notices.ItemsSource = _visible;
         NoticeFilter.SelectedIndex = 0;
         _poll.Tick += (_, _) =>
@@ -109,7 +112,8 @@ public sealed partial class MessagesView : UserControl
         Refresh.IsEnabled = !_busy && !_sending;
         More.IsEnabled = MarkRead.IsEnabled = !_busy;
         MarkRead.Visibility = NoticeFilter.Visibility = Show(_notifications && _signedIn);
-        Sidebar.IsHitTestVisible = Composer.IsHitTestVisible = Draft.IsEnabled = Chats.IsEnabled = Reveal.IsEnabled = Face.IsEnabled = HideChat.IsEnabled = Back.IsEnabled = !_sending;
+        Sidebar.IsHitTestVisible = Composer.IsHitTestVisible = Chats.IsEnabled = Reveal.IsEnabled = Face.IsEnabled = HideChat.IsEnabled = Back.IsEnabled = !_sending;
+        Draft.IsReadOnly = _sending;
         Send.Content = _sending ? "发送中…" : Attachment.Visibility == Visibility.Visible ? "发送附件" : "发送";
         Send.IsEnabled = !_sending && (!string.IsNullOrWhiteSpace(Draft.Text) || Attachment.Visibility == Visibility.Visible);
     }

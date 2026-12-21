@@ -24,6 +24,7 @@ public sealed partial class MessagesView
     private readonly SemaphoreSlim _thumbnailSlots = new(3);
     private long _next;
     private int _stickerRequest;
+    private bool _composing;
 
     private void DraftChanged(object sender, TextChangedEventArgs e)
     {
@@ -131,7 +132,10 @@ public sealed partial class MessagesView
 
     private void DraftKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key != VirtualKey.Enter || !InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down)) return;
+        // Handle Enter before the multiline TextBox consumes it. Leave IME confirmation and line breaks alone.
+        if (e.Handled || e.Key != VirtualKey.Enter || _composing) return;
+        static bool Down(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
+        if (Down(VirtualKey.Shift) || Down(VirtualKey.Menu) || Down(VirtualKey.LeftWindows) || Down(VirtualKey.RightWindows)) return;
         e.Handled = true;
         if (!e.KeyStatus.WasKeyDown) _ = SendAsync();
     }
