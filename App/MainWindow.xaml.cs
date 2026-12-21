@@ -314,7 +314,10 @@ public sealed partial class MainWindow : Window
         ApplyUiFont();
         Root.RequestedTheme = (ElementTheme)Math.Clamp(prefs.Theme, 0, 2);
         Root.ActualThemeChanged += (_,_) => ApplyCaptionTheme();
-        Root.Loaded += (_,_) => ApplyCaptionTheme();
+        Root.Loaded += (_,_) => {
+            ApplyCaptionTheme();
+            if(prefs.StackedNavigation) ApplyNavigationStyle();
+        };
         foreach (var n in Nav.MenuItems.OfType<NavigationViewItem>())
         {
             menus[(string)n.Tag] = n;
@@ -526,8 +529,7 @@ public sealed partial class MainWindow : Window
     {
         if(args.InvokedItemContainer==UpdateEntry)
         {
-            if(installed!=null) LaunchInstalledUpdate();
-            else Run(AskUpdate);
+            Run(AskUpdate);
             return;
         }
         if (args.IsSettingsInvoked) Navigate(new("Settings", "设置"));

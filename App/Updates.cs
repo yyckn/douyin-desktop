@@ -10,7 +10,11 @@ public sealed partial class MainWindow
     static readonly UpdateSources updates=new(new HttpClient());
     Release? available;
     string? installed;
-    bool downloading,asking;
+    bool downloading;
+    enum UpdateStage { Available, Downloading, Installing, Installed, Failed }
+    UpdateStage updateStage;
+    int updatePercent;
+    ContentDialog? updateDialog;
     bool updateWindowActive,pendingAutoUpdate;
     TextBlock? lastCheckHint;
     string LastCheckLabel => "上次检查时间："+(prefs.LastUpdateCheck?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")??"尚未检查");
@@ -29,26 +33,40 @@ public sealed partial class MainWindow
 
     void StartPendingUpdate()
     {
-        if(!pendingAutoUpdate || closing || !updateWindowActive || asking || downloading ||
+        if(!pendingAutoUpdate || closing || !updateWindowActive || updateDialog!=null || downloading ||
             !prefs.CheckUpdates || !prefs.SilentUpdates || available is not {} update)return;
         pendingAutoUpdate=false;
         Run(()=>InstallUpdate(update));
     }
 
-    void ShowUpdateStatus(string status,int? percent=null)
+    void ShowUpdateStatus(UpdateStage stage,int percent=0)
     {
-        UpdateStatus.Text=status;
-        UpdatePercent.Text=percent.HasValue?$"{percent}%":"";
-        UpdatePercent.Visibility=Show(percent.HasValue);
-        var label=percent.HasValue?$"{status} {percent}%":status;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(UpdateEntry,label);
-        ToolTipService.SetToolTip(UpdateEntry,label);
         UpdateEntry.Visibility=Visibility.Visible;
+        if(updateStage==stage && updatePercent==percent)return;
+        updateStage=stage;
+        updatePercent=percent;
+        RefreshUpdateDialog();
+    }
+
+    void RefreshUpdateDialog()
+    {
+        if(updateDialog is not {} dialog || available is not {} update)return;
+        var (status,action,close)=updateStage switch
+        {
+            UpdateStage.Downloading=>($"正在下载新版本，已完成 {updatePercent}%。关闭此窗口后将继续下载。","","关闭"),
+            UpdateStage.Installing=>("正在安装新版本，安装期间可以继续使用应用。","","关闭"),
+            UpdateStage.Installed=>("新版本已安装，重启应用后生效。","立即重启","稍后重启"),
+            UpdateStage.Failed=>("更新失败，请检查网络或更新源后重试。","重试","关闭"),
+            _=>("是否下载并安装？安装期间可以继续使用应用，重启后生效。","下载并安装","稍后再说")
+        };
+        dialog.Content=$"抖音 Desktop {update.Tag}{(update.Preview?"（预览版）":"")} · {update.Size/1048576d:F1} MB\n\n{status}";
+        dialog.PrimaryButtonText=action;
+        dialog.CloseButtonText=close;
     }
 
     async Task CheckRelease(bool manual)
     {
-        if(installed!=null || downloading){if(manual) Toast(installed==null?"正在更新":"重启后即可使用新版");return;}
+        if(installed!=null || downloading){if(manual) await AskUpdate();return;}
         var token=updateLifetime.Token;
         int check=++generation;
         try
@@ -67,7 +85,7 @@ public sealed partial class MainWindow
                 if(manual)Toast("没有可用的新版本");
                 return;
             }
-            ShowUpdateStatus("发现新版本");
+            ShowUpdateStatus(UpdateStage.Available);
             if(manual) await AskUpdate();
             else if(prefs.SilentUpdates)
             {
@@ -80,17 +98,19 @@ public sealed partial class MainWindow
 
     async Task AskUpdate()
     {
-        if(installed!=null || available is not {} update || downloading || asking)return;
+        if(available is not {} update || updateDialog!=null)return;
         pendingAutoUpdate=false;
-        asking=true;
+        updateDialog=new ContentDialog{XamlRoot=Root.XamlRoot,Title="新版本"};
+        ContentDialogResult result;
         try
         {
-            var dialog=new ContentDialog{XamlRoot=Root.XamlRoot,Title="发现新版本",
-                Content=$"抖音 Desktop {update.Tag}{(update.Preview?"（预览版）":"")}，约 {update.Size/1048576d:F1} MB。是否下载并安装？当前窗口可继续使用，重启后生效。",
-                PrimaryButtonText="下载并安装",CloseButtonText="稍后再说"};
-            if(await dialog.ShowAsync()==ContentDialogResult.Primary && available==update)await InstallUpdate(update);
+            RefreshUpdateDialog();
+            result=await updateDialog.ShowAsync();
         }
-        finally{asking=false;}
+        finally{updateDialog=null;}
+        if(result!=ContentDialogResult.Primary || available!=update || closing)return;
+        if(installed!=null) LaunchInstalledUpdate();
+        else await InstallUpdate(update);
     }
 
     void UpdateProgress(string status,long bytes,long total,bool first=false)
@@ -123,12 +143,12 @@ public sealed partial class MainWindow
         {
             Directory.CreateDirectory(folder);
             bool installing=false;
-            ShowUpdateStatus("正在下载新版本",0);
+            ShowUpdateStatus(UpdateStage.Downloading);
             UpdateProgress("正在下载 "+update.Tag,0,update.Size,true);
             var progress=new Progress<(string Source,long Bytes)>(p=>{
                 if(!downloading || token.IsCancellationRequested || operation!=generation || installing)return;
                 bytes=p.Bytes;
-                ShowUpdateStatus("正在下载新版本",(int)Math.Min(99,bytes*100/update.Size));
+                ShowUpdateStatus(UpdateStage.Downloading,(int)Math.Min(99,bytes*100/update.Size));
                 UpdateProgress($"正在下载 {update.Tag} · {p.Source}",bytes,update.Size);
             });
             await updates.Download(update,prefs.UpdateSource,file,progress,token);
@@ -138,20 +158,21 @@ public sealed partial class MainWindow
             if(update.Preview&&!prefs.PreviewUpdates)
             {
                 available=null;
+                updateDialog?.Hide();
                 UpdateEntry.Visibility=Visibility.Collapsed;
                 UpdateProgress("已取消预览版更新",bytes,update.Size);
                 return;
             }
             string target=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","MyDouyin.WinUI-"+update.Number);
             string exe=Path.Combine(target,"MyDouyin.exe");
-            ShowUpdateStatus("正在安装新版本");
+            ShowUpdateStatus(UpdateStage.Installing);
             UpdateProgress("正在安装",bytes,update.Size);
             using var setup=Process.Start(new ProcessStartInfo(file,"/S /D="+target){UseShellExecute=false,WorkingDirectory=folder})!;
             await setup.WaitForExitAsync();
             if(setup.ExitCode!=0||!File.Exists(exe)||!Version.TryParse(FileVersionInfo.GetVersionInfo(exe).FileVersion,out var actual)||actual.ToString(3)!=update.Number.ToString(3))
                 throw new InvalidDataException("未能确认新版本安装成功");
             installed=exe;
-            ShowUpdateStatus("重启以完成更新");
+            ShowUpdateStatus(UpdateStage.Installed);
             UpdateProgress("安装完成，重启后生效",bytes,update.Size);
             UpdateBar.Title="已自动安装新版本，重启后生效";
             UpdateBar.IsOpen=true;
@@ -160,7 +181,7 @@ public sealed partial class MainWindow
         catch(Exception ex)
         {
             App.Report(ex);
-            ShowUpdateStatus("更新失败，重试");
+            ShowUpdateStatus(UpdateStage.Failed);
             UpdateProgress("更新失败",bytes,update.Size,true);
             Toast(ex is InvalidDataException ? ex.Message : "更新失败，请重试");
         }

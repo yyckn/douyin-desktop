@@ -350,7 +350,7 @@ public sealed partial class MainWindow
         else if (!immersive && !Nav.IsPaneVisible)
         {
             Nav.IsPaneVisible = true;
-            Nav.CompactPaneLength = 50;
+            Nav.CompactPaneLength = CompactNavigationWidth;
             Nav.IsPaneOpen = paneWasOpen && Nav.DisplayMode == NavigationViewDisplayMode.Expanded;
         }
         Bar.Visibility = Show(!immersive);

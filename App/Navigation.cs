@@ -7,6 +7,33 @@ public sealed partial class MainWindow
 {
     private ComboBox? startPageBox;
     private bool updatingStartPages;
+    private double CompactNavigationWidth => prefs.StackedNavigation ? 76 : 50;
+
+    private void ApplyNavigationStyle()
+    {
+        var stacked=prefs.StackedNavigation;
+        var template=(ControlTemplate)Root.Resources["StackedNavigationItem"];
+        // NavigationView tracks the selected indicator in the old template.
+        var selected=Nav.SelectedItem;
+        Nav.SelectedItem=null;
+        var entries=Nav.MenuItems.OfType<NavigationViewItem>().Append(UpdateEntry);
+        if(Nav.SettingsItem is NavigationViewItem settings) entries=entries.Append(settings);
+        foreach(var item in entries)
+        {
+            if(stacked) item.Template=template;
+            else item.ClearValue(Control.TemplateProperty);
+        }
+        // Use the same rail width in both inline and compact modes. Minimal mode keeps its drawer.
+        Nav.OpenPaneLength=stacked ? CompactNavigationWidth : 190;
+        if(Nav.IsPaneVisible) Nav.CompactPaneLength=CompactNavigationWidth;
+        LayoutHeader();
+        if(selected!=null)
+        {
+            Nav.UpdateLayout();
+            Nav.SelectedItem=selected;
+        }
+    }
+
     private static readonly string[] StartPageKeys = ["Picks", "Feed", "FollowFeed", "FriendFeed", "Drama", "LiveRooms"];
     private bool CanUsePage(string key) => signedIn || !new Route(key,"").NeedsLogin;
     private bool MenuEnabled(string key) => CanUsePage(key) && !prefs.Hidden.Contains(key);

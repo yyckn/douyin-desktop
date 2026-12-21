@@ -435,6 +435,19 @@ public sealed partial class MainWindow
             ApplyUiFont();
         };
         SettingsRow("\uE8D2","界面字体","部分区域的字体将在重启软件后生效。",fonts);
+        var navigation=new ComboBox
+        {
+            ItemsSource=new[]{"经典（图标在左）","紧凑（图标在上）"},
+            SelectedIndex=prefs.StackedNavigation ? 1 : 0, MinWidth=144
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(navigation,"导航栏样式");
+        navigation.SelectionChanged+=(_,_)=>{
+            if(navigation.SelectedIndex<0) return;
+            prefs.StackedNavigation=navigation.SelectedIndex==1;
+            ApplyNavigationStyle();
+            prefs.Save();
+        };
+        SettingsRow("\uE700","导航栏样式","",navigation);
         SettingsList.Children.Add(NavigationSettings());
     }
 

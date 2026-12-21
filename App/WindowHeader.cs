@@ -35,7 +35,7 @@ public sealed partial class MainWindow
         bool immersive = Bar.Visibility != Visibility.Visible;
         bool minimal = Nav.DisplayMode == NavigationViewDisplayMode.Minimal;
         bool hasSideRail = !immersive && !minimal;
-        Nav.IsPaneToggleButtonVisible = hasSideRail;
+        Nav.IsPaneToggleButtonVisible = hasSideRail && !prefs.StackedNavigation;
         TitleMenu.Visibility = Show(!immersive && minimal);
         Workspace.CornerRadius = hasSideRail ? new(12,0,0,0) : new(0);
         Workspace.BorderThickness = new(hasSideRail ? 1 : 0, immersive ? 0 : 1, 0, 0);

@@ -4,6 +4,57 @@
  xmlns:local="using:MyDouyin" Title="抖音 Desktop">
  <Grid x:Name="Root" Background="Transparent" Loaded="Ready" SizeChanged="Resize">
   <Grid.Resources>
+   <ControlTemplate x:Key="StackedNavigationItem" TargetType="NavigationViewItem">
+    <Grid x:Name="NVIRootGrid" Margin="4,2" MinHeight="58" CornerRadius="{ThemeResource ControlCornerRadius}"
+          Background="{ThemeResource NavigationViewItemBackground}" Control.IsTemplateFocusTarget="True">
+     <VisualStateManager.VisualStateGroups>
+      <VisualStateGroup x:Name="PointerStates">
+       <VisualState x:Name="Normal"/>
+       <VisualState x:Name="PointerOver">
+        <VisualState.Setters>
+         <Setter Target="NVIRootGrid.Background" Value="{ThemeResource NavigationViewItemBackgroundPointerOver}"/>
+        </VisualState.Setters>
+       </VisualState>
+       <VisualState x:Name="Pressed">
+        <VisualState.Setters>
+         <Setter Target="NVIRootGrid.Background" Value="{ThemeResource NavigationViewItemBackgroundPressed}"/>
+        </VisualState.Setters>
+       </VisualState>
+       <VisualState x:Name="Selected">
+        <VisualState.Setters>
+         <Setter Target="NVIRootGrid.Background" Value="{ThemeResource NavigationViewItemBackgroundSelected}"/>
+         <Setter Target="Icon.Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+        </VisualState.Setters>
+       </VisualState>
+       <VisualState x:Name="PointerOverSelected">
+        <VisualState.Setters>
+         <Setter Target="NVIRootGrid.Background" Value="{ThemeResource NavigationViewItemBackgroundSelectedPointerOver}"/>
+         <Setter Target="Icon.Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+        </VisualState.Setters>
+       </VisualState>
+       <VisualState x:Name="PressedSelected">
+        <VisualState.Setters>
+         <Setter Target="NVIRootGrid.Background" Value="{ThemeResource NavigationViewItemBackgroundSelectedPressed}"/>
+         <Setter Target="Icon.Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+        </VisualState.Setters>
+       </VisualState>
+      </VisualStateGroup>
+     </VisualStateManager.VisualStateGroups>
+     <Grid HorizontalAlignment="Left" VerticalAlignment="Center">
+      <Rectangle x:Name="SelectionIndicator" Width="3" Height="24" RadiusX="1.5" RadiusY="1.5"
+                 Fill="{ThemeResource NavigationViewSelectionIndicatorForeground}" Opacity="0"/>
+     </Grid>
+     <StackPanel VerticalAlignment="Center" Spacing="5" Margin="4,6">
+      <Viewbox Height="20" HorizontalAlignment="Center">
+       <ContentPresenter x:Name="Icon" Content="{TemplateBinding Icon}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+      </Viewbox>
+      <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center">
+       <ContentPresenter Content="{TemplateBinding Content}" FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+      </Viewbox>
+     </StackPanel>
+     <ContentControl IsTabStop="False" Padding="0" Content="{TemplateBinding InfoBadge}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,2,0"/>
+    </Grid>
+   </ControlTemplate>
    <DataTemplate x:Key="GitHubLinkContent">
     <StackPanel Orientation="Horizontal" Spacing="8">
      <PathIcon Width="16" Height="16" VerticalAlignment="Center" Data="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656Z"/>
@@ -108,15 +159,8 @@
     <NavigationViewItem Content="观看历史" Tag="History"><NavigationViewItem.Icon><FontIcon Glyph="&#xE81C;"/></NavigationViewItem.Icon></NavigationViewItem>
    </NavigationView.MenuItems>
    <NavigationView.FooterMenuItems>
-    <NavigationViewItem x:Name="UpdateEntry" SelectsOnInvoked="False" Visibility="Collapsed" HorizontalContentAlignment="Stretch">
+    <NavigationViewItem x:Name="UpdateEntry" Content="新版本" SelectsOnInvoked="False" Visibility="Collapsed">
      <NavigationViewItem.Icon><FontIcon Glyph="&#xE895;"/></NavigationViewItem.Icon>
-     <Grid ColumnDefinitions="*,Auto">
-      <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
-       <TextBlock x:Name="UpdateStatus" Text="发现新版本"/>
-      </Viewbox>
-      <TextBlock x:Name="UpdatePercent" Grid.Column="1" Margin="4,0,0,0" FontSize="12"
-                 FontWeight="SemiBold" VerticalAlignment="Center" Visibility="Collapsed"/>
-     </Grid>
     </NavigationViewItem>
    </NavigationView.FooterMenuItems>
    <Grid x:Name="Workspace" CornerRadius="12,0,0,0" BorderThickness="1,1,0,0"
