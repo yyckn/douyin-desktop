@@ -36,6 +36,7 @@ public sealed partial class MessagesView : UserControl
     private Conversation? _current;
     private DateTimeOffset _since;
     private string _owner = "";
+    private Person _me = new();
     private int _page;
     private bool _notifications, _busy, _sending, _signedIn;
     private CancellationToken Lifetime => _lifetime?.Token ?? new CancellationToken(true);
@@ -180,6 +181,7 @@ public sealed partial class MessagesView : UserControl
                     var me = await Api.Call<Person>("Self", ct: ct);
                     if (ct.IsCancellationRequested) return;
                     if (_owner != me.ID) ResetAccount(me.ID);
+                    _me = me;
                     if (_since == default) _since = start;
                 }
                 var batch = await Api.Call<Conversation[]>("Chats", ct: ct);
@@ -229,6 +231,7 @@ public sealed partial class MessagesView : UserControl
     private void ResetAccount(string owner)
     {
         _owner = owner;
+        _me = new();
         _hidden.Owner = owner;
         _since = default;
         _readAt.Clear();
@@ -296,6 +299,10 @@ public sealed partial class MessagesView : UserControl
         _current = chat;
         ThreadPane.Visibility = Show(chat != null);
         ChooseChat.Visibility = Show(chat == null);
+        // Only incoming group messages carry an individual sender in the inbox.
+        if (chat?.Msgs is { } messages)
+            foreach (var message in messages)
+                message.Portrait = message.Mine ? _me : chat.Group ? message.Sender : chat.Peer;
         Thread.ItemsSource = chat?.Msgs;
         Draft.Text = chat == null ? "" : _drafts.GetValueOrDefault(chat.ID, "");
         Draft.SelectionStart = Draft.Text.Length;

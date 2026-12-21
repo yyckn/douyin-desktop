@@ -16,14 +16,23 @@ internal static class Presentation
         return new BitmapImage { DecodePixelWidth = width, UriSource = uri };
     }
 
-    public static string When(DateTimeOffset at)
+    public enum TimestampStyle { Notice, Contact, Message }
+
+    public static string When(DateTimeOffset at, TimestampStyle style = TimestampStyle.Notice)
     {
         if (at == default) return "";
         var local = at.LocalDateTime;
         var today = DateTime.Today;
-        if (local.Date == today) return local.ToString("HH:mm");
-        if (local.Date == today.AddDays(-1)) return "昨天 " + local.ToString("HH:mm");
-        return local.ToString(local.Year == today.Year ? "M月d日" : "yyyy年M月d日");
+        int days = (today - local.Date).Days;
+        string time = local.ToString("HH:mm");
+        return days switch
+        {
+            0 => style == TimestampStyle.Message ? $"今天 {time}" : time,
+            1 => $"昨天 {time}",
+            2 when style != TimestampStyle.Notice => $"前天 {time}",
+            _ when style == TimestampStyle.Message => local.ToString(local.Year == today.Year ? "M月d日 HH:mm" : "yyyy年M月d日 HH:mm"),
+            _ => local.ToString(local.Year == today.Year ? "M月d日" : "yyyy年M月d日")
+        };
     }
 }
 
@@ -31,9 +40,10 @@ public sealed class Person
 {
     public string ID { get; set; } = "";
     public string Name { get; set; } = "";
-    public string Avatar { get; set; } = "";
+    public string Avatar { get; init; } = "";
     public string Label => string.IsNullOrWhiteSpace(Name) ? "抖音用户" : Name;
-    public BitmapImage? Photo => Presentation.Thumb(Avatar);
+    private BitmapImage? _photo;
+    public BitmapImage? Photo => _photo ??= Presentation.Thumb(Avatar);
 }
 
 public sealed class Conversation
@@ -44,7 +54,7 @@ public sealed class Conversation
     public List<ChatMessage>? Msgs { get; set; }
     public string Name => string.IsNullOrWhiteSpace(Peer.Name) && Group ? "群聊" : Peer.Label;
     public DateTimeOffset Last => Msgs?.LastOrDefault()?.Time ?? default;
-    public string Stamp => Presentation.When(Last);
+    public string Stamp => Presentation.When(Last, Presentation.TimestampStyle.Contact);
     public string Summary
     {
         get
@@ -100,7 +110,9 @@ public sealed class ChatMessage
 
     public string Summary => Text != "" ? Text : Share.ID != "" ? Share.Label : Sticker != null ? "[表情]"
         : Picture != null ? Picture.Video ? "[视频]" : "[图片]" : "[消息]";
-    public string Stamp => Time == default ? "" : Time.LocalDateTime.ToString("M月d日 HH:mm");
+    public string Stamp => Presentation.When(Time, Presentation.TimestampStyle.Message);
+    public Person Portrait { get => field ?? Sender; internal set; }
+    public int PortraitColumn => Mine ? 2 : 0;
     public HorizontalAlignment Side => Tip ? HorizontalAlignment.Center : Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
     public Visibility MyAccent => Presentation.Show(Mine);
     public Visibility Note => Presentation.Show(Tip);
