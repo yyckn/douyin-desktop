@@ -277,6 +277,18 @@ public sealed partial class MainWindow : Window
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern uint GetDpiForWindow(nint hwnd);
+
+    void UpdateMinimumWidth()
+    {
+        if (closing || mini || AppWindow.Presenter is not OverlappedPresenter
+            { State: OverlappedPresenterState.Restored, IsAlwaysOnTop: false } normal) return;
+        // The native minimum includes the resize borders, unlike the XAML content width.
+        const int minContentWidth = 409;
+        int borders = AppWindow.Size.Width - AppWindow.ClientSize.Width;
+        int width = (int)Math.Ceiling(minContentWidth * Root.XamlRoot.RasterizationScale) + borders;
+        if (normal.PreferredMinimumWidth != width) normal.PreferredMinimumWidth = width;
+    }
+
     public MainWindow()
     {
         useMpvAtStartup=prefs.UseMpv;
@@ -450,8 +462,9 @@ public sealed partial class MainWindow : Window
         ApplyStartTile(prefs.FullStartTile);
         Closed+=(_,_)=>updateLifetime.Cancel();
         if(prefs.CheckUpdates) _=CheckRelease(false);
+        UpdateMinimumWidth();
         LayoutHeader();
-        Root.XamlRoot.Changed += (_,_) => LayoutHeader();
+        Root.XamlRoot.Changed += (_,_) => { UpdateMinimumWidth(); LayoutHeader(); };
         var openFeed = Environment.GetCommandLineArgs().Skip(1)
             .Contains("--feed", StringComparer.OrdinalIgnoreCase);
         // Local cookies may outlive the server session. Show public pages immediately,
