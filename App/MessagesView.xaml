@@ -170,7 +170,6 @@
                             </Button>
                         </Grid>
                         <TextBox Grid.Row="1" x:Name="Draft" MinHeight="58" MaxHeight="136" TextWrapping="Wrap" AcceptsReturn="True"
-                                 PlaceholderText="Enter 或 Ctrl + Enter 发送，Shift + Enter 换行"
                                  PreviewKeyDown="DraftKeyDown" TextChanged="DraftChanged" Paste="DraftPaste"/>
                         <Grid Grid.Row="2">
                             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

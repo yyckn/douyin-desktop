@@ -233,7 +233,7 @@ public sealed partial class MainWindow : Window
     void EnsureInbox()
     {
         if (inbox != null) return;
-        inbox = new();
+        inbox = new() { SendKey = MessageSendKey };
         inbox.Navigate += FromMessage;
         inbox.ChatCount += n => SetBadge(ChatBadge,n);
         inbox.NoticesSeen += () => { noticeGeneration++; SetBadge(NoticeBadge,0); };

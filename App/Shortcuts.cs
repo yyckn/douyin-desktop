@@ -22,7 +22,13 @@ public sealed partial class MainWindow
         new("download","下载","V"), new("category","本地分类","E"), new("delete","移入回收站","Delete"),
         new("refresh","刷新列表","F5")
     ];
-    static string Chord(VirtualKey key) =>
+    // The composer has its own key scope, independent of playback shortcuts.
+    const string SendMessageId = "sendMessage";
+    static readonly string[] MessageKeys = ["Enter", "Ctrl+Enter", "Shift+Enter"];
+    string MessageSendKey => prefs.Shortcuts.TryGetValue(SendMessageId, out var key) && MessageKeys.Contains(key)
+        ? key : MessagesView.DefaultSendKey;
+
+    internal static string Chord(VirtualKey key) =>
         (Down(VirtualKey.Control) ? "Ctrl+" : "") + (Down(VirtualKey.Menu) ? "Alt+" : "") +
         (Down(VirtualKey.Shift) ? "Shift+" : "") + key;
 
@@ -45,6 +51,11 @@ public sealed partial class MainWindow
         editingKeys=false;
         SettingsList.Children.Add(note);
         SettingsList.Children.Add(rows);
+        var sendKey = new ComboBox { ItemsSource=MessageKeys, SelectedItem=MessageSendKey, MinWidth=150 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(sendKey,"发送私信");
+        var lineBreak = new TextBlock();
+        string LineBreakHint() => MessageSendKey == "Enter" ? "Ctrl+Enter 或 Shift+Enter 换行" : "Enter 换行";
+        SettingsRow("\uE724","发送私信",LineBreakHint(),sendKey,lineBreak);
         SettingsList.Children.Add(reset);
         void SaveKeys(){prefs.Shortcuts=new(draft);prefs.Save();}
         var buttons=new Dictionary<string,Button>();
@@ -96,13 +107,27 @@ public sealed partial class MainWindow
                 SaveKeys();
             };
         }
+        void UpdateSendKey()
+        {
+            lineBreak.Text=LineBreakHint();
+            if(inbox!=null) inbox.SendKey=MessageSendKey;
+        }
+        sendKey.DropDownOpened+=(_,_)=>SelectKey(null);
+        sendKey.SelectionChanged+=(_,_)=>{
+            if(syncing || sendKey.SelectedItem is not string key) return;
+            draft[SendMessageId]=key;
+            SaveKeys();
+            UpdateSendKey();
+        };
         reset.Click+=(_,_)=>{
             draft.Clear();
             prefs.DisabledKeys.Clear();
             syncing=true;
             foreach(var toggle in switches.Values) toggle.IsOn=true;
+            sendKey.SelectedItem=MessagesView.DefaultSendKey;
             syncing=false;
             SaveKeys();
+            UpdateSendKey();
             SelectKey(null);
         };
         SelectKey(null);

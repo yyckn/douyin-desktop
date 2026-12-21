@@ -130,12 +130,36 @@ public sealed partial class MessagesView
         catch (Exception ex) { if (!ct.IsCancellationRequested) Error(ex, "无法添加附件"); }
     }
 
+    internal const string DefaultSendKey = "Ctrl+Enter";
+    internal string SendKey
+    {
+        get;
+        set
+        {
+            field = value;
+            Draft.PlaceholderText = $"输入后按下 {value} 发送私信";
+        }
+    } = DefaultSendKey;
+
     private void DraftKeyDown(object sender, KeyRoutedEventArgs e)
     {
         // Handle Enter before the multiline TextBox consumes it. Leave IME confirmation and line breaks alone.
         if (e.Handled || e.Key != VirtualKey.Enter || _composing) return;
         static bool Down(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
-        if (Down(VirtualKey.Shift) || Down(VirtualKey.Menu) || Down(VirtualKey.LeftWindows) || Down(VirtualKey.RightWindows)) return;
+        if (Down(VirtualKey.LeftWindows) || Down(VirtualKey.RightWindows)) return;
+        var chord = MainWindow.Chord(e.Key);
+        if (chord != SendKey)
+        {
+            // The multiline editor handles Enter and Shift+Enter, but not Ctrl+Enter.
+            if (SendKey == "Enter" && chord == "Ctrl+Enter" && !Draft.IsReadOnly)
+            {
+                e.Handled = true;
+                int start = Draft.SelectionStart;
+                Draft.SelectedText = "\r";
+                Draft.Select(start + 1, 0);
+            }
+            return;
+        }
         e.Handled = true;
         if (!e.KeyStatus.WasKeyDown) _ = SendAsync();
     }
