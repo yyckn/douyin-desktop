@@ -449,6 +449,21 @@ public sealed partial class MainWindow
         };
         SettingsRow("\uE700","导航栏样式","",navigation);
         SettingsList.Children.Add(NavigationSettings());
+        const string tileLabel="Windows 10 全屏磁贴";
+        var tile=new ToggleSwitch{MinWidth=0,IsOn=prefs.FullStartTile,OnContent="开",OffContent="关"};
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile,tileLabel);
+        tile.Toggled+=(_,_)=>{
+            if(tile.IsOn==prefs.FullStartTile) return;
+            if(!ApplyStartTile(tile.IsOn))
+            {
+                tile.IsOn=prefs.FullStartTile;
+                Toast("无法更改磁贴，请检查应用安装目录的写入权限。");
+                return;
+            }
+            prefs.FullStartTile=tile.IsOn;
+            prefs.Save();
+        };
+        SettingsRow("\uECA5",tileLabel,"在 Windows 10 开始菜单中，用黑色背景铺满小、中磁贴。",tile);
     }
 
     void PlaybackSettings()

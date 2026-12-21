@@ -33,6 +33,7 @@
     <Content Include="..\LICENSE;..\NOTICE" Link="%(Filename)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\*" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
     <Content Include="MyDouyin.VisualElementsManifest.xml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+    <EmbeddedResource Include="MyDouyin.VisualElementsManifest.xml" LogicalName="MyDouyin.VisualElementsManifest.xml" />
     <Content Include="PersonalSearch.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
   </ItemGroup>
   <!-- Unpackaged XAML assets are generated after the SDK gathers publish items. -->

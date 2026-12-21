@@ -446,6 +446,8 @@ public sealed partial class MainWindow : Window
     async void Ready(object sender, RoutedEventArgs args)
     {
         Root.Loaded -= Ready;
+        // An upgrade can reinstall the default tile manifest even when the user opted out.
+        ApplyStartTile(prefs.FullStartTile);
         Closed+=(_,_)=>updateLifetime.Cancel();
         if(prefs.CheckUpdates) _=CheckRelease(false);
         LayoutHeader();

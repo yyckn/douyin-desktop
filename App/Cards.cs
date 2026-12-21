@@ -70,6 +70,7 @@ internal sealed class Preferences
     public int Theme { get; set; }
     public bool StackedNavigation { get; set; }
     public bool ClassicPaneOpen { get; set; } = true;
+    public bool FullStartTile { get; set; } = true;
     public bool CheckUpdates { get; set; } = true;
     public UpdateOrigin UpdateSource { get; set; } = UpdateOrigin.Cnb;
     public DateTimeOffset? LastUpdateCheck { get; set; }
