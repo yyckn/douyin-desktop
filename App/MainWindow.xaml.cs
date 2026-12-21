@@ -522,6 +522,7 @@ public sealed partial class MainWindow : Window
             }
             if (closing || revision!=accountRevision || !signedIn || Api.Profile != profileKey) return;
             self = user;
+            UpdateProfileBlock();
             EnsureInbox();
             badgeLifetime = new();
             _ = PollBadges(user.ID,badgeLifetime.Token);
@@ -778,6 +779,7 @@ public sealed partial class MainWindow : Window
             var u = (restored || PersonalQuery(p)) && own && self!=null ? self : await Api.Call<Profile>(own?"Self":"Profile", new {p.SecUID},ct);
             if (ct.IsCancellationRequested) return;
             profile = u;
+            UpdateProfileBlock();
             PageHeading.Visibility = Visibility.Collapsed;
             ProfileBanner.Visibility = Visibility.Visible;
             if(PersonalQuery(p)) PageQuery.Focus(FocusState.Programmatic);
@@ -888,7 +890,7 @@ public sealed partial class MainWindow : Window
             pageNo++;
             foreach (var v in batch)
             {
-                if (v.Live != null && prefs.SkipLive || v.ID.Length != 0 && !seen.Add(v.ID)) continue;
+                if (v.Live != null && prefs.SkipLive || IsMutedAuthor(v) || v.ID.Length != 0 && !seen.Add(v.ID)) continue;
                 items.Add(new Card { Video = v });
             }
             if (current == null && items.Count > 0)

@@ -87,7 +87,38 @@ public sealed partial class MainWindow
     void RestorePoint(PlaybackPoint point)
     {
         inner = point.List;
+        // The feed may have been cached before a mute in a different page or nested list.
+        // Only change root indices when returning to that root, never the nested cursors.
+        if (page.Method == "Feed" && inner == null && point.Index >= 0 && prefs.MutedAuthors.Count > 0)
+        {
+            if (FilterFeedPoint(point) is not { } filtered)
+            {
+                savedFeed = null;
+                LeavePlayer();
+                Run(() => Fetch());
+                return;
+            }
+            point = filtered;
+        }
         OpenVideo(point.Video, point.Index, sideTab:Math.Max(0, point.Tab), resumePoint:point);
+    }
+
+    PlaybackPoint? FilterFeedPoint(PlaybackPoint point)
+    {
+        int index = point.Index;
+        for (int i = items.Count - 1; i >= 0; i--)
+        {
+            if (items[i].Video is not { } video || !IsMutedAuthor(video)) continue;
+            if (i < point.Index) index--;
+            seen.Remove(items[i].Key);
+            items.RemoveAt(i);
+        }
+        if (items.Count == 0) return null;
+        index = Math.Min(index, items.Count - 1);
+        var next = items[index].Video!;
+        return next == point.Video || next.ID.Length > 0 && next.ID == point.Video.ID
+            ? point with { Index = index }
+            : point with { Index = index, Video = next, Position = 0 };
     }
 
     async Task ExtendList(VideoList list)

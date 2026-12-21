@@ -51,6 +51,12 @@ internal record Route(string Method, string Title, string Keyword = "", string I
     public bool NeedsLogin => IsInbox || Method is "FollowFeed" or "FriendFeed" or "FollowLive" or "MyPosts" or "Collected" or "CollectedMixes" or "WatchLater" or "History" || (SecUID == "" && Method is "Liked" or "Following" or "Followers");
 }
 
+internal sealed record MutedAuthor(string SecUID, string UID, string Name)
+{
+    public bool Matches(Video video) =>
+        SecUID.Length > 0 && SecUID == video.AuthorID || UID.Length > 0 && UID == video.AuthorUID;
+}
+
 internal sealed class Preferences
 {
     public Dictionary<string,string> Accounts { get; set; } = new() { [""] = "默认账号" };
@@ -68,7 +74,7 @@ internal sealed class Preferences
     public Dictionary<string,string> Shortcuts { get; set; } = [];
     public string UiFont {get;set;} = "";
     public int Theme { get; set; }
-    public bool StackedNavigation { get; set; }
+    public bool StackedNavigation { get; set; } = true;
     public bool ClassicPaneOpen { get; set; } = true;
     public bool FullStartTile { get; set; } = true;
     public bool CheckUpdates { get; set; } = true;
@@ -79,6 +85,7 @@ internal sealed class Preferences
     public int UpdateSettingsVersion { get; set; }
     public bool SilentUpdatesCustomized { get; set; }
     public bool SkipLive { get; set; }
+    public List<MutedAuthor> MutedAuthors { get; set; } = [];
     public bool Record { get; set; } = true;
     public bool Resume { get; set; } = true;
     public Dictionary<string,List<string>> SearchHistory {get;set;} = new();

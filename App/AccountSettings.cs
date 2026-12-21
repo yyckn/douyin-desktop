@@ -169,10 +169,10 @@ public sealed partial class MainWindow
         ShowLogin(true);
     }
 
-    Video? blockTarget;
+    Profile? blockTarget;
     void ShowLogin(bool verify) => ShowAccountOverlay(verify,null);
 
-    void ShowAccountOverlay(bool verify, Video? author)
+    void ShowAccountOverlay(bool verify, Profile? author)
     {
         if (authActive || closing) return;
         authActive=true;
@@ -201,10 +201,10 @@ public sealed partial class MainWindow
         {
             if (blockTarget is { } target)
             {
-                AccountHint.Text=$"正在打开 @{target.Author} 的抖音主页…";
-                await account.ShowAuthor(target.AuthorID);
+                AccountHint.Text=$"正在打开 @{target.Name} 的抖音主页…";
+                await account.ShowAuthor(target.ID);
                 if (generation==authGeneration && !closing)
-                    AccountHint.Text=$"请在 @{target.Author} 主页的「…」菜单中查看拉黑状态或手动拉黑。";
+                    AccountHint.Text=$"请在 @{target.Name} 主页的「…」菜单中查看拉黑状态或手动拉黑。";
                 return;
             }
             var passed=await account.Show(verifying);
@@ -399,6 +399,10 @@ public sealed partial class MainWindow
 
     void InterfaceSettings()
     {
+        var theme=new ComboBox{ItemsSource=new[]{"跟随系统","浅色","深色"},SelectedIndex=prefs.Theme,MinWidth=144};
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(theme,"应用主题");
+        theme.SelectionChanged+=(_,_)=>{prefs.Theme=theme.SelectedIndex;Root.RequestedTheme=(ElementTheme)prefs.Theme;imagePreview?.ApplyTheme(Root.RequestedTheme);prefs.Save();};
+        SettingsRow("\uE790","应用主题","",theme);
         startPageBox = new ComboBox { MinWidth=144 };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(startPageBox,"启动页");
         FillStartPages();
@@ -411,10 +415,6 @@ public sealed partial class MainWindow
             }
         };
         SettingsRow("\uE80F","启动页","打开应用时默认进入的页面",startPageBox);
-        var theme=new ComboBox{ItemsSource=new[]{"跟随系统","浅色","深色"},SelectedIndex=prefs.Theme,MinWidth=144};
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(theme,"应用主题");
-        theme.SelectionChanged+=(_,_)=>{prefs.Theme=theme.SelectedIndex;Root.RequestedTheme=(ElementTheme)prefs.Theme;imagePreview?.ApplyTheme(Root.RequestedTheme);prefs.Save();};
-        SettingsRow("\uE790","应用主题","",theme);
         var fonts=new ComboBox { MinWidth=144,MaxWidth=230,IsTextSearchEnabled=true };
         fonts.Items.Add("系统默认");
         if(prefs.UiFont.Length>0) fonts.Items.Add(prefs.UiFont);
@@ -524,6 +524,7 @@ public sealed partial class MainWindow
         SettingsRow("\uE8B0","双击视频操作","",doubleTap);
         SettingsRow("\uE823","记住播放进度","在本机保存最近 200 条进度，仅从观看历史打开时续播。",SettingsToggle(prefs.Resume,x=>{prefs.Resume=x;if(!x)prefs.Positions.Clear();}));
         SettingsRow("\uE714","跳过直播","推荐、精选和关注中只显示非直播作品。",SettingsToggle(prefs.SkipLive,x=>prefs.SkipLive=x));
+        SettingsRow("\uED1A","已屏蔽作者","仅在本机的推荐页隐藏这些作者的作品，不影响抖音账号黑名单。",MutedAuthorsButton());
         SettingsRow("\uE81C","同步观看历史","登录后视频观看时长满2秒，将同步抖音账号的云端观看历史。",SettingsToggle(prefs.Record,x=>prefs.Record=x));
         var shortcutLink=new Button
         {

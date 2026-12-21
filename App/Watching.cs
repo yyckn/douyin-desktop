@@ -730,11 +730,7 @@ public sealed partial class MainWindow
                     });
                     break;
                 case "options": OptionsMenu(v); break;
-                case "blockAuthor":
-                    if (!CanBlockAuthor(v)) break;
-                    if (!signedIn) ShowLogin(false);
-                    else Run(()=>ConfirmBlockAuthor(v));
-                    break;
+                case "muteAuthor": ToggleMutedAuthor(v); break;
                 case "videoInfo": Run(() => ShowVideoInfo(v,videoToken.Token)); break;
                 case "saveMenu": SaveMenu(v); break;
                 case "lottery": Run(()=>Lottery(v)); break;
@@ -803,10 +799,6 @@ public sealed partial class MainWindow
             AddVideoAction(menu,v,"下载音频","audioDownload","\uE8D6");
         if (v.Album == null) AddVideoAction(menu,v,"下载封面","coverDownload","\uE91B");
     }
-    bool CanBlockAuthor(Video v) => !v.Local && v.Live==null && !string.IsNullOrWhiteSpace(v.AuthorID)
-        && v.AuthorID is not ("self" or "." or "..")
-        && v.AuthorID!=self?.ID && (v.AuthorUID.Length==0 || v.AuthorUID!=self?.UID);
-
     void OptionsMenu(Video v,FrameworkElement? target=null,Windows.Foundation.Point point=default)
     {
         var menu = new MenuFlyout();
@@ -816,9 +808,13 @@ public sealed partial class MainWindow
             Add(v.Later?"移出稍后再看":"稍后再看","later","\uE823");
             Add(v.Recommended?"取消推荐":"推荐给朋友","recommend","\uE8E1");
             Add("不感兴趣","ignore","\uE711");
+            if (CanMuteAuthor(v))
+            {
+                bool muted = IsMutedAuthor(v);
+                Add(muted ? "取消屏蔽该作者" : "屏蔽该作者","muteAuthor",muted ? "\uE890" : "\uED1A");
+            }
             if (target!=null)
             {
-                if (CanBlockAuthor(v)) Add("拉黑此作者","blockAuthor","\uE733");
                 menu.Items.Add(new MenuFlyoutSeparator());
                 AddDownloads(menu, v);
             }
