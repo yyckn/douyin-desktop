@@ -178,6 +178,19 @@ Section "Install"
   !insertmacro RemoveOwnedLink "$DESKTOP\MyDouyin WinUI 3.lnk"
   CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\MyDouyin.exe" "" "$INSTDIR\MyDouyin.exe"
   CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\MyDouyin.exe" "" "$INSTDIR\MyDouyin.exe"
+!ifdef TILE_PACKAGE
+  ; Only Windows 10 has resizable Start tiles. Keep the Win32 link if deployment fails.
+  ${If} ${AtMostBuild} 21999
+    File /oname=StartTiles.msix "${TILE_PACKAGE}"
+    nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Add-AppxPackage -Path .\StartTiles.msix -ExternalLocation (Get-Location).Path -ErrorAction Stop"'
+    Pop $0
+    ${If} $0 == 0
+      WriteRegStr HKCU "${UNINSTALL_KEY}" "TileLocation" "$INSTDIR"
+      !insertmacro RemoveOwnedLink "$SMPROGRAMS\${APP_NAME}.lnk"
+    ${EndIf}
+    Delete "$INSTDIR\StartTiles.msix"
+  ${EndIf}
+!endif
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${FILE_VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\MyDouyin.exe"
@@ -191,6 +204,11 @@ SectionEnd
 Section "Uninstall"
   SetShellVarContext current
   SetOutPath "$TEMP"
+  ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "TileLocation"
+  ${If} $0 == "$INSTDIR"
+    nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Get-AppxPackage -Name yyckn.DouyinDesktop | Where-Object Publisher -eq $\'CN=yyckn$\' | Remove-AppxPackage"'
+    Pop $0
+  ${EndIf}
   !include "${UNINSTALL_LIST}"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

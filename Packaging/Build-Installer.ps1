@@ -1,5 +1,6 @@
 [CmdletBinding()]
-param([switch]$WithMpv, [switch]$MpvTest, [string]$ReleaseTag, [switch]$Preview)
+param([switch]$WithMpv, [switch]$MpvTest, [string]$ReleaseTag, [switch]$Preview,
+      [string]$TileCertificateThumbprint)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -14,7 +15,8 @@ if ($MpvTest) {
     $outputDir = Join-Path $outputDir 'libmpv-test'
     New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
 }
-foreach ($file in 'MyDouyin.exe', 'core.exe', 'MyDouyin.pri', 'MainWindow.xbf', 'PlayerView.xbf', 'SwipePreview.xbf', 'SharePanel.xbf', 'QRCoder.dll', 'Assets\MyDouyin.ico', 'LICENSE', 'NOTICE') {
+foreach ($file in 'MyDouyin.exe', 'core.exe', 'MyDouyin.pri', 'MainWindow.xbf', 'PlayerView.xbf', 'SwipePreview.xbf', 'SharePanel.xbf', 'QRCoder.dll', 'Assets\MyDouyin.ico', 'LICENSE', 'NOTICE',
+                  'MyDouyin.VisualElementsManifest.xml', 'Assets\Logo.png', 'Assets\Tile70x70.png', 'Assets\Tile150x150.png') {
     if (!(Test-Path -LiteralPath (Join-Path $published $file) -PathType Leaf)) {
         throw "发布文件缺少 $file。请先运行 build.ps1。"
     }
@@ -49,9 +51,13 @@ New-Item -ItemType Directory -Path $buildDir | Out-Null
 $uninstallList = Join-Path $buildDir 'uninstall-files.nsh'
 $installerName = "Douyin_Desktop-Setup-v$packageVersion-x64.exe"
 $stagedInstaller = Join-Path $buildDir $installerName
+$tilePackage = Join-Path $buildDir 'StartTiles.msix'
 $destination = Join-Path $outputDir $installerName
 
 try {
+    if ($TileCertificateThumbprint) {
+        & "$PSScriptRoot\Build-StartTiles.ps1" -Published $published -Output $tilePackage -CertificateThumbprint $TileCertificateThumbprint
+    }
     # Delete only packaged paths so uninstall preserves any user-created files.
     $commands = @(
         foreach ($file in $files) {
@@ -73,6 +79,7 @@ try {
         "/DSIZE_KIB=$sizeKiB"
         "/DOUTPUT_FILE=$stagedInstaller"
         "/DUNINSTALL_LIST=$uninstallList"
+        if ($TileCertificateThumbprint) { "/DTILE_PACKAGE=$tilePackage" }
         (Join-Path $PSScriptRoot 'MyDouyin.nsi')
     )
     & $compiler @arguments
@@ -91,7 +98,7 @@ try {
     Get-FileHash -LiteralPath $destination -Algorithm SHA256
 }
 finally {
-    foreach ($file in $uninstallList, $stagedInstaller) {
+    foreach ($file in $uninstallList, $stagedInstaller, $tilePackage) {
         if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
     }
     [IO.Directory]::Delete($buildDir)
