@@ -326,7 +326,7 @@ public sealed partial class MainWindow
         int nextPage = 0;
         slot.Loaded += (_, _) =>
         {
-            if (ct.IsCancellationRequested) return;
+            if (ct.IsCancellationRequested || slot.Content != null) return;
             var body = new StackPanel { Spacing = 1 };
             slot.Content = body;
             body.Children.Add(CommentLine(c, ct));
@@ -406,7 +406,12 @@ public sealed partial class MainWindow
             more.Click += (_, _) => Run(LoadReplies);
             RefreshReplies();
         };
-        slot.Unloaded += (_, _) => slot.Content = null;
+        // Prepending a comment can reattach a slot before its old Unloaded event fires.
+        // Release rich text and images only if the row is still off the visual tree.
+        slot.Unloaded += (_, _) => slot.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!slot.IsLoaded) slot.Content = null;
+        });
         return slot;
     }
 
@@ -847,6 +852,19 @@ public sealed partial class MainWindow
     }
     void SendClicked(object sender, RoutedEventArgs args) => Run(Publish);
 
+    void PrependComment(ListView list, Comment sent, CancellationToken ct)
+    {
+        // Finish recycling the old viewport before shifting the indices of visible rows.
+        if (FindScrollViewer(list) is { VerticalOffset: > 0 } viewer)
+        {
+            viewer.ChangeView(null, 0, null, true);
+            list.UpdateLayout();
+        }
+        var slot = CommentSlot(sent, ct);
+        list.Items.Insert(0, slot);
+        list.ScrollIntoView(slot);
+    }
+
     async Task Publish()
     {
         if (sending || discussion == null || current is not { } v) return;
@@ -891,8 +909,7 @@ public sealed partial class MainWindow
                     sent.ParentID = replyID;
                     if (target != null) { sent.ReplyTo = target.Author; sent.ReplyToID = target.AuthorID; }
                     commentIds.Add(sent.ID);
-                    Thread.Items.Insert(0, CommentSlot(sent, ct));
-                    Thread.ScrollIntoView(Thread.Items[0]);
+                    PrependComment(Thread, sent, ct);
                     DiscussText.Text = Card.Count(++v.Comments);
                     if (Thread.Footer is TextBlock) Thread.Footer = null;
                 }
