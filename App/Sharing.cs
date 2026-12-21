@@ -245,11 +245,11 @@ public sealed partial class MainWindow
         finally { writing.Remove(key); }
     }
 
+    // Let WinUI resolve the link color in its host (themed comments or dark video overlay).
     Hyperlink AccentLink(bool bold = true) => new()
     {
         UnderlineStyle = UnderlineStyle.None,
-        FontWeight = bold ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal,
-        Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"]
+        FontWeight = bold ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal
     };
 
     void WriteCaption(Video v, InlineCollection inlines)

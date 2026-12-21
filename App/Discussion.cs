@@ -432,10 +432,10 @@ public sealed partial class MainWindow
         {
             var user = AccentLink(bold: false);
             user.Inlines.Add(new TextRun { Text = label });
+            if (id.Length != 0 && id == current?.AuthorID)
+                user.Inlines.Add(new TextRun { Text = "  作者" });
             user.Click += (_, _) => OpenCommentUser(id);
             name.Inlines.Add(user);
-            if (id.Length != 0 && id == current?.AuthorID)
-                name.Inlines.Add(new TextRun { Text = "  作者", Foreground = user.Foreground });
         }
         Person(c.Author, c.AuthorID);
         if (c.ReplyTo.Length > 0)
