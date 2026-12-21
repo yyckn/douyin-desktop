@@ -4,6 +4,7 @@
  xmlns:local="using:MyDouyin" Title="抖音 Desktop">
  <Grid x:Name="Root" Background="Transparent" Loaded="Ready" SizeChanged="Resize">
   <Grid.Resources>
+   <local:CompactNavigationLabel x:Key="CompactNavigationLabel"/>
    <ControlTemplate x:Key="StackedNavigationItem" TargetType="NavigationViewItem">
     <Grid x:Name="NVIRootGrid" Margin="4,2" MinHeight="58" CornerRadius="{ThemeResource ControlCornerRadius}"
           Background="{ThemeResource NavigationViewItemBackground}" Control.IsTemplateFocusTarget="True">
@@ -49,7 +50,8 @@
        <ContentPresenter x:Name="Icon" Content="{TemplateBinding Icon}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
       </Viewbox>
       <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center">
-       <ContentPresenter Content="{TemplateBinding Content}" FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+       <TextBlock Text="{Binding RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource CompactNavigationLabel}}"
+                  FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
       </Viewbox>
      </StackPanel>
      <ContentControl IsTabStop="False" Padding="0" Content="{TemplateBinding InfoBadge}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,2,0"/>
@@ -159,8 +161,15 @@
     <NavigationViewItem Content="观看历史" Tag="History"><NavigationViewItem.Icon><FontIcon Glyph="&#xE81C;"/></NavigationViewItem.Icon></NavigationViewItem>
    </NavigationView.MenuItems>
    <NavigationView.FooterMenuItems>
-    <NavigationViewItem x:Name="UpdateEntry" Content="新版本" SelectsOnInvoked="False" Visibility="Collapsed">
+    <NavigationViewItem x:Name="UpdateEntry" Tag="Update" SelectsOnInvoked="False" Visibility="Collapsed" HorizontalContentAlignment="Stretch">
      <NavigationViewItem.Icon><FontIcon Glyph="&#xE895;"/></NavigationViewItem.Icon>
+     <Grid ColumnDefinitions="*,Auto">
+      <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+       <TextBlock x:Name="UpdateStatus" Text="发现新版本"/>
+      </Viewbox>
+      <TextBlock x:Name="UpdatePercent" Grid.Column="1" Margin="4,0,0,0" FontSize="12"
+                 FontWeight="SemiBold" VerticalAlignment="Center" Visibility="Collapsed"/>
+     </Grid>
     </NavigationViewItem>
    </NavigationView.FooterMenuItems>
    <Grid x:Name="Workspace" CornerRadius="12,0,0,0" BorderThickness="1,1,0,0"

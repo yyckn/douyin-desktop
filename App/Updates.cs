@@ -41,10 +41,23 @@ public sealed partial class MainWindow
 
     void ShowUpdateStatus(UpdateStage stage,int percent=0)
     {
-        UpdateEntry.Visibility=Visibility.Visible;
-        if(updateStage==stage && updatePercent==percent)return;
+        if(UpdateEntry.Visibility==Visibility.Visible && updateStage==stage && updatePercent==percent)return;
         updateStage=stage;
         updatePercent=percent;
+        UpdateStatus.Text=stage switch
+        {
+            UpdateStage.Downloading=>"正在下载新版本",
+            UpdateStage.Installing=>"正在安装新版本",
+            UpdateStage.Installed=>"重启以完成更新",
+            UpdateStage.Failed=>"更新失败，重试",
+            _=>"发现新版本"
+        };
+        UpdatePercent.Text=stage==UpdateStage.Downloading ? $"{percent}%" : "";
+        UpdatePercent.Visibility=Show(stage==UpdateStage.Downloading);
+        var label=stage==UpdateStage.Downloading ? $"{UpdateStatus.Text} {UpdatePercent.Text}" : UpdateStatus.Text;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(UpdateEntry,label);
+        ToolTipService.SetToolTip(UpdateEntry,label);
+        UpdateEntry.Visibility=Visibility.Visible;
         RefreshUpdateDialog();
     }
 

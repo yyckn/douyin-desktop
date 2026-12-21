@@ -3,6 +3,22 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace MyDouyin;
 
+// Keep full page names in Content for routing, startup options and the classic pane.
+public sealed class CompactNavigationLabel : Microsoft.UI.Xaml.Data.IValueConverter
+{
+    public object Convert(object value,Type targetType,object parameter,string language) => value switch
+    {
+        NavigationViewItem { Tag: "Notices" } => "消息",
+        NavigationViewItem { Tag: "WatchLater" } => "稍后",
+        NavigationViewItem { Tag: "History" } => "历史",
+        NavigationViewItem { Tag: "Update" } => "更新",
+        NavigationViewItem { Content: string label } => label,
+        _ => ""
+    };
+
+    public object ConvertBack(object value,Type targetType,object parameter,string language) => throw new NotSupportedException();
+}
+
 public sealed partial class MainWindow
 {
     private ComboBox? startPageBox;
