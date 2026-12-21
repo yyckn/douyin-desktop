@@ -278,15 +278,19 @@ public sealed partial class MainWindow : Window
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern uint GetDpiForWindow(nint hwnd);
 
-    void UpdateMinimumWidth()
+    void UpdateMinimumSize()
     {
         if (closing || mini || AppWindow.Presenter is not OverlappedPresenter
             { State: OverlappedPresenterState.Restored, IsAlwaysOnTop: false } normal) return;
-        // The native minimum includes the resize borders, unlike the XAML content width.
-        const int minContentWidth = 409;
-        int borders = AppWindow.Size.Width - AppWindow.ClientSize.Width;
-        int width = (int)Math.Ceiling(minContentWidth * Root.XamlRoot.RasterizationScale) + borders;
+        // The native minimum includes the resize borders, unlike the XAML content area.
+        const int minContentWidth = 400, minContentHeight = 302;
+        var scale = Root.XamlRoot.RasterizationScale;
+        var outer = AppWindow.Size;
+        var client = AppWindow.ClientSize;
+        int width = (int)Math.Ceiling(minContentWidth * scale) + outer.Width - client.Width;
+        int height = (int)Math.Ceiling(minContentHeight * scale) + outer.Height - client.Height;
         if (normal.PreferredMinimumWidth != width) normal.PreferredMinimumWidth = width;
+        if (normal.PreferredMinimumHeight != height) normal.PreferredMinimumHeight = height;
     }
 
     public MainWindow()
@@ -462,9 +466,9 @@ public sealed partial class MainWindow : Window
         ApplyStartTile(prefs.FullStartTile);
         Closed+=(_,_)=>updateLifetime.Cancel();
         if(prefs.CheckUpdates) _=CheckRelease(false);
-        UpdateMinimumWidth();
+        UpdateMinimumSize();
         LayoutHeader();
-        Root.XamlRoot.Changed += (_,_) => { UpdateMinimumWidth(); LayoutHeader(); };
+        Root.XamlRoot.Changed += (_,_) => { UpdateMinimumSize(); LayoutHeader(); };
         var openFeed = Environment.GetCommandLineArgs().Skip(1)
             .Contains("--feed", StringComparer.OrdinalIgnoreCase);
         // Local cookies may outlive the server session. Show public pages immediately,
