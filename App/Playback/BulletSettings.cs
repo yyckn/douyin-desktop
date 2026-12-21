@@ -15,7 +15,7 @@ public sealed partial class PlayerView
     void SetBulletOpacity(int percent)
     {
         bulletOpacity=Math.Clamp(percent,10,100);
-        foreach(Grid line in Comments.Children) ApplyBulletOpacity(line);
+        foreach(var line in Comments.Children) line.Opacity=bulletOpacity/100d;
     }
 
     void RefreshBulletRate()

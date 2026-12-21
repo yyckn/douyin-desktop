@@ -882,15 +882,11 @@ public sealed partial class PlayerView
             DanmakuEnabled=true;
             ShowDanmaku("弹幕效果测试  WinUI 3");
             await Task.Delay(400);
-            if (Comments.Children.Count==0 || Comments.Children[0] is not Microsoft.UI.Xaml.Controls.Grid line ||
-                line.Background!=null || line.Children[0] is not Microsoft.UI.Xaml.Controls.Grid { Background:null } effects ||
-                Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementChildVisual(effects)
-                    is not Microsoft.UI.Composition.ContainerVisual layer || layer.Children.Count<4 ||
-                !layer.Children.OfType<Microsoft.UI.Composition.SpriteVisual>().All(v=>v.Brush is Microsoft.UI.Composition.CompositionMaskBrush {Mask:not null}) ||
-                layer.Children.OfType<Microsoft.UI.Composition.SpriteVisual>().Any(v=>v.Shadow!=null))
-                throw new Exception("Danmaku must have an outline without a background or shadow");
+            if (Comments.Children.Count==0 || Comments.Children[0] is not Microsoft.UI.Xaml.Controls.Image line ||
+                line.Source is not Microsoft.Graphics.Canvas.UI.Xaml.CanvasImageSource || line.Shadow!=null)
+                throw new Exception("Danmaku text and outline must move together without a shadow");
             SetBulletOpacity(30);
-            if (Math.Abs(layer.Opacity-.3)>.001 || Math.Abs(line.Children[1].Opacity-.3)>.001 ||
+            if (Math.Abs(line.Opacity-.3)>.001 ||
                 Comments.Opacity!=1)
                 throw new Exception("Danmaku effects must fade with the text");
             SetBulletOpacity(savedOpacity);

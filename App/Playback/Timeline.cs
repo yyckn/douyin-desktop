@@ -1,3 +1,6 @@
+using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Text;
+using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
@@ -25,7 +28,7 @@ public sealed partial class PlayerView
     }
     private readonly DanmakuLane[] lanes = new DanmakuLane[160];
     private long bulletGeneration, frozenAt;
-    private readonly Dictionary<Grid, AnimationController> bulletAnimations = new();
+    private readonly Dictionary<Image, AnimationController> bulletAnimations = new();
 
     private void FreezeBullets(bool freeze)
     {
@@ -269,45 +272,52 @@ public sealed partial class PlayerView
         Array.Clear(lanes);
     }
 
-    private void ApplyBulletOpacity(Grid line)
+    // Rasterize the outline and fill from one layout, at the same DPI and origin.
+    // A separately stretched XAML alpha mask drifts away from the glyphs at both ends.
+    private Image RenderDanmaku(string text,double viewport,double scale)
     {
-        line.Children[1].Opacity = bulletOpacity / 100d;
-        // Fade the eight overlapping edges as a single outline.
-        if (ElementCompositionPreview.GetElementChildVisual(line.Children[0]) is LayerVisual layer)
-            layer.Opacity = bulletOpacity / 100f;
-    }
-
-    private void DrawDanmakuOutline(object sender, RoutedEventArgs args)
-    {
-        var line = (Grid)sender;
-        line.Loaded -= DrawDanmakuOutline;
-        var effects = (Grid)line.Children[0];
-        var label = (TextBlock)line.Children[1];
-        var mask = label.GetAlphaMask();
-        var compositor = mask.Compositor;
-        var outline = compositor.CreateMaskBrush();
-        outline.Mask = mask;
-        outline.Source = compositor.CreateColorBrush(Windows.UI.Color.FromArgb(215, 0, 0, 0));
-        var layer = compositor.CreateLayerVisual();
-        layer.Size = new((float)label.ActualWidth, (float)label.ActualHeight);
+        var device=CanvasDevice.GetSharedDevice();
+        var font=bulletFont ?? (FontFamily)Application.Current.Resources["ContentControlThemeFontFamily"];
+        using var format=new CanvasTextFormat
+        {
+            FontFamily=font.Source.Split(',')[0].Trim(),
+            FontSize=bulletSize, FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,
+            WordWrapping=CanvasWordWrapping.NoWrap,
+            TrimmingGranularity=CanvasTextTrimmingGranularity.Character,
+            TrimmingSign=CanvasTrimmingSign.Ellipsis,
+            Options=CanvasDrawTextOptions.NoPixelSnap
+        };
+        const float pad=2;
+        using var layout=new CanvasTextLayout(device,text.ReplaceLineEndings(" "),format,
+            (float)Math.Max(180,viewport)-2*pad,bulletSize*3);
+        var ink=layout.DrawBounds;
+        var x=pad-Math.Min(0,ink.Left);
+        var y=pad-Math.Min(0,ink.Top);
+        var width=Math.Ceiling((Math.Max(ink.Right,layout.LayoutBounds.Right)+x+pad)*scale)/scale;
+        var height=Math.Ceiling((Math.Max(ink.Bottom,layout.LayoutBounds.Bottom)+y+pad)*scale)/scale;
+        var bitmap=new CanvasImageSource(device,(float)width,(float)height,(float)(96*scale));
+        using var drawing=bitmap.CreateDrawingSession(Colors.Transparent);
+        drawing.TextAntialiasing=CanvasTextAntialiasing.Grayscale;
+        var origin=new System.Numerics.Vector2((float)x,(float)y);
+        var outline=Windows.UI.Color.FromArgb(215,0,0,0);
         for (int i = 0; i < 8; i++)
         {
-            var edge = compositor.CreateSpriteVisual();
-            edge.Size = new((float)label.ActualWidth, (float)label.ActualHeight);
             var angle = i * (MathF.PI / 4);
-            edge.Offset = new(.85f * MathF.Cos(angle), .85f * MathF.Sin(angle), 0);
-            edge.Brush = outline;
-            layer.Children.InsertAtTop(edge);
+            var offset=new System.Numerics.Vector2(MathF.Cos(angle),MathF.Sin(angle))*.85f;
+            drawing.DrawTextLayout(layout,origin+offset,outline);
         }
-        ElementCompositionPreview.SetElementChildVisual(effects, layer);
-        ApplyBulletOpacity(line);
+        layout.Options|=CanvasDrawTextOptions.EnableColorFont;
+        drawing.DrawTextLayout(layout,origin,Colors.White);
+        var line=new Image { Source=bitmap, Width=width, Height=height, Opacity=bulletOpacity/100d };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(line,text);
+        return line;
     }
 
     // The compositor scrolls text without UI ticks.
     public void ShowDanmaku(string text)
     {
         if (paused || !DanmakuEnabled || current == null || string.IsNullOrWhiteSpace(text) ||
-            Stage.ActualWidth <= 0 || Comments.Children.Count >= 45) return;
+            XamlRoot is not {} root || Stage.ActualWidth <= 0 || Comments.Children.Count >= 45) return;
         var pitch=bulletSize*1.45+6;
         var count=Math.Clamp((int)((Stage.ActualHeight-Comments.Margin.Top)*areas[bulletArea]/100/pitch),1,lanes.Length);
         var viewport = Stage.ActualWidth;
@@ -316,17 +326,15 @@ public sealed partial class PlayerView
         var now = Now;
         var lane = Array.FindIndex(lanes, 0, count, l => l.Available(now, viewport, velocity));
         if (lane < 0) return;
-        var label = new TextBlock
+        Image line;
+        try { line = RenderDanmaku(text,viewport,root.RasterizationScale); }
+        catch (Exception ex) when (ex is ArgumentException or System.Runtime.InteropServices.COMException)
         {
-            Text = text.ReplaceLineEndings(" "), Foreground = new SolidColorBrush(Colors.White), Opacity = bulletOpacity / 100d,
-            MaxWidth = Math.Max(180, viewport), TextTrimming = TextTrimming.CharacterEllipsis,
-            FontSize = bulletSize, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
-        };
-        label.FontFamily=bulletFont ?? (FontFamily)Application.Current.Resources["ContentControlThemeFontFamily"];
-        var line = new Grid { Children = { new Grid(), label } };
-        line.Loaded += DrawDanmakuOutline;
-        line.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var width = line.DesiredSize.Width;
+            // A failed surface or font must not interrupt the video or live chat loop.
+            DiagnosticsLog.Log($"danmaku.render failed hr={ex.HResult:X8}");
+            return;
+        }
+        var width = line.Width;
         var duration = TimeSpan.FromSeconds((viewport + width) / velocity);
         lanes[lane] = new(now + (long)Math.Ceiling(duration.TotalMilliseconds), velocity);
         Canvas.SetTop(line, 8 + lane * pitch);
