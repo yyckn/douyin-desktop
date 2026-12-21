@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Media.Imaging;
 using System.Text;
 using System.Text.RegularExpressions;
 using Windows.ApplicationModel.DataTransfer;
@@ -748,6 +749,21 @@ public sealed partial class MainWindow
     }
 
     private Task? smileLoad;
+    private long nextBulletSmileLoad;
+    private readonly Dictionary<string, BitmapImage> bulletSmiles = new();
+
+    private BitmapImage? BulletSmile(string word)
+    {
+        if (!emojiUrls.TryGetValue(word, out var url)) return null;
+        if (bulletSmiles.TryGetValue(word, out var cached)) return cached;
+        var image = Card.Image(url, 96);
+        if (image != null)
+        {
+            image.ImageFailed += (_, _) => bulletSmiles.Remove(word);
+            bulletSmiles[word] = image;
+        }
+        return image;
+    }
 
     Task LoadSmiles(CancellationToken ct)
     {
@@ -773,15 +789,7 @@ public sealed partial class MainWindow
 
     async void RenderSmile(InlineUIContainer slot, string word)
     {
-        var fallback = new TextBlock { Text = word switch
-        {
-            "[微笑]" => "🙂", "[捂脸]" => "🤦", "[笑哭]" => "😂", "[大笑]" => "😄",
-            "[呲牙]" => "😁", "[流泪]" => "😢", "[大哭]" => "😭", "[爱心]" => "❤️",
-            "[赞]" or "[强]" => "👍", "[比心]" => "🫶", "[玫瑰]" => "🌹", "[鼓掌]" => "👏",
-            "[偷笑]" => "🤭", "[发怒]" => "😡", "[色]" => "😍", "[惊讶]" => "😮",
-            "[害羞]" => "☺️", "[抱抱你]" => "🤗", "[思考]" => "🤔", "[祈祷]" => "🙏",
-            "[捂嘴笑]" => "🤭", "[调皮]" => "😜", "[酷]" => "😎", _ => word
-        }};
+        var fallback = new TextBlock { Text = SmileFallback(word) };
         slot.Child = fallback;
         if (smileLoad != null) await smileLoad;
         if (!emojiUrls.TryGetValue(word, out var url) || Card.Image(url, 42) is not { } source) return;
@@ -791,6 +799,16 @@ public sealed partial class MainWindow
         slot.Child = icon;
         icon.Source = source;
     }
+
+    internal static string SmileFallback(string word) => word switch
+        {
+            "[微笑]" => "🙂", "[捂脸]" => "🤦", "[笑哭]" => "😂", "[大笑]" => "😄",
+            "[呲牙]" => "😁", "[流泪]" => "😢", "[大哭]" => "😭", "[爱心]" => "❤️",
+            "[赞]" or "[强]" => "👍", "[比心]" => "🫶", "[玫瑰]" => "🌹", "[鼓掌]" => "👏",
+            "[偷笑]" => "🤭", "[发怒]" => "😡", "[色]" => "😍", "[惊讶]" => "😮",
+            "[害羞]" => "☺️", "[抱抱你]" => "🤗", "[思考]" => "🤔", "[祈祷]" => "🙏",
+            "[捂嘴笑]" => "🤭", "[调皮]" => "😜", "[酷]" => "😎", _ => word
+        };
 
     async Task InsertSmile(CancellationToken ct)
     {
@@ -974,6 +992,11 @@ public sealed partial class MainWindow
         if (v.Live == null && !player.DanmakuEnabled && !player.ShowDanmakuHeat) return;
         if (!player.DanmakuEnabled && v.Live != null && discussion == null) return;
         if (Environment.TickCount64 < nextBackgroundVerification && discussion == null) return;
+        if (player.DanmakuEnabled && emojis == null && Environment.TickCount64 >= nextBulletSmileLoad)
+        {
+            nextBulletSmileLoad = Environment.TickCount64 + 60_000;
+            _ = LoadSmiles(CancellationToken.None);
+        }
         bulletSession = CancellationTokenSource.CreateLinkedTokenSource(videoToken.Token);
         var ct = bulletSession.Token;
         Run(async () =>

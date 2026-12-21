@@ -869,6 +869,15 @@ public sealed partial class PlayerView
 
     internal async Task CheckDanmaku()
     {
+        var icon = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+        var preview = new PlayerView(previewOnly:true) { DanmakuEmoji = name => name=="[赞]" ? icon : null };
+        if (preview.RenderDanmaku("😀[赞]文字[赞][赞]", 480, 1.25) is not Microsoft.UI.Xaml.Controls.Canvas mixed ||
+            mixed.Children.Count!=4 || preview.RenderDanmaku("[未知]",480,2) is not Microsoft.UI.Xaml.Controls.Image)
+            throw new Exception("Inline danmaku emoji or unknown token handling");
+        var crowded = preview.RenderDanmaku(string.Concat(Enumerable.Repeat("[赞]",80)), 240, 2);
+        if (crowded is not Microsoft.UI.Xaml.Controls.Canvas strip || strip.Width>240 || strip.Children.Count<2 ||
+            strip.Children.OfType<Microsoft.UI.Xaml.Controls.Grid>().Any(e=>Microsoft.UI.Xaml.Controls.Canvas.GetLeft(e)+e.Width>strip.Width))
+            throw new Exception("Trailing emoji exceed the danmaku viewport");
         // Old text may still be off-screen to the right after the window narrows.
         var prior=new DanmakuLane(6000, 300);
         if (prior.Available(1000, 1200, 200) || !prior.Available(2300, 1200, 200) ||

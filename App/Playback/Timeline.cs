@@ -28,7 +28,7 @@ public sealed partial class PlayerView
     }
     private readonly DanmakuLane[] lanes = new DanmakuLane[160];
     private long bulletGeneration, frozenAt;
-    private readonly Dictionary<Image, AnimationController> bulletAnimations = new();
+    private readonly Dictionary<FrameworkElement, AnimationController> bulletAnimations = new();
 
     private void FreezeBullets(bool freeze)
     {
@@ -274,7 +274,7 @@ public sealed partial class PlayerView
 
     // Rasterize the outline and fill from one layout, at the same DPI and origin.
     // A separately stretched XAML alpha mask drifts away from the glyphs at both ends.
-    private Image RenderDanmaku(string text,double viewport,double scale)
+    private FrameworkElement RenderDanmaku(string text,double viewport,double scale)
     {
         var device=CanvasDevice.GetSharedDevice();
         var font=bulletFont ?? (FontFamily)Application.Current.Resources["ContentControlThemeFontFamily"];
@@ -288,12 +288,20 @@ public sealed partial class PlayerView
             Options=CanvasDrawTextOptions.NoPixelSnap
         };
         const float pad=2;
-        using var layout=new CanvasTextLayout(device,text.ReplaceLineEndings(" "),format,
+        var content=text.ReplaceLineEndings(" ");
+        var icons=ExtractDanmakuEmoji(ref content);
+        using var layout=new CanvasTextLayout(device,content,format,
             (float)Math.Max(180,viewport)-2*pad,bulletSize*3);
+        var iconSize=(float)(Math.Round(bulletSize*1.25*scale)/scale);
+        if(icons!=null)
+            foreach(var icon in icons) layout.SetCharacterSpacing(icon.Index,1,0,0,iconSize+1);
         var ink=layout.DrawBounds;
         var x=pad-Math.Min(0,ink.Left);
         var y=pad-Math.Min(0,ink.Top);
-        var width=Math.Ceiling((Math.Max(ink.Right,layout.LayoutBounds.Right)+x+pad)*scale)/scale;
+        var bounds=icons==null ? layout.LayoutBounds : layout.LayoutBoundsIncludingTrailingWhitespace;
+        var width=Math.Ceiling((Math.Max(ink.Right,bounds.Right)+x+pad)*scale)/scale;
+        // DirectWrite includes trailing emoji spaces even when they run past the trimming edge.
+        if(icons!=null) width=Math.Min(width,Math.Max(180,viewport));
         var height=Math.Ceiling((Math.Max(ink.Bottom,layout.LayoutBounds.Bottom)+y+pad)*scale)/scale;
         var bitmap=new CanvasImageSource(device,(float)width,(float)height,(float)(96*scale));
         using var drawing=bitmap.CreateDrawingSession(Colors.Transparent);
@@ -308,7 +316,9 @@ public sealed partial class PlayerView
         }
         layout.Options|=CanvasDrawTextOptions.EnableColorFont;
         drawing.DrawTextLayout(layout,origin,Colors.White);
-        var line=new Image { Source=bitmap, Width=width, Height=height, Opacity=bulletOpacity/100d };
+        var image=new Image { Source=bitmap, Width=width, Height=height };
+        FrameworkElement line=icons==null ? image : AddDanmakuEmoji(image,layout,icons,x,iconSize);
+        line.Opacity=bulletOpacity/100d;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(line,text);
         return line;
     }
@@ -326,7 +336,7 @@ public sealed partial class PlayerView
         var now = Now;
         var lane = Array.FindIndex(lanes, 0, count, l => l.Available(now, viewport, velocity));
         if (lane < 0) return;
-        Image line;
+        FrameworkElement line;
         try { line = RenderDanmaku(text,viewport,root.RasterizationScale); }
         catch (Exception ex) when (ex is ArgumentException or System.Runtime.InteropServices.COMException)
         {

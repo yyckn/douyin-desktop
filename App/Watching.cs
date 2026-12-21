@@ -134,7 +134,7 @@ public sealed partial class MainWindow
         if (entering && page.IsInbox) inbox?.SetPlaybackActive(true);
         if (player == null)
         {
-            player = new PlayerView();
+            player = new PlayerView { DanmakuEmoji = BulletSmile };
             player.Command += Command;
             player.StartSwipe = StartSwipe;
             player.DragSwipe += DragSwipe;
