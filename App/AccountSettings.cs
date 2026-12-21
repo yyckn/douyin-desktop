@@ -526,6 +526,7 @@ public sealed partial class MainWindow
         SettingsRow("\uE714","跳过直播","推荐、精选和关注中只显示非直播作品。",SettingsToggle(prefs.SkipLive,x=>prefs.SkipLive=x));
         SettingsRow("\uED1A","已屏蔽作者","仅在本机的推荐页隐藏这些作者的作品，不影响抖音账号黑名单。",MutedAuthorsButton());
         SettingsRow("\uE81C","同步观看历史","登录后视频观看时长满2秒，将同步抖音账号的云端观看历史。",SettingsToggle(prefs.Record,x=>prefs.Record=x));
+        Heading("快捷键");
         var shortcutLink=new Button
         {
             HorizontalAlignment=HorizontalAlignment.Stretch,
@@ -547,6 +548,22 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(shortcutLink,"播放快捷键");
         shortcutLink.Click+=(_,_)=>Navigate(page with { Tab=1 });
         SettingsList.Children.Add(shortcutLink);
+
+        const string stepLabel="按下“增加或减慢视频倍速”快捷键的操作";
+        var step=new ComboBox { MinWidth=232 };
+        step.Items.Add(new ComboBoxItem { Content="在倍速菜单内的选项之间切换", Tag=0d });
+        step.Items.Add(new ComboBoxItem { Content="增加或减小0.1倍速度", Tag=0.1 });
+        step.Items.Add(new ComboBoxItem { Content="增加或减小0.05倍速度", Tag=0.05 });
+        step.Items.Add(new ComboBoxItem { Content="增加或减小0.01倍速度", Tag=0.01 });
+        step.SelectedItem=step.Items.OfType<ComboBoxItem>().FirstOrDefault(item=>item.Tag is double value && value==prefs.SpeedShortcutStep) ?? step.Items[0];
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(step,stepLabel);
+        step.SelectionChanged+=(_,_)=>{
+            if(step.SelectedItem is not ComboBoxItem { Tag:double value }) return;
+            prefs.SpeedShortcutStep=value;
+            if(player!=null) player.SpeedShortcutStep=value;
+            prefs.Save();
+        };
+        SettingsRow("\uE8AB",stepLabel,"",step);
     }
 
     void UpdateSettings()

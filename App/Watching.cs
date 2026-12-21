@@ -153,6 +153,7 @@ public sealed partial class MainWindow
         player.ShowDanmakuHeat=prefs.ShowDanmakuHeat;
         player.LoudnessBalance=prefs.LoudnessBalance;
         player.DoubleTapAction=prefs.DoubleTapAction;
+        player.SpeedShortcutStep=prefs.SpeedShortcutStep;
         player.SetOrderContext(CanReverse);
         TitleBack.IsEnabled = true;
         Watch.Visibility = Visibility.Visible;

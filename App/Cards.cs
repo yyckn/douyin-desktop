@@ -64,6 +64,7 @@ internal sealed class Preferences
     public bool UseMpv { get; set; } = true;
     public int PlayerBackground { get; set; }
     public string DoubleTapAction { get; set; } = "点赞";
+    public double SpeedShortcutStep { get; set; }
     public string DefaultQuality { get; set; } = "智能";
     public bool ShowDanmakuHeat { get; set; } = true;
     public bool LoudnessBalance { get; set; } = true;

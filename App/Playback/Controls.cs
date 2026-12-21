@@ -83,9 +83,10 @@ public sealed partial class PlayerView
                 bulletMotion=Math.Clamp(p.Motion,0,4);
                 syncBullets=p.Sync;
                 bulletFont=string.IsNullOrWhiteSpace(p.BulletFont) ? null : new FontFamily(p.BulletFont);
-                alternateRate=Rates.Contains(p.Alternate)&&p.Alternate!=1?p.Alternate:1.5;
+                alternateRate=RestoreRate(p.Alternate);
+                if (alternateRate==1) alternateRate=1.5;
                 mode = Math.Clamp(p.Mode, 0, Modes.Length - 1);
-                speed = Rates.Contains(p.Rate) ? p.Rate : 1;
+                speed = RestoreRate(p.Rate);
                 Volume.Value = (volume = Math.Clamp(p.Volume, 0, 1)) * 100;
                 muted = p.Mute;
             }
@@ -296,9 +297,7 @@ public sealed partial class PlayerView
         {
             case "slower": case "faster": case "normalRate":
                 if(LiveNow) break;
-                var index=Array.IndexOf(Rates,speed);
-                SetSpeed(command=="normalRate" ? (speed==1?alternateRate:1) :
-                    Rates[Math.Clamp(index+(command=="faster"?1:-1),0,Rates.Length-1)]);
+                SetSpeed(command=="normalRate" ? (speed==1?alternateRate:1) : NextRate(command=="faster"));
                 Hint($"{speed:0.##}x");
                 break;
             case "toggle":
@@ -535,6 +534,22 @@ public sealed partial class PlayerView
             yield return Entry(name,()=>SelectResolution(choice),selectedResolution==choice);
         }
     }
+    internal double SpeedShortcutStep { get; set; }
+    static double RestoreRate(double rate) =>
+        rate >= Rates[0] && rate <= Rates[^1] ? Math.Round(rate,2) : 1;
+
+    double NextRate(bool faster)
+    {
+        if (SpeedShortcutStep is 0.1 or 0.05 or 0.01)
+        {
+            double value = speed + (faster ? SpeedShortcutStep : -SpeedShortcutStep);
+            return Math.Clamp(Math.Round(value,2), Rates[0], Rates[^1]);
+        }
+        // A previous fixed step can leave the current rate between menu presets.
+        return faster ? Rates.FirstOrDefault(rate => rate > speed, Rates[^1])
+                      : Rates.LastOrDefault(rate => rate < speed, Rates[0]);
+    }
+
     double alternateRate=1.5;
     void SetSpeed(double value)
     {
