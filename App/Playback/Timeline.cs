@@ -272,17 +272,15 @@ public sealed partial class PlayerView
     private void ApplyBulletOpacity(Grid line)
     {
         line.Children[1].Opacity = bulletOpacity / 100d;
-        // Flatten the eight overlapping outlines and the shadow before fading.
-        // This makes the shadow's effective opacity 0.85 * the slider value.
+        // Fade the eight overlapping edges as a single outline.
         if (ElementCompositionPreview.GetElementChildVisual(line.Children[0]) is LayerVisual layer)
             layer.Opacity = bulletOpacity / 100f;
     }
 
-    // One text layout supplies the glyph mask for the outline and the shadow.
-    private void DrawDanmakuEffects(object sender, RoutedEventArgs args)
+    private void DrawDanmakuOutline(object sender, RoutedEventArgs args)
     {
         var line = (Grid)sender;
-        line.Loaded -= DrawDanmakuEffects;
+        line.Loaded -= DrawDanmakuOutline;
         var effects = (Grid)line.Children[0];
         var label = (TextBlock)line.Children[1];
         var mask = label.GetAlphaMask();
@@ -292,12 +290,6 @@ public sealed partial class PlayerView
         outline.Source = compositor.CreateColorBrush(Windows.UI.Color.FromArgb(215, 0, 0, 0));
         var layer = compositor.CreateLayerVisual();
         layer.Size = new((float)label.ActualWidth, (float)label.ActualHeight);
-        var shadow = compositor.CreateDropShadow();
-        shadow.Mask = mask;
-        shadow.Color = Colors.Black;
-        shadow.Opacity = .85f;
-        shadow.BlurRadius = 3;
-        shadow.Offset = new(.8f, 1.6f, 0);
         for (int i = 0; i < 8; i++)
         {
             var edge = compositor.CreateSpriteVisual();
@@ -305,7 +297,6 @@ public sealed partial class PlayerView
             var angle = i * (MathF.PI / 4);
             edge.Offset = new(.85f * MathF.Cos(angle), .85f * MathF.Sin(angle), 0);
             edge.Brush = outline;
-            if (i == 0) edge.Shadow = shadow;
             layer.Children.InsertAtTop(edge);
         }
         ElementCompositionPreview.SetElementChildVisual(effects, layer);
@@ -333,7 +324,7 @@ public sealed partial class PlayerView
         };
         label.FontFamily=bulletFont ?? (FontFamily)Application.Current.Resources["ContentControlThemeFontFamily"];
         var line = new Grid { Children = { new Grid(), label } };
-        line.Loaded += DrawDanmakuEffects;
+        line.Loaded += DrawDanmakuOutline;
         line.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var width = line.DesiredSize.Width;
         var duration = TimeSpan.FromSeconds((viewport + width) / velocity);

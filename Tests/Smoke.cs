@@ -887,8 +887,8 @@ public sealed partial class PlayerView
                 Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementChildVisual(effects)
                     is not Microsoft.UI.Composition.ContainerVisual layer || layer.Children.Count<4 ||
                 !layer.Children.OfType<Microsoft.UI.Composition.SpriteVisual>().All(v=>v.Brush is Microsoft.UI.Composition.CompositionMaskBrush {Mask:not null}) ||
-                !layer.Children.OfType<Microsoft.UI.Composition.SpriteVisual>().Any(v=>v.Shadow is Microsoft.UI.Composition.DropShadow {Mask:not null}))
-                throw new Exception("Missing transparent danmaku outline or shadow");
+                layer.Children.OfType<Microsoft.UI.Composition.SpriteVisual>().Any(v=>v.Shadow!=null))
+                throw new Exception("Danmaku must have an outline without a background or shadow");
             SetBulletOpacity(30);
             if (Math.Abs(layer.Opacity-.3)>.001 || Math.Abs(line.Children[1].Opacity-.3)>.001 ||
                 Comments.Opacity!=1)
