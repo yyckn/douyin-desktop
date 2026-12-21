@@ -352,7 +352,7 @@ public sealed partial class MainWindow
             Nav.IsPaneVisible = true;
             Nav.CompactPaneLength = CompactNavigationWidth;
             if(Nav.DisplayMode!=NavigationViewDisplayMode.Expanded) Nav.IsPaneOpen=false;
-            RestoreClassicPane();
+            RestoreInlinePane();
         }
         Bar.Visibility = Show(!immersive);
         bool windowFull = clean && !full && !mini;

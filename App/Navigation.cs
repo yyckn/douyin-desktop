@@ -27,21 +27,21 @@ public sealed partial class MainWindow
     private bool trackClassicPane;
 
     // Only the inline pane represents a lasting choice. Narrow windows use a temporary drawer.
-    private bool ClassicPaneVisible => !closing && !prefs.StackedNavigation && Nav.IsPaneVisible &&
+    private bool InlinePaneVisible => !closing && Nav.IsPaneVisible &&
         Nav.DisplayMode==NavigationViewDisplayMode.Expanded;
 
-    private void RestoreClassicPane()
+    private void RestoreInlinePane()
     {
         trackClassicPane=false;
-        if(!ClassicPaneVisible) return;
-        Nav.IsPaneOpen=prefs.ClassicPaneOpen;
-        trackClassicPane=true;
+        if(!InlinePaneVisible) return;
+        Nav.IsPaneOpen=prefs.StackedNavigation || prefs.ClassicPaneOpen;
+        trackClassicPane=!prefs.StackedNavigation;
     }
 
     private void NavigationPaneChanged()
     {
         UpdateNavigationLabel();
-        if(!trackClassicPane || !ClassicPaneVisible || prefs.ClassicPaneOpen==Nav.IsPaneOpen) return;
+        if(!trackClassicPane || !InlinePaneVisible || prefs.ClassicPaneOpen==Nav.IsPaneOpen) return;
         prefs.ClassicPaneOpen=Nav.IsPaneOpen;
         prefs.Save();
     }
@@ -49,6 +49,7 @@ public sealed partial class MainWindow
     private void ApplyNavigationStyle()
     {
         var stacked=prefs.StackedNavigation;
+        trackClassicPane=false;
         var template=(ControlTemplate)Root.Resources["StackedNavigationItem"];
         // NavigationView tracks the selected indicator in the old template.
         var selected=Nav.SelectedItem;
@@ -60,10 +61,12 @@ public sealed partial class MainWindow
             if(stacked) item.Template=template;
             else item.ClearValue(Control.TemplateProperty);
         }
-        // Use the same rail width in both inline and compact modes. Minimal mode keeps its drawer.
+        // WinUI's closed list retains its old width when CompactPaneLength changes.
+        // The stacked rail is always inline above the drawer breakpoint.
         Nav.OpenPaneLength=stacked ? CompactNavigationWidth : 190;
         if(Nav.IsPaneVisible) Nav.CompactPaneLength=CompactNavigationWidth;
-        RestoreClassicPane();
+        Nav.ExpandedModeThresholdWidth=stacked ? Nav.CompactModeThresholdWidth : 1080;
+        RestoreInlinePane();
         LayoutHeader();
         if(selected!=null)
         {

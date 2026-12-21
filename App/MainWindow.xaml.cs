@@ -302,7 +302,7 @@ public sealed partial class MainWindow : Window
             // WinUI may still open or close the pane after raising DisplayModeChanged.
             trackClassicPane=false;
             if(Nav.IsLoaded && Nav.DisplayMode==NavigationViewDisplayMode.Expanded)
-                DispatcherQueue.TryEnqueue(RestoreClassicPane);
+                DispatcherQueue.TryEnqueue(RestoreInlinePane);
         };
         Nav.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => NavigationPaneChanged());
         InitializeTitleDrag();
@@ -324,7 +324,7 @@ public sealed partial class MainWindow : Window
         Root.Loaded += (_,_) => {
             ApplyCaptionTheme();
             if(prefs.StackedNavigation) ApplyNavigationStyle();
-            else RestoreClassicPane();
+            else RestoreInlinePane();
         };
         foreach (var n in Nav.MenuItems.OfType<NavigationViewItem>())
         {
