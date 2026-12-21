@@ -296,8 +296,15 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         KeepTaskbarAboveWindow(true);
         SetTitleBar(Bar);
-        Nav.DisplayModeChanged += (_, _) => LayoutHeader();
-        Nav.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => UpdateNavigationLabel());
+        if(!prefs.StackedNavigation && !prefs.ClassicPaneOpen) Nav.IsPaneOpen=false;
+        Nav.DisplayModeChanged += (_, _) => {
+            LayoutHeader();
+            // WinUI may still open or close the pane after raising DisplayModeChanged.
+            trackClassicPane=false;
+            if(Nav.IsLoaded && Nav.DisplayMode==NavigationViewDisplayMode.Expanded)
+                DispatcherQueue.TryEnqueue(RestoreClassicPane);
+        };
+        Nav.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => NavigationPaneChanged());
         InitializeTitleDrag();
         if (AppWindowTitleBar.IsCustomizationSupported())
             AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
@@ -317,6 +324,7 @@ public sealed partial class MainWindow : Window
         Root.Loaded += (_,_) => {
             ApplyCaptionTheme();
             if(prefs.StackedNavigation) ApplyNavigationStyle();
+            else RestoreClassicPane();
         };
         foreach (var n in Nav.MenuItems.OfType<NavigationViewItem>())
         {

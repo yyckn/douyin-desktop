@@ -18,7 +18,7 @@ public sealed partial class MainWindow
     long playbackId;
     PlayerView? player;
     int selected = -1;
-    bool clean, stepping, paneWasOpen;
+    bool clean, stepping;
     bool mini, wasMaximized;
     Windows.Graphics.RectInt32 previousBounds;
     TitleBarHeightOption? normalTitle;
@@ -343,7 +343,7 @@ public sealed partial class MainWindow
         bool overlay = !mini && (fillContent || full || clean);
         if (immersive && Nav.IsPaneVisible)
         {
-            paneWasOpen = Nav.IsPaneOpen;
+            trackClassicPane=false;
             Nav.CompactPaneLength = 0;
             Nav.IsPaneVisible = false;
         }
@@ -351,7 +351,8 @@ public sealed partial class MainWindow
         {
             Nav.IsPaneVisible = true;
             Nav.CompactPaneLength = CompactNavigationWidth;
-            Nav.IsPaneOpen = paneWasOpen && Nav.DisplayMode == NavigationViewDisplayMode.Expanded;
+            if(Nav.DisplayMode!=NavigationViewDisplayMode.Expanded) Nav.IsPaneOpen=false;
+            RestoreClassicPane();
         }
         Bar.Visibility = Show(!immersive);
         bool windowFull = clean && !full && !mini;

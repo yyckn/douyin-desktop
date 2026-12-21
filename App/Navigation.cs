@@ -24,6 +24,27 @@ public sealed partial class MainWindow
     private ComboBox? startPageBox;
     private bool updatingStartPages;
     private double CompactNavigationWidth => prefs.StackedNavigation ? 76 : 50;
+    private bool trackClassicPane;
+
+    // Only the inline pane represents a lasting choice. Narrow windows use a temporary drawer.
+    private bool ClassicPaneVisible => !closing && !prefs.StackedNavigation && Nav.IsPaneVisible &&
+        Nav.DisplayMode==NavigationViewDisplayMode.Expanded;
+
+    private void RestoreClassicPane()
+    {
+        trackClassicPane=false;
+        if(!ClassicPaneVisible) return;
+        Nav.IsPaneOpen=prefs.ClassicPaneOpen;
+        trackClassicPane=true;
+    }
+
+    private void NavigationPaneChanged()
+    {
+        UpdateNavigationLabel();
+        if(!trackClassicPane || !ClassicPaneVisible || prefs.ClassicPaneOpen==Nav.IsPaneOpen) return;
+        prefs.ClassicPaneOpen=Nav.IsPaneOpen;
+        prefs.Save();
+    }
 
     private void ApplyNavigationStyle()
     {
@@ -42,6 +63,7 @@ public sealed partial class MainWindow
         // Use the same rail width in both inline and compact modes. Minimal mode keeps its drawer.
         Nav.OpenPaneLength=stacked ? CompactNavigationWidth : 190;
         if(Nav.IsPaneVisible) Nav.CompactPaneLength=CompactNavigationWidth;
+        RestoreClassicPane();
         LayoutHeader();
         if(selected!=null)
         {
