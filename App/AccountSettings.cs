@@ -622,6 +622,7 @@ public sealed partial class MainWindow
             var folder=await Windows.Storage.StorageFolder.GetFolderFromPathAsync(DiagnosticsLog.Folder);
             if(!await Windows.System.Launcher.LaunchFolderAsync(folder)) Toast("无法打开日志文件夹");
         })));
+        SettingsList.Children.Add(ReleaseNotesSettings());
     }
     Expander NavigationSettings()
     {

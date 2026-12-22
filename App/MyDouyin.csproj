@@ -17,12 +17,13 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefaultLanguage>zh-CN</DefaultLanguage>
     <ApplicationIcon Condition="Exists('Assets\MyDouyin.ico')">Assets\MyDouyin.ico</ApplicationIcon>
-    <Version>1.6.0</Version>
+    <Version>1.5.0</Version>
     <AssemblyTitle>抖音 Desktop</AssemblyTitle>
     <Product>抖音 Desktop</Product>
     <Description>抖音 Desktop</Description>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="ReleaseNotes/$(Version).md" Condition="Exists('ReleaseNotes/$(Version).md')" LogicalName="MyDouyin.Notes.$(Version)" />
     <EmbeddedResource Include="UpdateKey.txt" LogicalName="MyDouyin.UpdateKey" />
     <EmbeddedResource Include="BlockAuthor.js" LogicalName="MyDouyin.BlockAuthor" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.0.12" />
