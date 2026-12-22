@@ -301,6 +301,7 @@ public sealed partial class MainWindow : Window
         SettingsSelector.SelectionChanged+=SettingsSectionChanged;
         SettingsParentLink.Click+=(_,_)=>GoBack();
         ConnectActivePage();
+        Tiles.RightTapped+=LiveCardMenu;
         if (prefs.StartPageVersion < 1)
         {
             // Earlier releases used Picks as the implicit default. Upgrade that

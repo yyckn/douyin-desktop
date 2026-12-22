@@ -111,6 +111,8 @@ func (s *server) dispatch(ctx context.Context, method string, a args) (any, erro
 		return c.FollowLiveContext(ctx)
 	case "livecategories":
 		return c.LiveCategories(ctx), nil
+	case "liveguestpoll":
+		return s.guestMessages(ctx, a.Room)
 	case "livepoll":
 		return s.liveMessages(ctx, a.Room)
 	case "livelottery":

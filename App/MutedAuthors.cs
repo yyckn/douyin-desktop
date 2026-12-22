@@ -5,7 +5,7 @@ namespace MyDouyin;
 
 public sealed partial class MainWindow
 {
-    bool CanMuteAuthor(Video v) => !v.Local && v.Live == null &&
+    bool CanMuteAuthor(Video v) => !v.Local &&
         (page.Method != "MyPosts" || inner != null) &&
         v.AuthorID is not ("." or "..") && !IsSelfAuthor(v.AuthorID, v.AuthorUID) &&
         (!string.IsNullOrWhiteSpace(v.AuthorID) || !string.IsNullOrWhiteSpace(v.AuthorUID));

@@ -116,7 +116,10 @@ public sealed partial class MainWindow
             if(followLive && chat.Visibility==Visibility.Visible && current?.Live!=null)
                 chat.ChangeView(null,chat.ScrollableHeight,null,true);
         };
-        Gift.Click+=Act;
+        ActivePage.LiveReadOnly.Click+=(_,_)=>{
+            if(livePreviewOnly) Toast("请在更多操作中退出隐身播放后再互动");
+            else if(!signedIn) ShowLogin(false);
+        };
         CloseAside.Click+=Act;
         SideProfile.Click+=OpenSideProfile;
         ReplyTo.Click+=CancelReply;
@@ -178,7 +181,6 @@ public sealed partial class MainWindow
     Border AsideBodyFill => ActivePage.AsideBodyFill;
     TabView SideTabs => ActivePage.SideTabs;
     TabViewItem MixTab => ActivePage.MixTab;
-    Button Gift => ActivePage.Gift;
     Button CloseAside => ActivePage.CloseAside;
     ProgressBar CommentProgress => ActivePage.CommentProgress;
     ListView Thread => ActivePage.Thread;

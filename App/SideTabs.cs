@@ -35,27 +35,32 @@ public sealed partial class MainWindow
         if (discussion != null && SideTabs.SelectedIndex >= 0) SelectSideTab(SideTabs.SelectedIndex);
     }
 
-    static int SetPanelContent(SwipePreview view, Video v, int tab)
+    int SetPanelContent(SwipePreview view, Video v, int tab)
     {
         bool live=v.Live!=null;
-        if(live && tab!=1)tab=0;
+        if(live && tab is not (1 or 2))tab=0;
         view.ChatTab.Header=live?"互动":"评论";
         view.PeopleTab.Header=live?"在线观众":"作者";
         if(view.PeopleTab.IconSource is FontIconSource icon) icon.Glyph=live?"\uE716":"\uE77B";
         view.RelatedTab.Visibility=Show(!live);
-        view.MixTab.Visibility=Show(v.Mix.ID.Length>0 && !live);
+        view.MixTab.Header=live?"礼物":"合集";
+        if(view.MixTab.IconSource is FontIconSource mixIcon) mixIcon.Glyph=live?"\uF133":"\uE8FD";
+        view.MixTab.Visibility=Show(live || v.Mix.ID.Length>0);
         if(tab==2 && view.MixTab.Visibility==Visibility.Collapsed)tab=3;
-        view.Gift.Visibility=Show(live && tab==0);
+        view.GiftList.Visibility=Show(live && tab==2);
         view.Bullet.Visibility=Show(!live && v.Album==null);
         view.Picture.Visibility=Show(!live);
         view.Input.PlaceholderText=live?"和主播聊一聊":"写下你的评论";
         if(view.SideTabs.SelectedIndex!=tab)view.SideTabs.SelectedIndex=tab;
-        view.Composer.Visibility=view.DraftRow.Visibility=Show(tab==0);
+        bool readOnly=live && (livePreviewOnly || !signedIn);
+        view.LiveReadOnly.Content=livePreviewOnly ? "隐身播放中，仅可查看互动" : "登录后才能发言";
+        view.LiveReadOnly.Visibility=Show(readOnly && tab==0);
+        view.Composer.Visibility=view.DraftRow.Visibility=Show(tab==0 && !readOnly);
         view.Thread.Visibility=Show(!live && tab==0);
         view.LiveChat.Visibility=Show(live && tab==0);
         view.AudiencePanel.Visibility=Show(live && tab==1);
         view.AuthorPanel.Visibility=Show(!live && tab==1);
-        view.SideMix.Visibility=Show(tab==2);
+        view.SideMix.Visibility=Show(!live && tab==2);
         view.SideRelated.Visibility=Show(tab==3);
         return tab;
     }
@@ -65,7 +70,7 @@ public sealed partial class MainWindow
         if (discussion == null || current is not { } v) return;
         var chat=ActivePage.LiveChat;
         bool chatVisible=chat.Visibility==Visibility.Visible;
-        if (v.Live!=null && tab==1 && chatVisible)
+        if (v.Live!=null && tab!=0 && chatVisible)
         {
             hiddenChatOffset=chat.VerticalOffset;
             followLive=chat.ScrollableHeight-hiddenChatOffset<=20;
@@ -75,7 +80,8 @@ public sealed partial class MainWindow
         UpdateCommentProgress();
         if (v.Live!=null)
         {
-            if (tab==1) RenderAudience(v.Live);
+            if (tab==2) Run(()=>LoadGifts(v,discussion.Token));
+            else if (tab==1) RenderAudience(v.Live);
             else if (!chatVisible && ActivePage.LiveLines.Children.Count>0)
             {
                 chat.UpdateLayout();

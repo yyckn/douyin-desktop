@@ -167,6 +167,12 @@
     <Style x:Key="DrawerStyle" TargetType="Border"><Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}"/></Style>
     <Style x:Key="SideStyle" TargetType="Border"><Setter Property="Background" Value="Transparent"/></Style>
 
+    <ItemsPanelTemplate x:Key="SmileLayout">
+     <ItemsWrapGrid Orientation="Horizontal" ItemWidth="48" ItemHeight="48" CacheLength="1"/>
+    </ItemsPanelTemplate>
+    <DataTemplate x:Key="SmileTile">
+     <Image Width="28" Height="28" Margin="4"/>
+    </DataTemplate>
     <DataTemplate x:Key="CommentSearchTemplate">
      <Grid ColumnDefinitions="Auto,Auto,*">
       <FontIcon Glyph="&#xE721;" FontSize="15" Margin="0,0,6,0"/>
@@ -202,7 +208,6 @@
       <TabViewItem x:FieldModifier="public" x:Name="MixTab" Header="合集" IsClosable="False" Visibility="Collapsed"><TabViewItem.IconSource><FontIconSource Glyph="&#xE8FD;" FontSize="14"/></TabViewItem.IconSource></TabViewItem>
       <TabViewItem x:FieldModifier="public" x:Name="RelatedTab" Header="相关推荐" IsClosable="False"><TabViewItem.IconSource><FontIconSource Glyph="&#xE8B2;" FontSize="14"/></TabViewItem.IconSource></TabViewItem>
      </TabView>
-     <Button Grid.Column="1" x:FieldModifier="public" x:Name="Gift" Style="{StaticResource DiscussionButton}" Tag="gift" Visibility="Collapsed" ToolTipService.ToolTip="选择直播礼物" AutomationProperties.Name="选择直播礼物"><FontIcon Glyph="&#xF133;" FontSize="17"/></Button>
      <Button Grid.Column="2" x:FieldModifier="public" x:Name="CloseAside" Style="{StaticResource DiscussionButton}" Tag="close" ToolTipService.ToolTip="关闭侧栏" AutomationProperties.Name="关闭侧栏"><FontIcon Glyph="&#xE711;" FontSize="14"/></Button>
     </Grid>
     <ProgressBar x:FieldModifier="public" x:Name="CommentProgress" Grid.Row="1" VerticalAlignment="Top" Margin="-12,-8,-12,0" Visibility="Collapsed" IsIndeterminate="True" IsHitTestVisible="False" Canvas.ZIndex="2"/>
@@ -216,6 +221,17 @@
       <TextBlock x:FieldModifier="public" x:Name="LiveStatus" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
      </StackPanel>
     </ScrollViewer>
+    <ListView x:FieldModifier="public" x:Name="GiftList" Grid.Row="1" Grid.RowSpan="3" Visibility="Collapsed"
+              SelectionMode="None" IsItemClickEnabled="True" Padding="0,0,12,0" AutomationProperties.Name="礼物">
+     <ListView.ItemTemplate>
+      <DataTemplate>
+       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Padding="0,9">
+        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Grid.Column="1" Text="{Binding Cost}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+       </Grid>
+      </DataTemplate>
+     </ListView.ItemTemplate>
+    </ListView>
     <Grid x:FieldModifier="public" x:Name="AudiencePanel" Grid.Row="1" Grid.RowSpan="3" RowDefinitions="Auto,*" RowSpacing="8" Visibility="Collapsed">
      <TextBlock x:FieldModifier="public" x:Name="AudienceSummary" Margin="4,6,4,0" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
      <ListView x:FieldModifier="public" x:Name="AudienceList" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="False"
@@ -255,6 +271,7 @@
       </StackPanel>
      </Button>
     </Grid>
+    <Button Grid.Row="3" x:Name="LiveReadOnly" x:FieldModifier="public" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
     <Grid Grid.Row="3" RowDefinitions="Auto,Auto" RowSpacing="6" x:FieldModifier="public" x:Name="Composer">
      <TextBox x:FieldModifier="public" x:Name="Input" PlaceholderText="写下你的评论" TextWrapping="Wrap" MaxLength="1000" MaxHeight="108" AllowDrop="True"/>
      <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="4">

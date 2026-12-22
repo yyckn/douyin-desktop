@@ -33,7 +33,11 @@ public sealed partial class CommentPic
 
 public sealed partial class MainWindow
 {
-    private sealed record RoomGift(long ID, string Name, int Price);
+    public sealed record RoomGift(long ID, string Name, int Price)
+    {
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string Cost => $"{Price} 钻";
+    }
     private sealed record UserBullet(string ID, string Text, long At);
     private CancellationTokenSource? discussion, bulletSession;
     private DyEmoji[]? emojis;
@@ -165,6 +169,7 @@ public sealed partial class MainWindow
         hasExpandableReplies=false;
         account.SetRepliesActive(false);
         var from = Aside.ActualWidth;
+        smilePopup?.Hide();
         discussion?.Cancel();
         discussion?.Dispose();
         discussion = null;
@@ -190,6 +195,7 @@ public sealed partial class MainWindow
         Thread.Items.Clear();
         Thread.Header = Thread.Footer = null;
         commentIds.Clear();
+        ResetGifts();
         ClearLiveMessages();
         commentPage = 0;
         CommentProgress.Visibility=Visibility.Collapsed;
@@ -670,7 +676,6 @@ public sealed partial class MainWindow
         {
             case "picture": Run(() => PickImage(ct)); break;
             case "emoji": Run(() => InsertSmile(ct)); break;
-            case "gift": Run(() => ChooseGift(ct)); break;
         }
     }
 
@@ -797,7 +802,7 @@ public sealed partial class MainWindow
         var fallback = new TextBlock { Text = SmileFallback(word) };
         slot.Child = fallback;
         if (smileLoad != null) await smileLoad;
-        if (!emojiUrls.TryGetValue(word, out var url) || Card.Image(url, 42) is not { } source) return;
+        if (BulletSmile(word) is not { } source) return;
         var icon = new Image { Width = 19, Height = 19 };
         icon.ImageFailed += (_, _) => slot.Child = fallback;
         AutomationProperties.SetName(icon, word);
@@ -815,25 +820,29 @@ public sealed partial class MainWindow
             "[捂嘴笑]" => "🤭", "[调皮]" => "😜", "[酷]" => "😎", _ => word
         };
 
-    async Task InsertSmile(CancellationToken ct)
+    Flyout? smilePopup;
+    CancellationToken smileToken;
+
+    Flyout CreateSmilePopup(DyEmoji[] items)
     {
-        await LoadSmiles(ct);
-        ct.ThrowIfCancellationRequested();
-        if (emojis is not { Length: > 0 }) { Toast("暂时无法获取表情"); return; }
         var panel = new GridView
         {
-            Width = 256, Height = 232, IsItemClickEnabled = true, SelectionMode = ListViewSelectionMode.None
+            Width=256, Height=232, IsItemClickEnabled=true, SelectionMode=ListViewSelectionMode.None,
+            ItemsPanel=(ItemsPanelTemplate)Aside.Resources["SmileLayout"],
+            ItemTemplate=(DataTemplate)Aside.Resources["SmileTile"], ItemsSource=items
         };
-        var popup = new Flyout { Content = panel };
-        foreach (var emoji in emojis)
+        var popup=new Flyout { Content=panel };
+        // Realize only visible tiles. Recycled containers must not retain their old bitmap.
+        panel.ContainerContentChanging+=(_,args)=>
         {
-            var icon = new Image { Width = 28, Height = 28, Source = Card.Image(emoji.URL, 56), Tag = emoji.Name, Margin = new(4) };
-            ToolTipService.SetToolTip(icon, emoji.Name);
-            panel.Items.Add(icon);
-        }
+            if (args.ItemContainer.ContentTemplateRoot is not Image icon) return;
+            var name=args.InRecycleQueue ? null : (args.Item as DyEmoji)?.Name;
+            icon.Source=name==null ? null : BulletSmile(name);
+            ToolTipService.SetToolTip(icon,name);
+        };
         panel.ItemClick += (_, e) =>
         {
-            if (ct.IsCancellationRequested || e.ClickedItem is not Image { Tag: string token }) return;
+            if (smileToken.IsCancellationRequested || e.ClickedItem is not DyEmoji { Name: string token }) return;
             if (Input.Text.Length - Input.SelectionLength + token.Length > Input.MaxLength) return;
             var pos = Input.SelectionStart;
             Input.SelectedText = token;
@@ -841,7 +850,18 @@ public sealed partial class MainWindow
             popup.Hide();
             Input.Focus(FocusState.Programmatic);
         };
-        popup.ShowAt(Smiles);
+        return popup;
+    }
+
+    async Task InsertSmile(CancellationToken ct)
+    {
+        await LoadSmiles(ct);
+        ct.ThrowIfCancellationRequested();
+        if (emojis is not { Length: > 0 }) { Toast("暂时无法获取表情"); return; }
+        if (SideTabs.SelectedIndex!=0) return;
+        smileToken=ct;
+        smilePopup??=CreateSmilePopup(emojis);
+        if (!smilePopup.IsOpen) smilePopup.ShowAt(Smiles);
     }
 
     void InputKey(object sender, KeyRoutedEventArgs args)
@@ -867,7 +887,7 @@ public sealed partial class MainWindow
 
     async Task Publish()
     {
-        if (sending || discussion == null || current is not { } v) return;
+        if (sending || discussion == null || current is not { } v || v.Live!=null && livePreviewOnly) return;
         string text = Input.Text.Trim();
         if (text == "" && picturePath == null && pictureBytes == null) return;
         if (!signedIn) { ShowLogin(false); return; }
@@ -922,29 +942,66 @@ public sealed partial class MainWindow
         finally { sending = false; Input.IsEnabled = Send.IsEnabled = Smiles.IsEnabled = Bullet.IsEnabled = Attachment.IsEnabled = ReplyTo.IsEnabled = true; }
     }
 
-    async Task ChooseGift(CancellationToken ct)
+    void ResetGifts()
     {
-        if (gifting || current is not { Live: { } room } v) return;
-        if (!signedIn) { ShowLogin(false); return; }
-        gifting = true;
-        Gift.IsEnabled = false;
+        var list=ActivePage.GiftList;
+        list.ItemClick-=GiftClicked;
+        list.ItemsSource=null;
+        list.Header=list.Tag=null;
+    }
+
+    async Task LoadGifts(Video v,CancellationToken ct)
+    {
+        var list=ActivePage.GiftList;
+        if (v.Live is not { } room || list.Tag is string id && id==room.RoomID) return;
+        ResetGifts();
+        if(livePreviewOnly)
+        {
+            list.Header="隐身播放中，无法赠送礼物";
+            return;
+        }
+        if(!signedIn)
+        {
+            list.Header=ActionButton("登录后查看礼物",()=>ShowLogin(false));
+            return;
+        }
+        list.Tag=room.RoomID;
+        list.Header=new ProgressBar{IsIndeterminate=true};
         try
         {
-            var list = await Api.Call<RoomGift[]>("ReadLiveGifts", new { room }, ct);
+            var gifts=await Api.Call<RoomGift[]>("ReadLiveGifts",new {room},ct);
             ct.ThrowIfCancellationRequested();
-            var pick = new ComboBox { PlaceholderText = "请选择礼物", HorizontalAlignment = HorizontalAlignment.Stretch };
-            foreach (var item in list.Where(x => x.ID > 0 && x.Price > 0).OrderBy(x => x.Price))
-                pick.Items.Add(new ComboBoxItem { Tag = item, Content = $"{item.Name}   ·   {item.Price} 钻" });
-            if (pick.Items.Count == 0) { Toast("当前直播间没有可赠送的普通礼物"); return; }
-            var dialog = new ContentDialog
+            if(current!=v || list.Tag as string!=room.RoomID) return;
+            var items=gifts.Where(x=>x.ID>0 && x.Price>0).OrderBy(x=>x.Price).ToArray();
+            list.Header=items.Length==0 ? "当前直播间没有可赠送的普通礼物" : null;
+            list.ItemsSource=items;
+            list.ItemClick+=GiftClicked;
+        }
+        catch
+        {
+            if(!ct.IsCancellationRequested && list.Tag as string==room.RoomID)
             {
-                XamlRoot = Root.XamlRoot, Title = $"向 {v.Author} 赠送礼物", Content = pick,
-                CloseButtonText = "取消", PrimaryButtonText = "核对礼物", IsPrimaryButtonEnabled = false
-            };
-            pick.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = pick.SelectedIndex >= 0;
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary ||
-                pick.SelectedItem is not ComboBoxItem { Tag: RoomGift gift }) return;
-            ct.ThrowIfCancellationRequested();
+                list.Tag=null;
+                list.Header=ActionButton("重新加载礼物",()=>Run(()=>LoadGifts(v,ct)));
+            }
+            throw;
+        }
+    }
+
+    void GiftClicked(object sender,ItemClickEventArgs args)
+    {
+        if (discussion!=null && args.ClickedItem is RoomGift gift && ReferenceEquals(sender,ActivePage.GiftList) &&
+            current?.Live is { } room && ActivePage.GiftList.Tag as string==room.RoomID)
+            Run(()=>ChooseGift(gift,discussion.Token));
+    }
+
+    async Task ChooseGift(RoomGift gift,CancellationToken ct)
+    {
+        if (gifting || livePreviewOnly || current is not { Live: { } room } v) return;
+        if (!signedIn) { ShowLogin(false); return; }
+        gifting = true;
+        try
+        {
             var confirm = new ContentDialog
             {
                 XamlRoot = Root.XamlRoot, Title = $"确认支付 {gift.Price} 钻？",
@@ -954,18 +1011,18 @@ public sealed partial class MainWindow
             };
             if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
             ct.ThrowIfCancellationRequested();
-            if (current != v || !signedIn) return;
+            if (current != v || v.Live?.RoomID!=room.RoomID || !signedIn || livePreviewOnly) return;
             // Do not retry or suppress the receipt after a paid request has been dispatched.
             await Api.Call<bool>("SendLiveGift", new { room, gift, confirm = true });
             Toast($"已向 {v.Author} 赠送 {gift.Name} × 1，支付 {gift.Price} 钻。");
         }
-        finally { gifting = false; Gift.IsEnabled = true; }
+        finally { gifting = false; }
     }
 
     sealed record Draw(ulong ID,DateTimeOffset DrawAt,string Prize);
     async Task Lottery(Video v)
     {
-        if(v.Live==null) return;
+        if(v.Live==null || livePreviewOnly) return;
         var draw=await Api.Call<Draw>("LiveLottery",new {room=v.Live},videoToken.Token);
         Toast(draw.ID==0 || draw.DrawAt<=DateTimeOffset.Now ? "暂时没有福袋" : $"{draw.Prize}   {draw.DrawAt.LocalDateTime:HH:mm:ss} 开奖");
     }
@@ -1127,7 +1184,13 @@ public sealed partial class MainWindow
     {
         // Live cards can retain the ID of an earlier broadcast. Refresh chat
         // metadata independently, leaving the native video stream running.
-        if (room.WebRID.Length>0)
+        bool guest=livePreviewOnly || !signedIn;
+        if (livePreviewOnly && room.RoomID.Length==0)
+        {
+            LiveStatusText("此预览不提供公开互动");
+            return;
+        }
+        if (!livePreviewOnly && room.WebRID.Length>0)
         {
             try
             {
@@ -1136,7 +1199,12 @@ public sealed partial class MainWindow
                 if(fresh.Live is {RoomID.Length:>0} updated)
                 {
                     room=updated;
-                    if(current?.Live!=null)current.Live=room;
+                    if(current?.Live is { } previous)
+                    {
+                        current.Live=room;
+                        if(previous.RoomID!=room.RoomID && discussion!=null && SideTabs.SelectedIndex==2)
+                            SelectSideTab(2);
+                    }
                 }
             }
             catch(ApiException ex) when (!ex.Verify && room.RoomID.Length>0) { }
@@ -1146,7 +1214,7 @@ public sealed partial class MainWindow
         {
             try
             {
-                var messages = await Api.Call<LiveMessage[]>("LivePoll", new { room=new {room.RoomID,room.WebRID} }, ct);
+                var messages = await Api.Call<LiveMessage[]>(guest ? "LiveGuestPoll" : "LivePoll", new { room=new {room.RoomID,room.WebRID} }, ct);
                 ct.ThrowIfCancellationRequested();
                 failures = 0;
                 AppendLiveBatch(messages);

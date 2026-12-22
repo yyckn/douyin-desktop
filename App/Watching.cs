@@ -72,8 +72,45 @@ public sealed partial class MainWindow
         }
     }
 
+    void LiveCardMenu(object sender,RightTappedRoutedEventArgs args)
+    {
+        if (args.OriginalSource is not FrameworkElement { DataContext: Card { Video: { Live: not null } video } card }) return;
+        args.Handled=true;
+        var menu=new MenuFlyout();
+        void Choice(string title,bool preview)
+        {
+            var item=new MenuFlyoutItem{Text=title};
+            item.Click+=(_,_)=>{
+                int index=items.IndexOf(card);
+                if(index<0 || current!=null)return;
+                if(preview && !HasLivePreview(video)){Toast("此卡片没有可用的预览流，未进入直播间");return;}
+                livePreviewOnly=preview;
+                OpenVideo(video,index);
+            };
+            menu.Items.Add(item);
+        }
+        Choice("隐身播放（游客只读）",true);
+        Choice("正常播放",false);
+        menu.ShowAt(Tiles,args.GetPosition(Tiles));
+    }
+
     void OpenOne(string id, bool live, bool comments = false)
     {
+        if(live && livePreviewOnly)
+        {
+            Run(async ()=>
+            {
+                var prompt=new ContentDialog{XamlRoot=Root.XamlRoot,Title="退出隐身播放？",
+                    Content="此链接没有预览流，需要打开直播间才能播放。",PrimaryButtonText="退出并打开",CloseButtonText="取消",
+                    DefaultButton=ContentDialogButton.Close};
+                if(await prompt.ShowAsync()==ContentDialogResult.Primary)
+                {
+                    livePreviewOnly=false;
+                    OpenOne(id,true,comments);
+                }
+            });
+            return;
+        }
         var token = pageToken.Token;
         Run(async () =>
         {
@@ -162,13 +199,24 @@ public sealed partial class MainWindow
         LayoutPlayer();
         RenderInfo(v);
         player.Focus(FocusState.Programmatic);
-        bool needsDetail=PersonalQuery(page) && inner==null && index>=0 && v.PlayURL.Length==0 && v.Album==null;
+        bool needsDetail=v.Live==null && PersonalQuery(page) && inner==null && index>=0 && v.PlayURL.Length==0 && v.Album==null;
         bool needsLive=v.Live is { WebRID.Length: > 0, HLS.Length: 0, H264HLS.Length: 0, Streams.Length: 0 };
+        if(v.Live!=null && livePreviewOnly)
+        {
+            reopen=false;
+            needsLive=!HasLivePreview(v);
+        }
         if(needsDetail || needsLive)
         {
             preview??=PlayerView.PrepareCover(v,null);
             player.ShowPreview(v,preview,player,prefs.DefaultQuality,Prev.IsEnabled,Next.IsEnabled,
                 reopen && bottomDrawer ? Aside.Height : 0,mini);
+            if(needsLive && livePreviewOnly)
+            {
+                player.EnablePreviewControls();
+                Toast("此直播没有可用的预览流，未进入直播间。可在更多操作中退出隐身播放。");
+                return;
+            }
             if(reopen)ShowThread(tab:sideTab,waitForLive:needsLive);
         }
         Run(async () =>
@@ -190,7 +238,7 @@ public sealed partial class MainWindow
                     throw;
                 }
             }
-            if (v.Live is { WebRID.Length: > 0, HLS.Length: 0, H264HLS.Length: 0, Streams.Length: 0 } live)
+            if (!livePreviewOnly && v.Live is { WebRID.Length: > 0, HLS.Length: 0, H264HLS.Length: 0, Streams.Length: 0 } live)
             {
                 try
                 {
@@ -573,14 +621,16 @@ public sealed partial class MainWindow
         view.AuthorButton.Content = v.Local ? "本地视频" : "@" + v.Author.TrimStart('@');
         view.AuthorButton.IsEnabled = !v.Local && v.AuthorID!="";
         view.Follow.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
-        view.Options.Visibility = view.DownloadButton.Visibility = Show(!live && !v.Local);
-        view.Created.Text = live ? "直播中  " + v.Live!.Viewers : PublishedTime(v.Created);
+        view.Options.Visibility = Show(!v.Local);
+        view.DownloadButton.Visibility = Show(!live && !v.Local);
+        view.Created.Text = live ? livePreviewOnly ? "隐身播放 · 仅预览" : "直播中  " + v.Live!.Viewers : PublishedTime(v.Created);
         view.CaptionMix.Visibility=Show(v.Mix.ID.Length>0 && !live);
         view.CaptionMixText.Text="查看合集：" + v.Mix.Name;
         FormatCaption(view.Description,v);
         view.UpdateCaptionLimit();
         view.Like.Visibility=view.Save.Visibility=Show(!live && !v.Local);
-        view.Discuss.Visibility=view.Share.Visibility=Show(!v.Local);
+        view.Share.Visibility=Show(!v.Local);
+        view.Discuss.Visibility=Show(!v.Local);
         RenderLike(view,v);
         view.DiscussText.Text=live?"互动":Card.Count(v.Comments);
         DiscussionHint(view.Discuss, live ? "互动" : "评论");
@@ -704,7 +754,7 @@ public sealed partial class MainWindow
                     else EndThread(true);
                     break;
                 case "close": EndThread(true); break;
-                case "picture": case "emoji": case "gift": DiscussionAction(action); break;
+                case "picture": case "emoji": DiscussionAction(action); break;
                 case "danmaku": BeginBullets(); break;
                 case "compact": Present(AppWindowPresenterKind.CompactOverlay); break;
                 case "fullscreen": Present(AppWindowPresenterKind.FullScreen); break;
@@ -804,7 +854,18 @@ public sealed partial class MainWindow
     {
         var menu = new MenuFlyout();
         void Add(string title, string action,string icon) => AddVideoAction(menu,v,title,action,icon);
-        if (!v.Local && v.Live == null)
+        if (v.Live!=null && !v.Local)
+        {
+            if(CanMuteAuthor(v))
+            {
+                bool muted=IsMutedAuthor(v);
+                Add(muted?"取消屏蔽该作者":"屏蔽该作者","muteAuthor",muted?"\uE890":"\uED1A");
+            }
+            var preview=new ToggleMenuFlyoutItem{Text="隐身播放",IsChecked=livePreviewOnly};
+            preview.Click+=(_,_)=>{if(current==v) SetLivePreview(v,preview.IsChecked);};
+            menu.Items.Add(preview);
+        }
+        else if (!v.Local)
         {
             Add(v.Later?"移出稍后再看":"稍后再看","later","\uE823");
             Add(v.Recommended?"取消推荐":"推荐给朋友","recommend","\uE8E1");
@@ -827,8 +888,8 @@ public sealed partial class MainWindow
             menu.ShowAt(target,point);
             return;
         }
-        if (v.Local || v.Live != null) return;
-        if (v.Album == null) Add("我的弹幕","mybullets","\uE90A");
+        if (v.Local) return;
+        if (v.Live==null && v.Album == null) Add("我的弹幕","mybullets","\uE90A");
         menu.Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Left;
         menu.ShowAt(Options);
     }

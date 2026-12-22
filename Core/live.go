@@ -33,6 +33,11 @@ func (s *server) liveMessages(ctx context.Context, room dy.Live) ([]dy.LiveMessa
 	if s.client.SignedIn() {
 		return s.live.get(ctx, s.client, room)
 	}
+	return s.guestMessages(ctx, room)
+}
+
+// Preview is explicitly read-only, even when the rest of the app is signed in.
+func (s *server) guestMessages(ctx context.Context, room dy.Live) ([]dy.LiveMessage, error) {
 	if room.RoomID == "" {
 		return nil, errors.New("直播间还没准备好")
 	}
