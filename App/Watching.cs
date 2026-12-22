@@ -427,7 +427,7 @@ public sealed partial class MainWindow
         ActivePage.ReturnLabel.Text=returnLabel;
         ToolTipService.SetToolTip(TitleBack,ExitLiveFirst ? "退出直播间" : "返回");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(TitleBack,ExitLiveFirst ? "退出直播间" : "返回");
-        if(player!=null)player.EnterLive.Visibility=Show(!mini && current?.Live!=null && livePreviewOnly);
+        player?.SetLiveMode(current?.Live!=null && livePreviewOnly,mini);
         ToolTipService.SetToolTip(ReturnButton, returnLabel);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ReturnButton, returnLabel);
         if (player != null)
@@ -759,6 +759,7 @@ public sealed partial class MainWindow
                     if (prefs.Record && signedIn && !v.Local && v.Live==null && !v.ID.StartsWith("replay:"))
                         Run(async ()=> {try {await Api.Call<bool>("Watched",new {v.ID,v.AuthorUID,v.AwemeType}); personal.Remove("History"); if(page.Method=="History") listExpires=0;}catch(ApiException){}});
                     break;
+                case "guestLive": SetLivePreview(v,true); break;
                 case "enterLive": SetLivePreview(v,false); break;
                 case "comments":
                     if (discussion == null) ShowThread(true);

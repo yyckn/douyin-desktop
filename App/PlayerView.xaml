@@ -209,6 +209,13 @@
                     <Button x:Name="Chapters" Style="{StaticResource Transport}" Click="ChapterMenu" ToolTipService.ToolTip="章节">
                         <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon Glyph="&#xE8FD;" FontSize="16"/><TextBlock x:Name="ChaptersText" Text="章节"/></StackPanel>
                     </Button>
+                    <Button x:Name="GuestMode" Style="{StaticResource Transport}" Tag="guestLive" Click="Act" Visibility="Collapsed"
+                            ToolTipService.ToolTip="游客模式" AutomationProperties.Name="游客模式">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <FontIcon Glyph="&#xE7B3;" FontSize="16"/>
+                            <TextBlock x:Name="GuestModeText" Text="游客模式"/>
+                        </StackPanel>
+                    </Button>
                     <Button x:Name="Bullets" Style="{StaticResource Transport}" Tag="danmaku" Click="OpenBulletSettings" ToolTipService.ToolTip="弹幕">
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <FontIcon x:Name="BulletIcon" Glyph="&#xE8BD;" FontSize="16"/>

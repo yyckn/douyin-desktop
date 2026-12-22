@@ -183,6 +183,15 @@ public sealed partial class PlayerView
         Progress();
     }
 
+    private bool guestLive;
+    internal void SetLiveMode(bool guest,bool mini)
+    {
+        EnterLive.Visibility=Visible(guest && !mini);
+        if(guestLive==guest)return;
+        guestLive=guest;
+        UpdateButtons();
+    }
+
     private void UpdateButtons()
     {
         var width = Stage.ActualWidth;
@@ -225,6 +234,7 @@ public sealed partial class PlayerView
         Place(Sound, true);
         Place(TransportNext, hasNext);
         Place(TransportPrev, hasPrevious);
+        Place(GuestMode, LiveNow && !guestLive);
         Place(Bullets, current?.Local != true);
         Place(Loop, !LiveNow);
         Place(ModeButton, true, secondary:true);
@@ -246,6 +256,7 @@ public sealed partial class PlayerView
         if (!overflow)
         {
             Include(Chapters, ChaptersText);
+            Include(GuestMode, GuestModeText);
             Include(Bullets, BulletText);
             Include(Loop, LoopText);
             if (!LiveNow) extra += 21;
@@ -257,7 +268,7 @@ public sealed partial class PlayerView
             if (Definition.Visibility == Visibility.Visible) extra += 22;
         }
         var labels = Visible(!overflow && available + slot >= extra + (LiveNow ? 0 : 110));
-        ChaptersText.Visibility = BulletText.Visibility = LoopText.Visibility = RateIcon.Visibility =
+        GuestModeText.Visibility = ChaptersText.Visibility = BulletText.Visibility = LoopText.Visibility = RateIcon.Visibility =
             ModeText.Visibility = AudioText.Visibility = OptionsText.Visibility = MiniText.Visibility =
             CleanText.Visibility = FullScreenText.Visibility = DefinitionIcon.Visibility = labels;
         ToolTipService.SetToolTip(Rate, $"播放速度 {RateText.Text}");
@@ -595,6 +606,12 @@ public sealed partial class PlayerView
             options.Add(Entry("听抖音", () => Handle("audio"), listening));
         if (Loop.Visibility == Visibility.Collapsed && !LiveNow)
             options.Add(Sub("播放顺序", OrderItems()));
+        if (LiveNow && !guestLive && GuestMode.Visibility == Visibility.Collapsed)
+        {
+            var guest=Entry("游客模式",()=>Dispatch("guestLive"));
+            guest.Icon=new FontIcon{Glyph="\uE7B3"};
+            options.Add(guest);
+        }
         if (Bullets.Visibility == Visibility.Collapsed && current?.Local != true)
             options.Add(Entry("弹幕设置", () => DispatcherQueue.TryEnqueue(()=>OpenBulletSettings(sender,e))));
         if (TransportPrev.Visibility == Visibility.Collapsed && hasPrevious)

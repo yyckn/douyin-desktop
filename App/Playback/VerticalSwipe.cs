@@ -179,7 +179,7 @@ public sealed partial class MainWindow
         preview.PlaybackHeader.Visibility=PlaybackHeader.Visibility;
         preview.ReturnButton.Visibility=ReturnButton.Visibility;
         preview.ReturnLabel.Text=PlaybackBackLabel(false);
-        controls.EnterLive.Visibility=Show(!mini && GuestFor(preview,item));
+        controls.SetLiveMode(GuestFor(preview,item),mini);
         preview.OpenSearch.Visibility=OpenSearch.Visibility;
         preview.OverlayListTitle.Text=OverlayListTitle.Text;
         preview.OverlayListTitle.MaxWidth=OverlayListTitle.MaxWidth;
