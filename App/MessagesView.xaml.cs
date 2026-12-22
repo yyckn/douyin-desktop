@@ -19,12 +19,10 @@ public sealed partial class MessagesView : UserControl
         var batch = await Api.Call<Conversation[]>("Chats",ct:token);
         token.ThrowIfCancellationRequested();
         if (_owner != owner) return 0;
-        _hidden.RevealNew(batch.ToList());
-        return batch.Where(c => c.ID != "" && !_hidden.IsHidden(c)).Sum(c =>
+        return batch.Where(c => c.ID != "").Sum(c =>
             c.Msgs?.Count(m => !m.Mine && !m.Tip && m.Time > _readAt.GetValueOrDefault(c.ID,_since)) ?? 0);
     }
 
-    private readonly HiddenConversations _hidden = new();
     private readonly Dictionary<string, DateTimeOffset> _readAt = [];
     private readonly List<Notice> _notices = [];
     private readonly ObservableCollection<Notice> _visible = [];
@@ -65,7 +63,6 @@ public sealed partial class MessagesView : UserControl
         Heading.Text = notifications ? "互动消息" : "私信";
         SignInHint.Text = notifications ? "登录后查看通知" : "登录后查看私信";
         Search.Text = "";
-        Reveal.IsChecked = false;
         NoChats.Visibility = NoNotices.Visibility = Visibility.Collapsed;
         _ = RefreshPage();
     }
@@ -112,7 +109,7 @@ public sealed partial class MessagesView : UserControl
         Refresh.IsEnabled = !_busy && !_sending;
         More.IsEnabled = MarkRead.IsEnabled = !_busy;
         MarkRead.Visibility = NoticeFilter.Visibility = Show(_notifications && _signedIn);
-        Sidebar.IsHitTestVisible = Composer.IsHitTestVisible = Chats.IsEnabled = Reveal.IsEnabled = Face.IsEnabled = HideChat.IsEnabled = Back.IsEnabled = !_sending;
+        Sidebar.IsHitTestVisible = Composer.IsHitTestVisible = Chats.IsEnabled = Face.IsEnabled = Back.IsEnabled = !_sending;
         Draft.IsReadOnly = _sending;
         Send.Content = _sending ? "发送中…" : Attachment.Visibility == Visibility.Visible ? "发送附件" : "发送";
         Send.IsEnabled = !_sending && (!string.IsNullOrWhiteSpace(Draft.Text) || Attachment.Visibility == Visibility.Visible);
@@ -198,7 +195,6 @@ public sealed partial class MessagesView : UserControl
                     else if (batch[index].Last < open.Last) batch[index] = open;
                 }
                 _inbox = batch.Where(c => c.ID != "").ToList();
-                _hidden.RevealNew(_inbox);
                 foreach (var chat in _inbox)
                 {
                     var since = _readAt.GetValueOrDefault(chat.ID, _since);
@@ -236,7 +232,6 @@ public sealed partial class MessagesView : UserControl
     {
         _owner = owner;
         _me = new();
-        _hidden.Owner = owner;
         _since = default;
         _readAt.Clear();
         _inbox.Clear();
@@ -261,14 +256,13 @@ public sealed partial class MessagesView : UserControl
 
     private void FilterInbox()
     {
-        bool hidden = Reveal.IsChecked == true;
         var q = Search.Text.Trim();
-        var visible = _inbox.Where(c => _hidden.IsHidden(c) == hidden && (q == "" || c.Contains(q))).ToArray();
+        var visible = _inbox.Where(c => q == "" || c.Contains(q)).ToArray();
         Chats.ItemsSource = visible;
         Chats.SelectedItem = _current;
         NoChats.Visibility = Show(visible.Length == 0);
-        NoChats.Text = q != "" ? "没有匹配的会话" : hidden ? "暂无已隐藏的会话" : "暂无私信";
-        int unread = _inbox.Where(c => !_hidden.IsHidden(c)).Sum(c => c.Unread);
+        NoChats.Text = q != "" ? "没有匹配的会话" : "暂无私信";
+        int unread = _inbox.Sum(c => c.Unread);
         ChatCount?.Invoke(unread);
     }
 
@@ -316,14 +310,18 @@ public sealed partial class MessagesView : UserControl
         MarkViewed(chat);
         PeerName.Text = chat.Name;
         Peer.IsEnabled = chat.Peer.ID != "";
-        var help = _hidden.IsHidden(chat) ? "恢复会话" : "隐藏会话（有新消息时恢复）";
-        ToolTipService.SetToolTip(HideChat, help);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(HideChat, help);
-        if (chat.Msgs?.LastOrDefault() is { } last)
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                if (_current == chat) Thread.ScrollIntoView(last, ScrollIntoViewAlignment.Default);
-            });
+        if (chat.Msgs?.LastOrDefault() is not { } last) return;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_current != chat) return;
+            // The first selection makes the pane visible. Realize the viewport before
+            // asking the virtualized list to measure its last (possibly very tall) row.
+            Thread.UpdateLayout();
+            Thread.ScrollIntoView(last, ScrollIntoViewAlignment.Leading);
+            Thread.UpdateLayout();
+            if (MainWindow.FindScrollViewer(Thread) is { } viewer)
+                viewer.ChangeView(null, viewer.ScrollableHeight, null, true);
+        });
     }
 
     private void SelectChat(object sender, ItemClickEventArgs e)
@@ -335,22 +333,19 @@ public sealed partial class MessagesView : UserControl
     }
 
     private void BackClick(object sender, RoutedEventArgs e) { SetCurrent(null); Chats.SelectedItem = null; }
-    private void HideClick(object sender, RoutedEventArgs e)
-    {
-        if (_current is not { } c) return;
-        _hidden.Set(c, !_hidden.IsHidden(c));
-        SetCurrent(null);
-        FilterInbox();
-    }
 
     private void SearchChanged(object sender, TextChangedEventArgs e) { if (_lifetime != null && !_notifications) FilterInbox(); }
-    private void ToggleHidden(object sender, RoutedEventArgs e) { SetCurrent(null); FilterInbox(); }
     private void Login(object sender, RoutedEventArgs e) => Navigate?.Invoke("login", "");
     private void RefreshClick(object sender, RoutedEventArgs e) => _ = RefreshPage();
     private void ReadNotices(object sender, RoutedEventArgs e) => _ = RefreshPage(mark: true);
     private void MoreNotices(object sender, RoutedEventArgs e) => _ = RefreshPage(append: true);
     private void PeerClick(object sender, RoutedEventArgs e) => GoToUser(_current?.Peer);
-    private void OpenSender(object sender, RoutedEventArgs e) => GoToUser(((sender as Button)?.DataContext as ChatMessage)?.Sender);
+    private void OpenSender(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: ChatMessage message }) return;
+        if (message.Mine) Navigate?.Invoke("self", "");
+        else GoToUser(message.Portrait);
+    }
     private void OpenPerson(object sender, RoutedEventArgs e) => GoToUser(((sender as Button)?.DataContext as Notice)?.User);
     private void GoToUser(Person? person)
     {

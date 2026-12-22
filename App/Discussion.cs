@@ -236,7 +236,7 @@ public sealed partial class MainWindow
         }
     }
 
-    static ScrollViewer? FindScrollViewer(DependencyObject node)
+    internal static ScrollViewer? FindScrollViewer(DependencyObject node)
     {
         if (node is ScrollViewer scroll) return scroll;
         for (int i=0;i<Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node);i++)

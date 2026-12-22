@@ -22,23 +22,21 @@
             <Setter Property="HorizontalAlignment" Value="Left"/>
         </Style>
         <DataTemplate x:Key="ConversationTemplate" x:DataType="m:Conversation">
-            <Grid Padding="6,9" ColumnSpacing="12" RowSpacing="3">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <PersonPicture Grid.RowSpan="2" Width="42" Height="42" VerticalAlignment="Top" DisplayName="{x:Bind Name}" ProfilePicture="{Binding Peer.Photo}" IsGroup="{x:Bind Group}"/>
-                <TextBlock Grid.Column="1" Text="{x:Bind Name}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
-                <TextBlock Grid.Column="2" HorizontalAlignment="Right" Text="{x:Bind Stamp}" TextWrapping="NoWrap" Style="{StaticResource Muted}"/>
-                <Grid Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto">
-                    <TextBlock Text="{x:Bind Summary}" Style="{StaticResource Muted}" TextWrapping="Wrap"
-                               MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Top"/>
-                    <Border Grid.Column="1" Width="22" Height="22" CornerRadius="11" VerticalAlignment="Top" Margin="8,0,0,0"
-                            Background="{ThemeResource AccentFillColorDefaultBrush}" Visibility="{x:Bind Badge}">
-                        <Viewbox StretchDirection="DownOnly" Margin="2">
-                            <TextBlock Text="{x:Bind Count}" FontSize="11" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
-                        </Viewbox>
-                    </Border>
+            <Grid Padding="6,9" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <PersonPicture Width="42" Height="42" VerticalAlignment="Top" DisplayName="{x:Bind Name}" ProfilePicture="{Binding Peer.Photo}" IsGroup="{x:Bind Group}"/>
+                <Grid Grid.Column="1" RowDefinitions="Auto,Auto" RowSpacing="2" ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalAlignment="Top">
+                    <TextBlock Text="{x:Bind Name}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                    <TextBlock Grid.Column="1" HorizontalAlignment="Right" Text="{x:Bind Stamp}" TextWrapping="NoWrap" Style="{StaticResource Muted}"/>
+                    <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto">
+                        <TextBlock Text="{x:Bind Summary}" Style="{StaticResource Muted}" TextWrapping="Wrap"
+                                   MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Top"/>
+                        <Border Grid.Column="1" Width="22" Height="22" CornerRadius="11" VerticalAlignment="Top" Margin="8,0,0,0"
+                                Background="{ThemeResource AccentFillColorDefaultBrush}" Visibility="{x:Bind Badge}">
+                            <Viewbox StretchDirection="DownOnly" Margin="2">
+                                <TextBlock Text="{x:Bind Count}" FontSize="11" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
+                            </Viewbox>
+                        </Border>
+                    </Grid>
                 </Grid>
             </Grid>
         </DataTemplate>
@@ -46,8 +44,11 @@
             <Grid Padding="0,4" ColumnDefinitions="Auto,*,Auto">
                 <TextBlock Grid.ColumnSpan="3" Visibility="{x:Bind Note}" Style="{StaticResource Muted}" TextWrapping="Wrap"
                            HorizontalAlignment="Center" Text="{x:Bind Text}"/>
-                <PersonPicture Grid.Column="{x:Bind PortraitColumn}" Width="34" Height="34" VerticalAlignment="Top"
-                               Visibility="{x:Bind Bubble}" DisplayName="{x:Bind Portrait.Label}" ProfilePicture="{x:Bind Portrait.Photo}"/>
+                <Button Grid.Column="{x:Bind PortraitColumn}" VerticalAlignment="Top" Visibility="{x:Bind Bubble}"
+                        Style="{StaticResource InlineButton}" Padding="0" BorderThickness="0" CornerRadius="17"
+                        Click="OpenSender" IsEnabled="{x:Bind CanOpenProfile}" AutomationProperties.Name="打开用户主页">
+                    <PersonPicture Width="34" Height="34" DisplayName="{x:Bind Portrait.Label}" ProfilePicture="{x:Bind Portrait.Photo}"/>
+                </Button>
                 <StackPanel Grid.Column="1" Margin="8,0" HorizontalAlignment="{x:Bind Side}" Visibility="{x:Bind Bubble}" Spacing="3" MaxWidth="500">
                     <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="{x:Bind Side}">
                         <Button Visibility="{x:Bind From}" Click="OpenSender" Style="{StaticResource InlineButton}" Margin="0,0,6,0">
@@ -127,13 +128,7 @@
             <Grid.ColumnDefinitions><ColumnDefinition x:Name="LeftColumn" Width="296"/><ColumnDefinition/></Grid.ColumnDefinitions>
             <Grid x:Name="Sidebar" RowSpacing="10">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-                <Grid ColumnSpacing="6">
-                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBox PlaceholderText="搜索联系人和消息" x:Name="Search" TextChanged="SearchChanged"/>
-                    <ToggleButton x:Name="Reveal" Grid.Column="1" ToolTipService.ToolTip="查看已隐藏的会话" AutomationProperties.Name="查看已隐藏的会话" Click="ToggleHidden">
-                        <FontIcon Glyph="&#xED1A;" FontSize="15"/>
-                    </ToggleButton>
-                </Grid>
+                <TextBox PlaceholderText="搜索联系人和消息" x:Name="Search" TextChanged="SearchChanged"/>
                 <ListView Grid.Row="1" x:Name="Chats" ItemTemplate="{StaticResource ConversationTemplate}" ItemContainerStyle="{StaticResource ConversationRow}" Padding="0,0,16,0"
                           IsItemClickEnabled="True" ItemClick="SelectChat" SelectionMode="Single" AutomationProperties.Name="会话列表"/>
                 <TextBlock Grid.Row="1" x:Name="NoChats" Style="{StaticResource Muted}" Margin="0,20" HorizontalAlignment="Center" Visibility="Collapsed"/>
@@ -147,14 +142,13 @@
                 <Grid x:Name="ThreadPane" Visibility="Collapsed" Padding="12" RowSpacing="8">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
                         <Button x:Name="Back" Style="{StaticResource ToolButton}" Click="BackClick" AutomationProperties.Name="返回会话列表">
                             <FontIcon Glyph="&#xE72B;" FontSize="16"/>
                         </Button>
                         <Button x:Name="Peer" Grid.Column="1" Style="{StaticResource InlineButton}" Click="PeerClick">
                             <TextBlock x:Name="PeerName" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
                         </Button>
-                        <Button Grid.Column="2" x:Name="HideChat" Style="{StaticResource ToolButton}" Click="HideClick"><FontIcon Glyph="&#xED1A;" FontSize="16"/></Button>
                     </Grid>
                     <ListView x:Name="Thread" Grid.Row="1" ItemTemplate="{StaticResource ThreadTemplate}" ItemContainerStyle="{StaticResource Row}" Padding="0,0,14,0" Margin="0,0,-10,0"
                               SelectionMode="None" IsItemClickEnabled="False" AutomationProperties.Name="聊天记录">

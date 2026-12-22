@@ -690,6 +690,7 @@ public sealed partial class MainWindow : Window
         {
             case "login": case "verify": ShowLogin(type == "verify"); break;
             case "requireVerification": RequireVerification(); break;
+            case "self": Navigate(new("MyPosts","个人主页")); break;
             case "user": GoUser(id); break;
             case "video": case "comment": OpenOne(id, false, type == "comment"); break;
         }

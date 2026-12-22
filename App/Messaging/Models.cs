@@ -1,6 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Imaging;
 
@@ -112,6 +109,7 @@ public sealed class ChatMessage
         : Picture != null ? Picture.Video ? "[视频]" : "[图片]" : "[消息]";
     public string Stamp => Presentation.When(Time, Presentation.TimestampStyle.Message);
     public Person Portrait { get => field ?? Sender; internal set; }
+    public bool CanOpenProfile => !Tip && (Mine || Portrait.ID.Length > 0);
     public int PortraitColumn => Mine ? 2 : 0;
     public HorizontalAlignment Side => Tip ? HorizontalAlignment.Center : Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
     public Visibility MyAccent => Presentation.Show(Mine);
@@ -155,45 +153,3 @@ public sealed class StickerChoice
     public string URL { get; set; } = "";
     public BitmapImage? Photo => Presentation.Thumb(URL, 120);
 }
-
-// Only hashed account/conversation keys and timestamps survive the view.
-internal sealed class HiddenConversations
-{
-    private static readonly string FileName = Path.Combine(App.Folder, "hidden-chats.json");
-    private readonly Dictionary<string, long> _dates;
-    private string _owner = "";
-
-    public HiddenConversations()
-    {
-        try { _dates = JsonSerializer.Deserialize<Dictionary<string, long>>(File.ReadAllText(FileName)) ?? []; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { _dates = []; }
-    }
-
-    public string Owner { set => _owner = value; }
-
-    private string Key(string id) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_owner + "\0" + id)));
-
-    public bool IsHidden(Conversation chat) => _dates.TryGetValue(Key(chat.ID), out var ms) && chat.Last.ToUnixTimeMilliseconds() <= ms;
-
-    public void Set(Conversation chat, bool hidden)
-    {
-        if (hidden) _dates[Key(chat.ID)] = Math.Max(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), chat.Last.ToUnixTimeMilliseconds());
-        else _dates.Remove(Key(chat.ID));
-        Save();
-    }
-
-    public void RevealNew(IEnumerable<Conversation> conversations)
-    {
-        bool changed = false;
-        foreach (var chat in conversations)
-            if (!IsHidden(chat)) changed |= _dates.Remove(Key(chat.ID));
-        if (changed) Save();
-    }
-
-    private void Save()
-    {
-        try { File.WriteAllText(FileName, JsonSerializer.Serialize(_dates)); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { App.Report(ex); }
-    }
-}
-
