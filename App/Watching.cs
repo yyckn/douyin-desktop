@@ -72,6 +72,7 @@ public sealed partial class MainWindow
         }
     }
 
+    static FontIcon GuestModeIcon() => new() { Glyph="\uE7B3" };
     void LiveCardMenu(object sender,RightTappedRoutedEventArgs args)
     {
         if (args.OriginalSource is not FrameworkElement { DataContext: Card { Video: { Live: not null } video } card }) return;
@@ -79,7 +80,7 @@ public sealed partial class MainWindow
         var menu=new MenuFlyout();
         void Choice(string title,bool preview)
         {
-            var item=new MenuFlyoutItem{Text=title};
+            var item=new MenuFlyoutItem{Text=title,Icon=preview ? GuestModeIcon() : new FontIcon{Glyph="\uE768"}};
             item.Click+=(_,_)=>{
                 int index=items.IndexOf(card);
                 if(index<0 || current!=null)return;
@@ -872,7 +873,7 @@ public sealed partial class MainWindow
                 bool muted=IsMutedAuthor(v);
                 Add(muted?"取消屏蔽该作者":"屏蔽该作者","muteAuthor",muted?"\uE890":"\uED1A");
             }
-            var preview=new ToggleMenuFlyoutItem{Text="游客模式",IsChecked=livePreviewOnly};
+            var preview=new ToggleMenuFlyoutItem{Text="游客模式",Icon=GuestModeIcon(),IsChecked=livePreviewOnly};
             preview.Click+=(_,_)=>{if(current==v) SetLivePreview(v,preview.IsChecked);};
             menu.Items.Add(preview);
         }
