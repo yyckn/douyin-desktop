@@ -30,16 +30,17 @@ public sealed partial class MainWindow
     {
         var header=new StackPanel{Orientation=Orientation.Horizontal,Spacing=15,Children={
             new FontIcon{Glyph="\uE81C",FontSize=19},
-            new StackPanel{Spacing=3,Children={
-                new TextBlock{Text="更新日志"},
-                new TextBlock{Text=$"v{CurrentBuild} · GitHub Releases",FontSize=12,Opacity=.7}
-            }}
+            new TextBlock{Text="更新日志",VerticalAlignment=VerticalAlignment.Center}
         }};
         var body=new StackPanel{Spacing=6};
         var progress=new ProgressBar{Visibility=Visibility.Collapsed};
         var status=new TextBlock{FontSize=12,Opacity=.75,TextWrapping=TextWrapping.Wrap,Visibility=Visibility.Collapsed};
         var retry=new Button{Content="重试",Visibility=Visibility.Collapsed};
-        var link=new HyperlinkButton{Content="在 GitHub 中查看",NavigateUri=new($"https://github.com/yyckn/douyin-desktop/releases/tag/{CurrentBuild}")};
+        var link=ActionButton("在 GitHub 中查看",()=>Run(async ()=>
+        {
+            var uri=new Uri($"https://github.com/yyckn/douyin-desktop/releases/tag/{CurrentBuild}");
+            if(!await Windows.System.Launcher.LaunchUriAsync(uri))Toast("无法打开发布页，请检查默认浏览器设置");
+        }));
         var panel=new StackPanel{Spacing=6,Children={progress,body,status,
             new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={link,retry}}}};
         var expander=new Expander{Header=header,Content=panel,MinHeight=66,
@@ -112,8 +113,24 @@ public sealed partial class MainWindow
         {
             var line=raw.Trim();
             if(line.Length==0)continue;
-            if(line.StartsWith(">"))line=line[1..].TrimStart();
-            if(line is "[!IMPORTANT]" or "[!TIP]")line=line=="[!TIP]" ? "### 提示" : "### 重要";
+            bool quoted=line.StartsWith('>');
+            if(quoted)line=line[1..].TrimStart();
+            if(line.Length==0)continue;
+            var alert=Regex.Match(line,@"^(?:\[!\s*)?(IMPORTANT|TIP|NOTE|WARNING|CAUTION)(?:\])?(?=$|[\s:：])[\s:：]*(.*)$",
+                RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+            if(alert.Success && (quoted || line.StartsWith("[!")))
+            {
+                var label=alert.Groups[1].Value.ToUpperInvariant() switch
+                {
+                    "IMPORTANT"=>"重要","TIP"=>"提示","WARNING"=>"警告","CAUTION"=>"注意",_=>"说明"
+                };
+                var title=NotesText(label);
+                title.Style=(Style)Application.Current.Resources["BodyStrongTextBlockStyle"];
+                title.Margin=new(0,10,0,2);
+                panel.Children.Add(title);
+                line=alert.Groups[2].Value;
+                if(line.Length==0)continue;
+            }
             var heading=Regex.Match(line,@"^(#{1,6})\s+(.+?)(?:\s+#+)?$");
             if(heading.Success)
             {
