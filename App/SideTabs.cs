@@ -38,22 +38,23 @@ public sealed partial class MainWindow
     int SetPanelContent(SwipePreview view, Video v, int tab)
     {
         bool live=v.Live!=null;
-        if(live && tab is not (1 or 2))tab=0;
+        bool guest=GuestFor(view,v);
+        if(live && (tab is not (1 or 2) || guest && tab==2))tab=0;
         view.ChatTab.Header=live?"互动":"评论";
         view.PeopleTab.Header=live?"在线观众":"作者";
         if(view.PeopleTab.IconSource is FontIconSource icon) icon.Glyph=live?"\uE716":"\uE77B";
         view.RelatedTab.Visibility=Show(!live);
         view.MixTab.Header=live?"礼物":"合集";
         if(view.MixTab.IconSource is FontIconSource mixIcon) mixIcon.Glyph=live?"\uF133":"\uE8FD";
-        view.MixTab.Visibility=Show(live || v.Mix.ID.Length>0);
+        view.MixTab.Visibility=Show(live ? !guest : v.Mix.ID.Length>0);
         if(tab==2 && view.MixTab.Visibility==Visibility.Collapsed)tab=3;
         view.GiftList.Visibility=Show(live && tab==2);
         view.Bullet.Visibility=Show(!live && v.Album==null);
         view.Picture.Visibility=Show(!live);
         view.Input.PlaceholderText=live?"和主播聊一聊":"写下你的评论";
         if(view.SideTabs.SelectedIndex!=tab)view.SideTabs.SelectedIndex=tab;
-        bool readOnly=live && (livePreviewOnly || !signedIn);
-        view.LiveReadOnly.Content=livePreviewOnly ? "隐身播放中，仅可查看互动" : "登录后才能发言";
+        bool readOnly=live && (guest || !signedIn);
+        view.LiveReadOnly.Content=guest ? "点击进入直播间即可发送评论" : "登录后才能发言";
         view.LiveReadOnly.Visibility=Show(readOnly && tab==0);
         view.Composer.Visibility=view.DraftRow.Visibility=Show(tab==0 && !readOnly);
         view.Thread.Visibility=Show(!live && tab==0);

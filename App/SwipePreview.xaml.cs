@@ -94,6 +94,7 @@ public sealed partial class MainWindow
     {
         Watch.SizeChanged+=WatchLayoutChanged;
         ReturnButton.Click+=Act;
+        ReturnButton.SizeChanged+=(_,_)=>SizePlaybackTitle();
         OpenSearch.Click+=ExpandSearch;
         AuthorButton.Click+=Act;
         ActivePage.CaptionToggle.Click+=(_,_)=>ActivePage.ToggleCaption();
@@ -117,7 +118,7 @@ public sealed partial class MainWindow
                 chat.ChangeView(null,chat.ScrollableHeight,null,true);
         };
         ActivePage.LiveReadOnly.Click+=(_,_)=>{
-            if(livePreviewOnly) Toast("请在更多操作中退出隐身播放后再互动");
+            if(livePreviewOnly && current is { Live:not null } v) SetLivePreview(v,false);
             else if(!signedIn) ShowLogin(false);
         };
         CloseAside.Click+=Act;

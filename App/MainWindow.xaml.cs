@@ -700,6 +700,7 @@ public sealed partial class MainWindow : Window
     void GoBack()
     {
         if (authActive) { EndLogin(); return; }
+        if (ExitLiveFirst) { SetLivePreview(current!,true); return; }
         if (current != null && parents.TryPop(out var point)) { RestorePoint(point); return; }
         if ((current == null || page.Method is "Posts" or "MixVideos") && RestoreOrigin()) return;
         if (current != null && (mini || AppWindow.Presenter.Kind != AppWindowPresenterKind.Overlapped))

@@ -76,7 +76,6 @@ public sealed partial class PlayerView
 public sealed partial class MainWindow
 {
     private Video? refreshingLive;
-    // Session-wide so the next live card can be previewed before a room lookup.
     bool livePreviewOnly;
     static bool HasLivePreview(Video v)=>v.Live is { } room &&
         (room.HLS.Length>0 || room.H264HLS.Length>0 || v.PlayURL.Length>0 || room.Streams.Any(s=>s.URL.Length>0));
@@ -84,19 +83,21 @@ public sealed partial class MainWindow
     void SetLivePreview(Video v,bool enabled)
     {
         if (enabled==livePreviewOnly || v.Live==null) return;
-        livePreviewOnly=enabled;
-        EndThread();
-        if (enabled)
-        {
-            audience=null;
-            player?.ClearLiveOverlay();
-            Toast("已切换至游客只读模式，无法撤回进房记录或保证平台隐身。");
-        }
         if (!HasLivePreview(v))
         {
-            OpenVideo(v,selected);
+            OpenVideo(v,selected,guest:enabled);
             return;
         }
+        livePreviewOnly=enabled;
+        audience=null;
+        player?.ClearLiveOverlay();
+        bool open=discussion!=null;
+        if(open)
+        {
+            EndThread();
+            ShowThread(waitForLive:true);
+        }
+        LayoutPlayer();
         RenderInfo(v);
         BeginBullets();
     }

@@ -9,7 +9,9 @@
     <SystemBackdropElement x:FieldModifier="public" x:Name="VideoMica" IsHitTestVisible="False" Visibility="Collapsed"/>
     <ContentControl x:FieldModifier="public" x:Name="PlayerSlot" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
     <StackPanel x:FieldModifier="public" x:Name="PlaybackHeader" Orientation="Horizontal" Spacing="6" Margin="12" VerticalAlignment="Top" HorizontalAlignment="Left">
-    <Button x:FieldModifier="public" x:Name="ReturnButton" Tag="back" ToolTipService.ToolTip="返回列表" VerticalAlignment="Top" HorizontalAlignment="Left" Style="{StaticResource ToolButton}" Background="#99000000" Foreground="White"><FontIcon Glyph="&#xE72B;" FontSize="16"/></Button>
+    <Button x:FieldModifier="public" x:Name="ReturnButton" Tag="back" ToolTipService.ToolTip="返回列表" VerticalAlignment="Top" HorizontalAlignment="Left" Style="{StaticResource ToolButton}" Background="#99000000" Foreground="White"><StackPanel Orientation="Horizontal" Spacing="6">
+      <FontIcon Glyph="&#xE72B;" FontSize="16"/><TextBlock x:FieldModifier="public" x:Name="ReturnLabel" Text="返回"/>
+     </StackPanel></Button>
     <Button x:FieldModifier="public" x:Name="OpenSearch" ToolTipService.ToolTip="搜索" AutomationProperties.Name="搜索" Style="{StaticResource ToolButton}" Background="#99000000" Foreground="White" Visibility="Collapsed"><FontIcon Glyph="&#xE721;" FontSize="16"/></Button>
     <TextBlock x:FieldModifier="public" x:Name="OverlayListTitle" VerticalAlignment="Center" Foreground="White" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
     </StackPanel>

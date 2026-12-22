@@ -955,11 +955,7 @@ public sealed partial class MainWindow
         var list=ActivePage.GiftList;
         if (v.Live is not { } room || list.Tag is string id && id==room.RoomID) return;
         ResetGifts();
-        if(livePreviewOnly)
-        {
-            list.Header="隐身播放中，无法赠送礼物";
-            return;
-        }
+        if(livePreviewOnly)return;
         if(!signedIn)
         {
             list.Header=ActionButton("登录后查看礼物",()=>ShowLogin(false));

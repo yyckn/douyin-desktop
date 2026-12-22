@@ -84,33 +84,17 @@ public sealed partial class MainWindow
                 int index=items.IndexOf(card);
                 if(index<0 || current!=null)return;
                 if(preview && !HasLivePreview(video)){Toast("此卡片没有可用的预览流，未进入直播间");return;}
-                livePreviewOnly=preview;
-                OpenVideo(video,index);
+                OpenVideo(video,index,guest:preview);
             };
             menu.Items.Add(item);
         }
-        Choice("隐身播放（游客只读）",true);
+        Choice("游客模式",true);
         Choice("正常播放",false);
         menu.ShowAt(Tiles,args.GetPosition(Tiles));
     }
 
     void OpenOne(string id, bool live, bool comments = false)
     {
-        if(live && livePreviewOnly)
-        {
-            Run(async ()=>
-            {
-                var prompt=new ContentDialog{XamlRoot=Root.XamlRoot,Title="退出隐身播放？",
-                    Content="此链接没有预览流，需要打开直播间才能播放。",PrimaryButtonText="退出并打开",CloseButtonText="取消",
-                    DefaultButton=ContentDialogButton.Close};
-                if(await prompt.ShowAsync()==ContentDialogResult.Primary)
-                {
-                    livePreviewOnly=false;
-                    OpenOne(id,true,comments);
-                }
-            });
-            return;
-        }
         var token = pageToken.Token;
         Run(async () =>
         {
@@ -126,6 +110,7 @@ public sealed partial class MainWindow
     bool ShouldOpenThread(Video target)
     {
         if (target.Local || current == null || mini) return false;
+        if (page.Method=="Feed" && inner==null) return discussion!=null;
         if (target.Live != null) return current.Live != null && discussion != null;
         return current.Live == null ? discussion != null : videoCommentsOpen;
     }
@@ -149,7 +134,7 @@ public sealed partial class MainWindow
     }
 
     void OpenVideo(Video v, int index, BitmapImage? preview = null, int sideTab = 0, PlaybackPoint? resumePoint = null,
-        long? swipeRequestedAt = null)
+        long? swipeRequestedAt = null, bool? guest = null)
     {
         double startPosition = 0;
         if (swipeRequestedAt is long requestedAt) startPosition = SwipePosition(v, requestedAt);
@@ -159,6 +144,7 @@ public sealed partial class MainWindow
         else if (current is { Live:null, Local:false }) videoCommentsOpen = discussion != null;
         bool reopen = resumePoint == null ? ShouldOpenThread(v) : resumePoint.Tab >= 0 && !mini;
         StopWatching();
+        livePreviewOnly=v.Live!=null && (guest ?? FeedLive(index));
         videoToken = new();
         var ct = videoToken.Token;
         var trace=++playbackId;
@@ -203,7 +189,6 @@ public sealed partial class MainWindow
         bool needsLive=v.Live is { WebRID.Length: > 0, HLS.Length: 0, H264HLS.Length: 0, Streams.Length: 0 };
         if(v.Live!=null && livePreviewOnly)
         {
-            reopen=false;
             needsLive=!HasLivePreview(v);
         }
         if(needsDetail || needsLive)
@@ -214,7 +199,8 @@ public sealed partial class MainWindow
             if(needsLive && livePreviewOnly)
             {
                 player.EnablePreviewControls();
-                Toast("此直播没有可用的预览流，未进入直播间。可在更多操作中退出隐身播放。");
+                if(reopen) ShowThread(tab:0);
+                Toast("此直播没有预览流，点击进入直播间即可观看。");
                 return;
             }
             if(reopen)ShowThread(tab:sideTab,waitForLive:needsLive);
@@ -312,6 +298,9 @@ public sealed partial class MainWindow
         player?.Stop();
         if(playbackBlur!=null) playbackBlur.Source=null;
         current=null;
+        livePreviewOnly=false;
+        ToolTipService.SetToolTip(TitleBack,"返回");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(TitleBack,"返回");
     }
     void LeavePlayer()
     {
@@ -377,9 +366,26 @@ public sealed partial class MainWindow
             visible ? Windows.UI.Color.FromArgb(145,12,12,16) : Colors.Transparent;
     }
 
+    bool FeedLive(int index)=>page.Method=="Feed" && inner==null && index>=0;
+    bool ExitLiveFirst=>current?.Live!=null && FeedLive(selected) && !livePreviewOnly;
+    bool GuestFor(SwipePreview view, Video v)=>v.Live!=null &&
+        (ReferenceEquals(view,ActivePage) ? livePreviewOnly : FeedLive(selected));
+
+    string PlaybackBackLabel(bool leavingRoom)
+    {
+        if(leavingRoom)return "退出直播间";
+        if(PlaybackTitle.Length>0)
+            return (inner?.Tab ?? (page.Method=="Posts" ? 1 : 2)) switch
+            {
+                1=>"退出此作者的视频",2=>"退出合集",_=>"退出相关推荐"
+            };
+        if(AppWindow.Presenter.Kind==AppWindowPresenterKind.FullScreen)return "退出全屏";
+        return clean ? "退出窗口全屏" : "返回";
+    }
+
     void SizePlaybackTitle()
     {
-        var reserved = 24 + (ReturnButton.Visibility == Visibility.Visible ? 52 : 0)
+        var reserved = 24 + (ReturnButton.Visibility == Visibility.Visible ? ReturnButton.ActualWidth+8 : 0)
             + (OpenSearch.Visibility == Visibility.Visible ? 202 : 0);
         OverlayListTitle.MaxWidth = Math.Max(0, PlayerSlot.ActualWidth - reserved);
     }
@@ -416,7 +422,11 @@ public sealed partial class MainWindow
         OpenSearch.Visibility = Show(windowFull);
         OverlayListTitle.Text = listTitle;
         SizePlaybackTitle();
-        var returnLabel = PlaybackTitle.Length > 0 ? "退出当前列表" : full ? "退出全屏" : windowFull ? "退出窗口全屏" : "返回列表";
+        var returnLabel=PlaybackBackLabel(ExitLiveFirst);
+        ActivePage.ReturnLabel.Text=returnLabel;
+        ToolTipService.SetToolTip(TitleBack,ExitLiveFirst ? "退出直播间" : "返回");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(TitleBack,ExitLiveFirst ? "退出直播间" : "返回");
+        if(player!=null)player.EnterLive.Visibility=Show(!mini && current?.Live!=null && livePreviewOnly);
         ToolTipService.SetToolTip(ReturnButton, returnLabel);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ReturnButton, returnLabel);
         if (player != null)
@@ -623,7 +633,7 @@ public sealed partial class MainWindow
         view.Follow.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
         view.Options.Visibility = Show(!v.Local);
         view.DownloadButton.Visibility = Show(!live && !v.Local);
-        view.Created.Text = live ? livePreviewOnly ? "隐身播放 · 仅预览" : "直播中  " + v.Live!.Viewers : PublishedTime(v.Created);
+        view.Created.Text = live ? "直播中  " + v.Live!.Viewers : PublishedTime(v.Created);
         view.CaptionMix.Visibility=Show(v.Mix.ID.Length>0 && !live);
         view.CaptionMixText.Text="查看合集：" + v.Mix.Name;
         FormatCaption(view.Description,v);
@@ -748,6 +758,7 @@ public sealed partial class MainWindow
                     if (prefs.Record && signedIn && !v.Local && v.Live==null && !v.ID.StartsWith("replay:"))
                         Run(async ()=> {try {await Api.Call<bool>("Watched",new {v.ID,v.AuthorUID,v.AwemeType}); personal.Remove("History"); if(page.Method=="History") listExpires=0;}catch(ApiException){}});
                     break;
+                case "enterLive": SetLivePreview(v,false); break;
                 case "comments":
                     if (discussion == null) ShowThread(true);
                     else if (SideTabs.SelectedIndex > 0) SelectSideTab(0);
@@ -861,7 +872,7 @@ public sealed partial class MainWindow
                 bool muted=IsMutedAuthor(v);
                 Add(muted?"取消屏蔽该作者":"屏蔽该作者","muteAuthor",muted?"\uE890":"\uED1A");
             }
-            var preview=new ToggleMenuFlyoutItem{Text="隐身播放",IsChecked=livePreviewOnly};
+            var preview=new ToggleMenuFlyoutItem{Text="游客模式",IsChecked=livePreviewOnly};
             preview.Click+=(_,_)=>{if(current==v) SetLivePreview(v,preview.IsChecked);};
             menu.Items.Add(preview);
         }
