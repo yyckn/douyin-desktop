@@ -8,11 +8,10 @@ public sealed class CompactNavigationLabel : Microsoft.UI.Xaml.Data.IValueConver
 {
     public object Convert(object value,Type targetType,object parameter,string language) => value switch
     {
-        NavigationViewItem { Tag: "Notices" } => "消息",
-        NavigationViewItem { Tag: "WatchLater" } => "稍后",
-        NavigationViewItem { Tag: "History" } => "历史",
-        NavigationViewItem { Tag: "Update" } => "更新",
-        NavigationViewItem { Content: string label } => label,
+        "互动消息" => "消息",
+        "稍后再看" => "稍后",
+        "观看历史" => "历史",
+        string label => label,
         _ => ""
     };
 
@@ -49,6 +48,7 @@ public sealed partial class MainWindow
     private void ApplyNavigationStyle()
     {
         var stacked=prefs.StackedNavigation;
+        UpdateEntry.Content=stacked ? compactUpdateLabel : ClassicUpdateContent;
         trackClassicPane=false;
         var template=(ControlTemplate)Root.Resources["StackedNavigationItem"];
         // NavigationView tracks the selected indicator in the old template.

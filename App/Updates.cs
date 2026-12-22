@@ -48,8 +48,18 @@ public sealed partial class MainWindow
         RefreshUpdateDialog();
     }
 
+    string compactUpdateLabel="发现新版本";
     void RenderUpdateEntry(UpdateStage stage,int percent)
     {
+        compactUpdateLabel=stage switch
+        {
+            UpdateStage.Downloading=>$"下载{percent}%",
+            UpdateStage.Installing=>"安装中",
+            UpdateStage.Installed=>"重启更新",
+            UpdateStage.Failed=>"更新失败",
+            _=>"发现新版本"
+        };
+        if(prefs.StackedNavigation)UpdateEntry.Content=compactUpdateLabel;
         UpdateStatus.Text=stage switch
         {
             UpdateStage.Downloading=>"正在下载新版本",

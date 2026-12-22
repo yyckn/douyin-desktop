@@ -50,7 +50,7 @@
        <ContentPresenter x:Name="Icon" Content="{TemplateBinding Icon}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
       </Viewbox>
       <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center">
-       <TextBlock Text="{Binding RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource CompactNavigationLabel}}"
+       <TextBlock Text="{Binding Path=Content, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource CompactNavigationLabel}}"
                   FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
       </Viewbox>
      </StackPanel>
@@ -163,7 +163,7 @@
    <NavigationView.FooterMenuItems>
     <NavigationViewItem x:Name="UpdateEntry" Tag="Update" SelectsOnInvoked="False" Visibility="Collapsed" HorizontalContentAlignment="Stretch">
      <NavigationViewItem.Icon><FontIcon Glyph="&#xE895;"/></NavigationViewItem.Icon>
-     <Grid ColumnDefinitions="*,Auto">
+     <Grid x:Name="ClassicUpdateContent" ColumnDefinitions="*,Auto">
       <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
        <TextBlock x:Name="UpdateStatus" Text="发现新版本"/>
       </Viewbox>
