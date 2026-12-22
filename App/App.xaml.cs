@@ -39,6 +39,12 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         var launchArgs=Environment.GetCommandLineArgs();
+        // Run before single-instance activation: the old window may still be playing a video.
+        if (InstalledApp.HandleLaunch(launchArgs))
+        {
+            Exit();
+            return;
+        }
         if(launchArgs.Length==3 && launchArgs[1]=="--restart-after" && int.TryParse(launchArgs[2],out int previous))
         {
             try

@@ -31,6 +31,7 @@ VIAddVersionKey "LegalCopyright" "Copyright 2026 margbug01 (upstream). See NOTIC
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
+Var PreviousInstall
 
 Function .onInit
   ${IfNot} ${IsNativeAMD64}
@@ -50,9 +51,12 @@ Function .onInit
   SetRegView 32
   IfFileExists "$0\shared\Microsoft.NETCore.App\10.0.*" runtimeFound
   IfFileExists "$PROGRAMFILES64\dotnet\shared\Microsoft.NETCore.App\10.0.*" runtimeFound
-  MessageBox MB_ICONINFORMATION|MB_YESNO "首次启动需要 .NET 10 Runtime（x64）。安装可以继续，是否打开微软的运行时下载页面？" /SD IDNO IDNO runtimeFound
+  MessageBox MB_ICONINFORMATION|MB_YESNO "首次启动需要 .NET 10 Runtime（x64）。安装可以继续，是否打开微软的运行时下载页面？" /SD IDNO IDNO done
   ExecShell "open" "https://dotnet.microsoft.com/download/dotnet/10.0"
+  Return
   runtimeFound:
+  ReadRegStr $PreviousInstall HKCU "${UNINSTALL_KEY}" "InstallLocation"
+  done:
 FunctionEnd
 
 !macro RemoveOwnedLink LINK
@@ -199,6 +203,11 @@ Section "Install"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" ${SIZE_KIB}
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
+  ; Older clients also use this installer for silent, side-by-side upgrades.
+  ; Migrate existing pins before returning, without activating either window.
+  ${If} $PreviousInstall != ""
+    ExecWait '"$INSTDIR\MyDouyin.exe" --repair-taskbar' $0
+  ${EndIf}
 SectionEnd
 
 Section "Uninstall"
