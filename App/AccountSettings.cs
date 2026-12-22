@@ -340,20 +340,22 @@ public sealed partial class MainWindow
 
     void SettingsSectionChanged(SelectorBar sender,SelectorBarSelectionChangedEventArgs args)
     {
-        if(page.Method!="Settings" || page.Tab==1 || sender.SelectedItem==null) return;
+        if(page.Method!="Settings" || page.Tab!=0 || sender.SelectedItem==null) return;
         Settings();
     }
 
     void Settings()
     {
-        bool shortcuts=page.Tab==1;
-        SettingsHeader.Visibility=Show(!shortcuts);
-        ShortcutHeader.Visibility=Show(shortcuts);
+        bool secondary=page.Tab!=0;
+        SettingsHeader.Visibility=Show(!secondary);
+        ShortcutHeader.Visibility=Show(secondary);
+        ShortcutTitle.Text=page.Tab==2 ? "开发者选项" : "快捷键";
         SettingsList.Children.Clear();
-        SettingsList.Spacing=shortcuts ? 9 : 4;
+        SettingsList.Spacing=secondary ? 9 : 4;
         startPageBox=null;
         lastCheckHint=null;
-        if(shortcuts) Shortcuts();
+        if(page.Tab==1) Shortcuts();
+        else if(page.Tab==2) DeveloperSettings();
         else if(SettingsSelector.SelectedItem==PlaybackSection) PlaybackSettings();
         else if(SettingsSelector.SelectedItem==UpdatesSection) UpdateSettings();
         else if(SettingsSelector.SelectedItem==AboutSection) AboutSettings();
@@ -615,14 +617,38 @@ public sealed partial class MainWindow
             var txt = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"NOTICE"));
             await new ContentDialog{XamlRoot=Root.XamlRoot,Title="开源许可",Content=new ScrollViewer{MaxHeight=460,Content=new TextBlock{Text=txt,TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true}},CloseButtonText="关闭"}.ShowAsync();
         })));
-        SettingsRow("\uE946","抖音 Desktop",$"版本号 v{CurrentBuild}",aboutActions);
+        var version=new TextBlock{IsDoubleTapEnabled=false,HorizontalAlignment=HorizontalAlignment.Left};
+        long lastTap=0;
+        int taps=0;
+        version.Tapped+=(_,args)=>
+        {
+            args.Handled=true;
+            long now=Environment.TickCount64;
+            taps=now-lastTap<1000 ? taps+1 : 1;
+            lastTap=now;
+            if(taps==5) Navigate(page with { Tab=2 });
+        };
+        SettingsRow("\uE946","抖音 Desktop",$"版本号 v{CurrentBuild}",aboutActions,version);
+        SettingsList.Children.Add(ReleaseNotesSettings());
+    }
+
+    void DeveloperSettings()
+    {
         SettingsRow("\uE9D9","诊断日志","仅保存在本机，记录播放、评论和请求耗时及错误状态。保留最近约 4 MB。",ActionButton("打开日志文件夹",()=>Run(async ()=>
         {
             Directory.CreateDirectory(DiagnosticsLog.Folder);
             var folder=await Windows.Storage.StorageFolder.GetFolderFromPathAsync(DiagnosticsLog.Folder);
             if(!await Windows.System.Launcher.LaunchFolderAsync(folder)) Toast("无法打开日志文件夹");
         })));
-        SettingsList.Children.Add(ReleaseNotesSettings());
+        var status=new TextBlock();
+        var progress=new ProgressBar{Visibility=Visibility.Collapsed,Maximum=100};
+        var button=new Button{Content="开始测试"};
+        button.Click+=(_,_)=>{
+            if(updateDemo!=null) StopUpdateDemo();
+            else Run(()=>RunUpdateDemo(button,status,progress));
+        };
+        SettingsRow("\uE895","测试更新新版本",DemoHint,button,status);
+        SettingsList.Children.Add(progress);
     }
     Expander NavigationSettings()
     {

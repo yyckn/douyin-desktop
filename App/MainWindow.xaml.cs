@@ -596,6 +596,7 @@ public sealed partial class MainWindow : Window
         while (origins.TryPeek(out var stale) && stale.Depth > history.Count) origins.Pop();
         browseCursor = restore?.Cursor ?? (target.Method is "Posts" or "MixVideos" ? Guid.NewGuid().ToString("N") : "");
         LeavePlayer();
+        StopUpdateDemo();
         pageToken.Cancel();
         pageToken = new();
         CloseSearchView();
@@ -643,7 +644,7 @@ public sealed partial class MainWindow : Window
         if (target.Method == "Settings")
         {
             Settings();
-            if(settingsTransition) AnimateSettings(target.Tab==1);
+            if(settingsTransition) AnimateSettings(target.Tab!=0);
             return;
         }
         Tiles.Visibility=Show(target.Method is not ("Feed" or "SearchUsers"));
