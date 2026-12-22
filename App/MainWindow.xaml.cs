@@ -465,8 +465,9 @@ public sealed partial class MainWindow : Window
         Root.Loaded -= Ready;
         // An upgrade can reinstall the default tile manifest even when the user opted out.
         ApplyStartTile(prefs.FullStartTile);
-        Closed+=(_,_)=>updateLifetime.Cancel();
-        if(prefs.CheckUpdates) _=CheckRelease(false);
+        updateTimer.Tick+=(_,_)=>CheckAutomatically();
+        Closed+=(_,_)=>{updateTimer.Stop();updateLifetime.Cancel();};
+        ScheduleUpdateChecks();
         UpdateMinimumSize();
         LayoutHeader();
         Root.XamlRoot.Changed += (_,_) => { UpdateMinimumSize(); LayoutHeader(); };

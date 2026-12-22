@@ -581,7 +581,7 @@ public sealed partial class MainWindow
             prefs.CheckUpdates=x;
             silent.IsEnabled=x;
             if(!x) silent.IsOn=false;
-            else _=CheckRelease(false);
+            ScheduleUpdateChecks();
         }));
         var sourceBox=new ComboBox{ItemsSource=new[]{"CNB 国内镜像","Github Release"},
             SelectedIndex=prefs.UpdateSource==UpdateOrigin.Github?1:0,MinWidth=160};

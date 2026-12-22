@@ -21,6 +21,24 @@ public sealed partial class MainWindow
     int generation;
     readonly CancellationTokenSource updateLifetime=new();
 
+    readonly DispatcherTimer updateTimer=new(){Interval=TimeSpan.FromMinutes(60)};
+    bool checkingRelease;
+
+    void ScheduleUpdateChecks()
+    {
+        updateTimer.Stop();
+        if(!prefs.CheckUpdates || closing || installed!=null)return;
+        updateTimer.Start();
+        _=CheckRelease(false);
+    }
+
+    void CheckAutomatically()
+    {
+        if(!prefs.CheckUpdates || closing || checkingRelease || downloading || installed!=null ||
+            updateDialog!=null || updateDemo!=null || (pendingAutoUpdate && prefs.SilentUpdates))return;
+        _=CheckRelease(false);
+    }
+
     void UpdateChannelChanged()
     {
         if(downloading||installed!=null)return;
@@ -28,7 +46,7 @@ public sealed partial class MainWindow
         pendingAutoUpdate=false;
         available=null;
         UpdateEntry.Visibility=Visibility.Collapsed;
-        if(prefs.CheckUpdates) _=CheckRelease(false);
+        ScheduleUpdateChecks();
     }
 
     void StartPendingUpdate()
@@ -97,6 +115,7 @@ public sealed partial class MainWindow
         if(installed!=null || downloading){if(manual) await AskUpdate();return;}
         var token=updateLifetime.Token;
         int check=++generation;
+        checkingRelease=true;
         try
         {
             var best=await updates.Find(prefs.PreviewUpdates,prefs.UpdateSource,token);
@@ -123,6 +142,7 @@ public sealed partial class MainWindow
             }
         }
         catch(Exception ex){Debug.WriteLine(ex.Message);if(manual&&!closing&&check==generation)Toast("检查更新失败，请检查网络或更新源");}
+        finally{if(check==generation)checkingRelease=false;}
     }
 
     async Task AskUpdate()
@@ -204,6 +224,7 @@ public sealed partial class MainWindow
             if(setup.ExitCode!=0||!File.Exists(exe)||!Version.TryParse(FileVersionInfo.GetVersionInfo(exe).FileVersion,out var actual)||actual.ToString(3)!=update.Number.ToString(3))
                 throw new InvalidDataException("未能确认新版本安装成功");
             installed=exe;
+            updateTimer.Stop();
             ShowUpdateStatus(UpdateStage.Installed);
             UpdateProgress("安装完成，重启后生效",bytes,update.Size);
             UpdateBar.Title="已自动安装新版本，重启后生效";
