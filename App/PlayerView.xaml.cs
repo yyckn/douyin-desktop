@@ -234,6 +234,7 @@ public sealed partial class PlayerView : UserControl
     // ignored even when a rapid wheel gesture selects another item mid-open.
     private void ReleasePlayer()
     {
+        StopBuffer();
         ReleaseMpv();
         retry?.Cancel();
         retry?.Dispose();
@@ -314,6 +315,11 @@ public sealed partial class PlayerView : UserControl
                     }
                 }
                 UpdateResolutionLabel();
+                if (!LiveNow && !Album && current is {Local:false,ReplayAudioURLs.Length:0} && !uri.IsFile)
+                {
+                    _=OpenBuffered(uri,preferHls);
+                    return;
+                }
                 if (mpvSelected)
                 {
                     _=OpenMpv(uri,preferHls);

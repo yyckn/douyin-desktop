@@ -86,7 +86,11 @@ func (p *mediaProxy) videoRange(ctx context.Context, address string, start, end 
 		return nil, err
 	}
 	mediaHeaders(req)
-	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
+	if end < 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", start))
+	} else {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
+	}
 	if tag != "" {
 		req.Header.Set("If-Range", tag)
 	}
@@ -96,6 +100,7 @@ func (p *mediaProxy) videoRange(ctx context.Context, address string, start, end 
 // ServeContent handles HEAD, byte ranges and seeks. Open a CDN connection
 // only for bytes that the local prefix does not already contain.
 type prefixReader struct {
+	buffer *vodBuffer
 	*videoPrefix
 	proxy   *mediaProxy
 	ctx     context.Context
@@ -138,6 +143,13 @@ func (r *prefixReader) Read(b []byte) (int, error) {
 		n := copy(b, r.data[r.offset:])
 		r.offset += int64(n)
 		return n, nil
+	}
+	if r.buffer != nil && r.tail == nil {
+		n, err := r.buffer.read(r.ctx, r.offset, b)
+		if n > 0 || err != nil {
+			r.offset += int64(n)
+			return n, err
+		}
 	}
 	if r.tail == nil {
 		if r.flush != nil {

@@ -23,6 +23,7 @@ type mediaProxy struct {
 	order    []string
 	client   *http.Client
 	prefixes map[string]*videoPrefix
+	buffers  map[string]*vodBuffer
 }
 
 func allowedMedia(u *url.URL) bool {
@@ -70,6 +71,9 @@ func (p *mediaProxy) register(address string) (string, error) {
 	p.routes[key] = address
 	p.order = append(p.order, key)
 	if len(p.order) > 64 {
+		for p.buffers[p.order[0]] != nil && len(p.buffers) < len(p.order) {
+			p.order = append(p.order[1:], p.order[0])
+		}
 		delete(p.routes, p.order[0])
 		p.order = p.order[1:]
 	}
@@ -85,14 +89,27 @@ func (p *mediaProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.mu.RLock()
 	address := p.routes[r.URL.Path]
 	prefix := p.prefixes[address]
+	buffer := p.buffers[r.URL.Path]
 	host := p.host
 	p.mu.RUnlock()
 	if r.Host != host || address == "" || r.Method != "GET" && r.Method != "HEAD" {
 		http.NotFound(w, r)
 		return
 	}
-	if prefix != nil && time.Now().Before(prefix.expires) {
-		reader := &prefixReader{videoPrefix: prefix, proxy: p, ctx: r.Context(), address: address}
+	if buffer != nil {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-buffer.ready:
+			if buffer.meta != nil {
+				prefix = buffer.meta
+			} else {
+				buffer = nil
+			}
+		}
+	}
+	if prefix != nil && (buffer != nil || time.Now().Before(prefix.expires)) {
+		reader := &prefixReader{buffer: buffer, videoPrefix: prefix, proxy: p, ctx: r.Context(), address: address}
 		defer reader.closeTail()
 		if f, ok := w.(http.Flusher); ok {
 			reader.flush = f.Flush

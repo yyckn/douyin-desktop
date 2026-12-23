@@ -46,6 +46,10 @@ func (s *server) dispatch(ctx context.Context, method string, a args) (any, erro
 	case "logout":
 		s.reset()
 		return done(c.Logout())
+	case "buffervideo":
+		return s.proxy.startBuffer(a.URL)
+	case "bufferstatus":
+		return s.proxy.bufferStatus(a.URL, a.On), nil
 	case "mediaproxy":
 		return s.proxy.register(a.URL)
 	case "prefetchvideo":

@@ -155,6 +155,8 @@
             </Grid>
             <Grid x:Name="Track" Grid.Row="1" Height="32" Background="Transparent" Margin="8,0"
                   PointerExited="TrackExited" SizeChanged="TrackSized">
+                <Border x:Name="BufferTrack" Width="0" Height="4" CornerRadius="2" HorizontalAlignment="Left"
+                        VerticalAlignment="Center" Background="#A6FFFFFF" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
                 <Slider x:Name="SeekSlider" AutomationProperties.Name="播放进度" Minimum="0" Maximum="1"
                         StepFrequency="0.01" SmallChange="1" LargeChange="5" IsThumbToolTipEnabled="False"
                         AllowFocusOnInteraction="False" Loaded="SeekSliderLoaded"/>

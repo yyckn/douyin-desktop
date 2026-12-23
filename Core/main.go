@@ -66,6 +66,7 @@ func main() {
 		os.Exit(1)
 	}
 	s := newServer(client, os.Stdout)
+	defer s.proxy.clearBuffers()
 	s.serve(os.Stdin)
 }
 
@@ -295,6 +296,7 @@ func verificationPassed(raw []byte) bool {
 }
 
 func (s *server) reset() {
+	s.proxy.clearBuffers()
 	s.proxy.mu.Lock()
 	s.proxy.prefixes = nil
 	s.proxy.mu.Unlock()

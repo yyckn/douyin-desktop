@@ -71,6 +71,7 @@ public sealed partial class PlayerView
             template.FindName("HorizontalThumb") is Thumb thumb)
         {
             thumbInset=thumb.Width/2;
+            DrawBuffer();
             HeatCurve.Margin = new(Track.Margin.Left+thumbInset,0,Track.Margin.Right+thumbInset,HeatCurve.Margin.Bottom);
             RedrawChapters();
         }
@@ -142,6 +143,7 @@ public sealed partial class PlayerView
 
     private void TrackSized(object sender, SizeChangedEventArgs args)
     {
+        DrawBuffer();
         RedrawChapters();
         Progress();
     }
