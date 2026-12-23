@@ -10,9 +10,8 @@ public sealed partial class PlayerView
 
     private void DrawBuffer()
     {
-        var width=Math.Max(0,Track.ActualWidth-2*thumbInset);
-        BufferTrack.Margin=new(thumbInset,0,0,0);
-        BufferTrack.Width=width*bufferedFraction;
+        // The painted rail spans the full control; only the thumb center is inset.
+        BufferTrack.Width=Track.ActualWidth*bufferedFraction;
     }
 
     private static async Task DropBuffer(string url)

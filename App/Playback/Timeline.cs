@@ -72,7 +72,7 @@ public sealed partial class PlayerView
         {
             thumbInset=thumb.Width/2;
             DrawBuffer();
-            HeatCurve.Margin = new(Track.Margin.Left+thumbInset,0,Track.Margin.Right+thumbInset,HeatCurve.Margin.Bottom);
+            HeatCurve.Margin = new(Track.Margin.Left,0,Track.Margin.Right,HeatCurve.Margin.Bottom);
             RedrawChapters();
         }
     }
