@@ -857,14 +857,14 @@ public sealed partial class MainWindow
     }
     void AddDownloads(MenuFlyout menu, Video v, bool contextMenu=false)
     {
-        AddVideoAction(menu,v,v.Album==null?"下载视频":"下载图片","download","\uE896");
+        AddVideoAction(menu,v,v.Album==null?"下载视频":contextMenu?"下载全部图片":"下载图片","download","\uE896");
         if (v.Album==null) AddFrameAction(menu);
         else if (contextMenu)
         {
             int index=player?.VisiblePhotoIndex() ?? -1;
             var save=new MenuFlyoutItem
             {
-                Text="保存此图片", Icon=new FontIcon{Glyph="\uE74E"},
+                Text="下载此图片", Icon=new FontIcon{Glyph="\uE74E"},
                 IsEnabled=(uint)index<v.Album.Photos.Length
             };
             save.Click+=(_,_)=>{if(current==v) LocalAction("download",index);};

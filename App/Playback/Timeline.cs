@@ -91,6 +91,7 @@ public sealed partial class PlayerView
         });
     }
 
+    private int lastAlbumSegment=-1;
     private void Progress(double? overrideTime = null)
     {
         if ((dragging || seekPending) && overrideTime==null) return;
@@ -103,6 +104,7 @@ public sealed partial class PlayerView
             int count=current!.Album!.Photos.Length;
             if (AlbumTrack.Children.Count!=count)
             {
+                lastAlbumSegment=-1;
                 AlbumTrack.Children.Clear();
                 AlbumTrack.ColumnDefinitions.Clear();
                 for(int i=0;i<count;i++)
@@ -115,12 +117,13 @@ public sealed partial class PlayerView
             }
             AlbumTrack.ColumnSpacing=Math.Min(4,Track.ActualWidth/(count*4));
             int active=Math.Min(count-1,(int)(seconds/PhotoSeconds));
-            for(int i=0;i<count;i++)
+            for(int i=Math.Min(active,lastAlbumSegment)+1;i<=Math.Max(active,lastAlbumSegment);i++)
             {
                 var part=(ProgressBar)AlbumTrack.Children[i];
                 var value=i<=active ? 1 : 0;
                 if (part.Value!=value) part.Value=value;
             }
+            lastAlbumSegment=active;
         }
         else if (!LiveNow)
         {

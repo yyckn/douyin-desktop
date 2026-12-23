@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
@@ -14,6 +15,7 @@ public sealed partial class PlayerView
         internal readonly TranslateTransform Offset = new();
         internal readonly Image View;
         internal bool Ready, TriedFallback, Failed;
+        internal readonly CancellationTokenSource Lifetime = new();
 
         internal PhotoFrame(Stretch stretch)
         {
@@ -24,6 +26,9 @@ public sealed partial class PlayerView
     private readonly Dictionary<int, PhotoFrame> photoFrames = [];
     private int visiblePhoto = -1, pendingDirection;
     private Storyboard? photoSlide;
+    private AlbumBuffer? albumBuffer;
+    private int photoDirection=1;
+    private long lastPhotoChange;
 
     internal int VisiblePhotoIndex()
     {
@@ -63,13 +68,48 @@ public sealed partial class PlayerView
         view.ImageOpened += PhotoOpened;
         view.ImageFailed += PhotoFailed;
         PhotoStrip.Children.Add(view);
+        if(albumBuffer!=null) _=DecodePhoto(albumBuffer,index,frame,item);
+        else UsePhotoUrl(frame,item);
+    }
+
+    private async Task DecodePhoto(AlbumBuffer cache,int index,PhotoFrame frame,Photo item)
+    {
+        var token=frame.Lifetime.Token;
+        try
+        {
+            var bytes=await cache.Read(index,token);
+            if(token.IsCancellationRequested)return;
+            if(bytes!=null)
+            {
+                using var stream=new MemoryStream(bytes,false).AsRandomAccessStream();
+                var source=new BitmapImage();
+                if(Math.Max(item.W,item.H)>2560)
+                {
+                    if(item.W>item.H)source.DecodePixelWidth=2560;
+                    else source.DecodePixelHeight=2560;
+                }
+                frame.View.Source=source;
+                await source.SetSourceAsync(stream).AsTask(token);
+                if(!token.IsCancellationRequested && source.PixelWidth>0) MarkPhotoReady(frame.View);
+                return;
+            }
+        }
+        catch(Exception) { /* Fall back to the normal URL loader if the cache or decoder fails. */ }
+        if(!token.IsCancellationRequested)UsePhotoUrl(frame,item);
+    }
+
+    private void UsePhotoUrl(PhotoFrame frame,Photo item)
+    {
+        var view=frame.View;
         var source = Bitmap(item.URL);
         frame.TriedFallback = source == null;
         view.Source = source ?? Bitmap(item.FallbackURL);
         if (view.Source == null) frame.Failed = true;
     }
 
-    private void PhotoOpened(object sender, RoutedEventArgs args)
+    private void PhotoOpened(object sender, RoutedEventArgs args) => MarkPhotoReady(sender);
+
+    private void MarkPhotoReady(object sender)
     {
         if (sender is not Image { Tag: int index } view || !photoFrames.TryGetValue(index, out var frame)
             || frame.View != view || frame.Ready) return;
@@ -95,6 +135,8 @@ public sealed partial class PlayerView
     private void RemovePhoto(int index)
     {
         if (!photoFrames.Remove(index, out var frame)) return;
+        frame.Lifetime.Cancel();
+        frame.Lifetime.Dispose();
         frame.View.ImageOpened -= PhotoOpened;
         frame.View.ImageFailed -= PhotoFailed;
         PhotoStrip.Children.Remove(frame.View);
@@ -103,16 +145,26 @@ public sealed partial class PlayerView
 
     private void CachePhotos()
     {
-        int before = NeighborPhoto(-1), after = NeighborPhoto(1);
-        foreach (int index in photoFrames.Keys.ToArray())
-        {
-            if (index == photo || index == visiblePhoto || index == before || index == after) continue;
-            RemovePhoto(index);
-        }
+        var photos=current!.Album!.Photos;
+        int count=photos.Length;
+        albumBuffer?.Focus(photo,photoDirection);
+        // Bound the decoded window by pixel cost, not the size of the album.
+        var keep=new HashSet<int>{photo};
+        if(visiblePhoto>=0)keep.Add(visiblePhoto);
         LoadPhoto(photo);
-        if (dragging) return;
-        LoadPhoto(after);
-        LoadPhoto(before);
+        long budget=96L<<20;
+        for(int n=1;n<count && n<=16;n++)
+        {
+            int delta=n%2==0 ? -n/2 : (n+1)/2;
+            int index=(photo+count+delta*photoDirection)%count;
+            var item=photos[index];
+            budget-=item.W>0 && item.H>0 ? 4L*item.W*item.H : 8L<<20;
+            if(n>2 && (budget<0 || albumBuffer==null))break;
+            keep.Add(index);
+            LoadPhoto(index);
+        }
+        foreach(int index in photoFrames.Keys.ToArray())
+            if(!keep.Contains(index))RemovePhoto(index);
     }
 
     private void ShowPhoto(int index, int direction = 0)
@@ -127,9 +179,17 @@ public sealed partial class PlayerView
             }
             return;
         }
+        if(photo<0 && album.Photos.Length>1 && !current.Local)
+        {
+            try { albumBuffer=new AlbumBuffer(album.Photos); }
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) { }
+        }
+        bool rapid=photo>=0 && Now-lastPhotoChange<250;
+        if(photo>=0)lastPhotoChange=Now;
+        photoDirection=direction!=0 ? Math.Sign(direction) : index<photo ? -1 : 1;
         if (photoSlide != null) ResetPhotoSlide();
         CloseMotion();
-        pendingDirection = CanSlide && !freeMove && visiblePhoto == photo && photo >= 0 ? direction : 0;
+        pendingDirection = !rapid && CanSlide && !freeMove && visiblePhoto == photo && photo >= 0 ? direction : 0;
         photo = index;
         PhotoIndex.Text = $"{index + 1} / {album.Photos.Length}";
         CachePhotos();
@@ -190,6 +250,9 @@ public sealed partial class PlayerView
         visiblePhoto = -1;
         PhotoOffset.X = 0;
         foreach (int index in photoFrames.Keys.ToArray()) RemovePhoto(index);
+        albumBuffer?.Dispose();
+        albumBuffer=null;
+        lastPhotoChange=0;
     }
 
     private void PlaceNeighbor(int index, int direction)
