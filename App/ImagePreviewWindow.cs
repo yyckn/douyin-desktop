@@ -27,7 +27,6 @@ internal sealed class ImagePreviewWindow : Window
     private readonly CompositeTransform transform = new();
     private readonly TextBlock counter = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new(12, 0, 0, 0) };
     private readonly TextBlock status = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-    private readonly Button save, copy;
     private readonly TextBlock feedback = new() { Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
     private readonly Border notice = new()
     {
@@ -37,7 +36,13 @@ internal sealed class ImagePreviewWindow : Window
         Visibility = Visibility.Collapsed, IsHitTestVisible = false
     };
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(1400) };
-    private readonly StackPanel tools = new() { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, Margin = new(6) };
+    private readonly CommandBar tools = new()
+    {
+        ClosedDisplayMode = AppBarClosedDisplayMode.Compact,
+        DefaultLabelPosition = CommandBarDefaultLabelPosition.Right,
+        OverflowButtonVisibility = CommandBarOverflowButtonVisibility.Auto,
+        IsDynamicOverflowEnabled = true
+    };
     private readonly Button previous, next;
     private CommentPic[] pictures = [];
     private CancellationTokenSource? loading;
@@ -59,8 +64,8 @@ internal sealed class ImagePreviewWindow : Window
         AppWindow.MoveAndResize(new(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
         root.RequestedTheme = theme;
         root.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new());
         root.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new());
         SystemBackdrop = new MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
         var title = new StackPanel { Height = 32, Orientation = Orientation.Horizontal, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
@@ -69,10 +74,10 @@ internal sealed class ImagePreviewWindow : Window
         root.Children.Add(title);
         notice.Child = feedback;
         timer.Tick += (_, _) => HideNotice();
-        tools.Children.Add(save = Tool(Symbol.Save, "保存", async () => await SaveCurrent()));
-        tools.Children.Add(copy = Tool(Symbol.Copy, "复制", async () => await CopyCurrent()));
+        tools.PrimaryCommands.Add(Command(Symbol.Save, "保存", async () => await SaveCurrent()));
+        tools.PrimaryCommands.Add(Command(Symbol.Copy, "复制", async () => await CopyCurrent()));
 
-        Grid.SetRow(viewport, 1);
+        Grid.SetRow(viewport, 2);
         viewport.Clip = clip;
         viewport.Children.Add(image);
         image.RenderTransform = transform;
@@ -103,32 +108,29 @@ internal sealed class ImagePreviewWindow : Window
         };
         viewport.DoubleTapped += (_, _) => SetFit(!fitMode);
         root.Children.Add(viewport);
-        Grid.SetRow(status, 1);
+        Grid.SetRow(status, 2);
         root.Children.Add(status);
-        previous = Tool(Symbol.Back, "上一张", () => Move(-1), false);
-        next = Tool(Symbol.Forward, "下一张", () => Move(1), false);
+        previous = Tool(Symbol.Back, "上一张", () => Move(-1));
+        next = Tool(Symbol.Forward, "下一张", () => Move(1));
         previous.HorizontalAlignment = HorizontalAlignment.Left;
         next.HorizontalAlignment = HorizontalAlignment.Right;
         foreach (var button in new[] { previous, next })
         {
             button.Margin = new(10);
-            Grid.SetRow(button, 1);
+            Grid.SetRow(button, 2);
             root.Children.Add(button);
         }
-        tools.Children.Add(Tool(Symbol.ZoomOut, "缩小", () => Zoom(.8)));
-        tools.Children.Add(Tool(Symbol.ZoomIn, "放大", () => Zoom(1.25)));
-        tools.Children.Add(Tool(Symbol.FullScreen, "铺满窗口", () => SetFit(true)));
-        tools.Children.Add(Tool(Symbol.View, "原图大小", () => SetFit(false)));
-        Grid.SetRow(tools, 2);
+        tools.PrimaryCommands.Add(new AppBarSeparator());
+        tools.PrimaryCommands.Add(Command(Symbol.ZoomOut, "缩小", () => Zoom(.8)));
+        tools.PrimaryCommands.Add(Command(Symbol.ZoomIn, "放大", () => Zoom(1.25)));
+        tools.PrimaryCommands.Add(Command(Symbol.FullScreen, "铺满窗口", () => SetFit(true)));
+        tools.PrimaryCommands.Add(Command(Symbol.View, "原图大小", () => SetFit(false)));
+        Grid.SetRow(tools, 1);
         root.Children.Add(tools);
-        Grid.SetRow(notice, 1);
+        Grid.SetRow(notice, 2);
         root.Children.Add(notice);
-        root.SizeChanged += (_, e) =>
-        {
-            foreach (var button in tools.Children.OfType<Button>())
-                if (button.Content is StackPanel p)
-                    p.Children[1].Visibility = e.NewSize.Width < 560 ? Visibility.Collapsed : Visibility.Visible;
-        };
+        root.SizeChanged += (_, e) => tools.DefaultLabelPosition = e.NewSize.Width < 600
+            ? CommandBarDefaultLabelPosition.Collapsed : CommandBarDefaultLabelPosition.Right;
         root.PreviewKeyDown += KeyDown;
         Content = root;
         SetTitleBar(title);
@@ -173,12 +175,17 @@ internal sealed class ImagePreviewWindow : Window
         timer.Start();
     }
 
-    private static Button Tool(Symbol symbol, string label, Action action, bool showLabel = true)
+    private static AppBarButton Command(Symbol symbol, string label, Action action)
     {
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        content.Children.Add(new SymbolIcon(symbol));
-        if (showLabel) content.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 });
-        var button = new Button { Content = content, MinWidth = 40, Height = 36, Padding = new(8, 4, 8, 4) };
+        var button = new AppBarButton { Icon = new SymbolIcon(symbol), Label = label };
+        ToolTipService.SetToolTip(button, label);
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    private static Button Tool(Symbol symbol, string label, Action action)
+    {
+        var button = new Button { Content = new SymbolIcon(symbol), MinWidth = 40, Height = 36, Padding = new(8, 4, 8, 4) };
         ToolTipService.SetToolTip(button, label);
         AutomationProperties.SetName(button, label);
         button.Click += (_, _) => action();
@@ -213,7 +220,7 @@ internal sealed class ImagePreviewWindow : Window
             bool multiple = pictures.Length > 1;
             counter.Text = multiple ? $"{index + 1} / {pictures.Length}" : "";
             previous.Visibility = next.Visibility = multiple ? Visibility.Visible : Visibility.Collapsed;
-            save.IsEnabled = copy.IsEnabled = tools.IsHitTestVisible = false;
+            tools.IsEnabled = false;
             status.Text = "正在加载图片…";
             image.Source = null;
             bytes = null;
@@ -240,7 +247,7 @@ internal sealed class ImagePreviewWindow : Window
                     image.Width = bitmap.PixelWidth / dpi;
                     image.Height = bitmap.PixelHeight / dpi;
                     status.Text = "";
-                    save.IsEnabled = copy.IsEnabled = tools.IsHitTestVisible = true;
+                    tools.IsEnabled = true;
                     SetFit(true, false);
                     return;
                 }
