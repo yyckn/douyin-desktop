@@ -25,6 +25,22 @@ public sealed partial class PlayerView
     private int visiblePhoto = -1, pendingDirection;
     private Storyboard? photoSlide;
 
+    internal int VisiblePhotoIndex()
+    {
+        // During a transition use the decoded frame closest to the viewport center.
+        int index = visiblePhoto;
+        double distance = Math.Abs(PhotoOffset.X);
+        foreach (var (key, frame) in photoFrames)
+        {
+            if (!frame.Ready || frame.View.Opacity == 0) continue;
+            double offset = Math.Abs(frame.Offset.X + PhotoOffset.X);
+            if (offset >= distance) continue;
+            index = key;
+            distance = offset;
+        }
+        return index;
+    }
+
     private int NeighborPhoto(int direction)
     {
         int count = current!.Album!.Photos.Length;

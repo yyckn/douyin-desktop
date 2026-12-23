@@ -44,7 +44,7 @@ public sealed partial class MainWindow
         },ct);
     }
 
-    void LocalAction(string action) => Run(async () =>
+    void LocalAction(string action,int? photoIndex=null) => Run(async () =>
     {
         if (action=="folder")
         {
@@ -59,13 +59,14 @@ public sealed partial class MainWindow
         if (action is ("download" or "coverDownload" or "audioDownload") && !v.Local && v.Live==null)
         {
             string key=action switch { "coverDownload"=>v.ID+":cover", "audioDownload"=>v.ID+":audio", _=>v.ID };
+            if(photoIndex is int i) key+=$":photo:{i}";
             if (jobs.Values.FirstOrDefault(x=>x.VideoId==key) is { } existing)
             {
                 existing.Show();
                 return;
             }
             if (!downloads.Add(key)) return;
-            try { await Download(v,key,action); }
+            try { await Download(v,key,action,photoIndex); }
             finally { downloads.Remove(key); }
             return;
         }
@@ -103,7 +104,7 @@ public sealed partial class MainWindow
         menu.ShowAt(Options);
     });
 
-    async Task Download(Video v,string key,string action)
+    async Task Download(Video v,string key,string action,int? photoIndex)
     {
         bool audio=action=="audioDownload";
         string audioSource=v.Album?.MusicURL ?? v.ReplayAudioURLs.FirstOrDefault(s=>!string.IsNullOrWhiteSpace(s)) ?? v.PlayURL;
@@ -114,7 +115,7 @@ public sealed partial class MainWindow
         if (name.Length>64) name=name[..64].TrimEnd();
         if (name.Length>0 && char.IsHighSurrogate(name[^1])) name=name[..^1];
         name+=" "+string.Concat(v.ID.Where(char.IsDigit));
-        bool group=v.Album!=null && action=="download";
+        bool group=v.Album!=null && action=="download" && photoIndex==null;
         if(group)
         {
             name=string.Join("_",v.Desc.Split(Path.GetInvalidFileNameChars())).Trim(' ','.');
@@ -133,12 +134,15 @@ public sealed partial class MainWindow
         }
         else if (v.Album is { } album)
         {
-            int index=0;
-            foreach (var photo in album.Photos)
+            int start=photoIndex ?? 0;
+            if((uint)start>=album.Photos.Length)return;
+            int end=group ? album.Photos.Length : start+1;
+            for(int index=start;index<end;index++)
             {
+                var photo=album.Photos[index];
                 string url=photo.DownloadURL!=""?photo.DownloadURL:photo.FallbackURL!=""?photo.FallbackURL:photo.URL;
-                job.Files.Add((url,$"{++index:000}"+(url.Contains("webp")?".webp":".jpg")));
-
+                string suffix=group ? $"{index+1:000}" : $"_{index+1:000}";
+                job.Files.Add((url,suffix+(url.Contains("webp")?".webp":".jpg")));
             }
         }
         else job.Files.Add((v.PlayURL,".mp4"));
