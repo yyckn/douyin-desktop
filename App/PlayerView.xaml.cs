@@ -159,13 +159,20 @@ public sealed partial class PlayerView : UserControl
     private string selectedResolution="智能";
     private string ResolutionLabel(string choice, int index, bool toolbar=false)
     {
-        if (choice is not ("智能" or "最高")) return choice;
-        // A decoded frame reports dimensions only. Live definitions also carry the bitrate tier.
+        if (choice is not ("智能" or "最高"))
+        {
+            // Keep resolution/bitrate keys for selection; the room supplies the display tier.
+            if (!LiveNow || index<=0 || index>liveVariants.Length) return choice;
+            var tier=liveVariants[index-1].Name.Trim();
+            var size=BaseLiveLabel(choice);
+            if (tier.Length==0 || tier==size) return choice;
+            return size.StartsWith("线路 ") ? tier : $"{tier}({size})";
+        }
         var actual = LiveNow && choice=="最高" && index>0 ? definitions[index].Name
             : index==quality ? decodedLabel : null;
         actual ??= index==0 ? smartLabel : definitions[index].Name;
         if (string.IsNullOrEmpty(actual) || actual==choice || actual=="智能" || actual.StartsWith("线路 ")) return choice;
-        if (LiveNow && choice=="智能") actual=BaseLiveLabel(actual);
+        if (LiveNow) return $"{choice}({BaseLiveLabel(actual)})";
         return toolbar ? $"{choice}({actual})" : $"{choice}（{actual}）";
     }
 
