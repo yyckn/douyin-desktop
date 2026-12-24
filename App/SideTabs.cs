@@ -312,13 +312,7 @@ public sealed partial class MainWindow
             button.Click += (_,_) => EnterList(source, video);
         }
         if (works && video.Pinned)
-            cover.Children.Add(new Border
-            {
-                HorizontalAlignment=HorizontalAlignment.Left, VerticalAlignment=VerticalAlignment.Top,
-                Margin=new(4), Padding=new(5,1,5,2), CornerRadius=new(4),
-                Background=new SolidColorBrush(Windows.UI.Color.FromArgb(240,224,39,77)),
-                Child=new TextBlock { Text="置顶", FontSize=12, Foreground=new SolidColorBrush(Colors.White) }
-            });
+            cover.Children.Add((Border)((DataTemplate)Application.Current.Resources["PinnedVideoBadge"]).LoadContent());
         return button;
     }
 

@@ -7,6 +7,16 @@
    <ResourceDictionary.MergedDictionaries>
     <controls:XamlControlsResources/>
    </ResourceDictionary.MergedDictionaries>
+   <DataTemplate x:Key="PinnedVideoBadge">
+    <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4" Padding="5,1,5,2"
+            CornerRadius="4" Background="{ThemeResource AccentFillColorDefaultBrush}">
+     <StackPanel Orientation="Horizontal" Spacing="3">
+      <FontIcon Glyph="&#xE718;" FontSize="11" VerticalAlignment="Center"
+                Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
+      <TextBlock Text="置顶" FontSize="12" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
+     </StackPanel>
+    </Border>
+   </DataTemplate>
    <Style x:Key="ToolButton" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
     <Setter Property="Padding" Value="9"/>
     <Setter Property="MinWidth" Value="36"/>
