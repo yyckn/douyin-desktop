@@ -596,7 +596,7 @@ public sealed partial class MainWindow
                 paragraph.Inlines.Add(new TextRun { Text = label });
                 continue;
             }
-            var item = AccentLink(bold: link.Kind != 1);
+            var item = AccentLink(bold: false);
             item.Inlines.Add(new TextRun { Text = label });
             item.Click += (_, _) =>
             {
@@ -604,6 +604,17 @@ public sealed partial class MainWindow
                 else Run(() => Search(link.Target));
             };
             paragraph.Inlines.Add(item);
+            if (link.Kind == 4)
+            {
+                var icon = new FontIcon
+                {
+                    Glyph="\uE721", FontSize=10, Margin=new(1,0,2,0),
+                    RenderTransform=new TranslateTransform { Y=-4 },
+                    Foreground=(Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"]
+                };
+                icon.Tapped += (_,e) => { e.Handled=true; Run(() => Search(link.Target)); };
+                paragraph.Inlines.Add(new InlineUIContainer { Child=icon });
+            }
         }
         Plain(raw.Length);
         return text;

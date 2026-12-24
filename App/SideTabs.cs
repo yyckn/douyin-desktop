@@ -182,6 +182,36 @@ public sealed partial class MainWindow
             button.Click += (_,_) => Run(More);
             return button;
         }
+        FrameworkElement AuthorPageEnd()
+        {
+            var end = new Border { Height=12 };
+            ScrollViewer? viewer = null;
+            void CheckEnd()
+            {
+                if (ct.IsCancellationRequested || !ReferenceEquals(list.Footer, end) || !end.IsLoaded ||
+                    viewer is not { ViewportHeight: > 1 } || list.ActualHeight <= 0) return;
+                if (viewer.ScrollableHeight - viewer.VerticalOffset <= 160)
+                    Run(More);
+            }
+            void Scrolled(object? sender, ScrollViewerViewChangedEventArgs e) => CheckEnd();
+            void Resized(object sender, SizeChangedEventArgs e) => CheckEnd();
+            end.Loaded += (_,_) =>
+            {
+                if (FindScrollViewer(list) is not { } scroll) return;
+                viewer = scroll;
+                scroll.ViewChanged += Scrolled;
+                scroll.SizeChanged += Resized;
+                list.DispatcherQueue.TryEnqueue(() => CheckEnd());
+            };
+            end.Unloaded += (_,_) =>
+            {
+                if (viewer == null) return;
+                viewer.ViewChanged -= Scrolled;
+                viewer.SizeChanged -= Resized;
+                viewer = null;
+            };
+            return end;
+        }
         async Task More()
         {
             ct.ThrowIfCancellationRequested();
@@ -198,7 +228,7 @@ public sealed partial class MainWindow
                 foreach (var video in source.Videos.Skip(seenIds.Count)) Append(video);
                 if (inner == source) { UpdateNavigationButtons(); WarmNeighbors(); }
                 pageIndex++;
-                list.Footer = source.More ? Pager("加载更多") :
+                list.Footer = source.More ? (works ? AuthorPageEnd() : Pager("加载更多")) :
                     new TextBlock { Text=works?"暂时没有更多作品":list==SideMix?"暂无更多合集作品":"暂时没有更多推荐", Opacity=.65, Margin=new(0,10,0,10),
                                     HorizontalAlignment=HorizontalAlignment.Center };
             }
@@ -281,6 +311,14 @@ public sealed partial class MainWindow
             if (works || card.Badge.Length>0) cover.Children.Add(badge);
             button.Click += (_,_) => EnterList(source, video);
         }
+        if (works && video.Pinned)
+            cover.Children.Add(new Border
+            {
+                HorizontalAlignment=HorizontalAlignment.Left, VerticalAlignment=VerticalAlignment.Top,
+                Margin=new(4), Padding=new(5,1,5,2), CornerRadius=new(4),
+                Background=new SolidColorBrush(Windows.UI.Color.FromArgb(240,224,39,77)),
+                Child=new TextBlock { Text="置顶", FontSize=12, Foreground=new SolidColorBrush(Colors.White) }
+            });
         return button;
     }
 
