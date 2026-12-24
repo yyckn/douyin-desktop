@@ -1214,6 +1214,12 @@ public sealed partial class MainWindow
                     }
                 }
             }
+            catch(ApiException ex) when (IsOffAir(ex))
+            {
+                if (!ct.IsCancellationRequested && current is { } video && video.Live==room)
+                    Run(() => AdvanceEndedLive(video,videoToken.Token));
+                return;
+            }
             catch(ApiException ex) when (!ex.Verify && room.RoomID.Length>0) { }
         }
         int failures = 0;

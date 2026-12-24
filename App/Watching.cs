@@ -234,6 +234,11 @@ public sealed partial class MainWindow
                     current = v;
                     RenderInfo(v);
                 }
+                catch (ApiException ex) when (IsOffAir(ex))
+                {
+                    await AdvanceEndedLive(v,ct);
+                    return;
+                }
                 catch
                 {
                     if(!ct.IsCancellationRequested)LeavePlayer();
@@ -249,6 +254,7 @@ public sealed partial class MainWindow
             var warm=clips.GetValueOrDefault(Resolution.Source(v,prefs.DefaultQuality));
             DiagnosticsLog.Log($"play.resolved play={trace} cache={(warm==null?"miss":warm.Local==null?"pending":"hit")} ms={Environment.TickCount64-started}");
             player.Play(v, preview, warm?.Local, feed: true, preference: prefs.DefaultQuality, trace:trace, startPosition:startPosition);
+            if (v.Live != null) Run(() => MonitorLive(v,ct));
             if (authActive) { authResume=true; player.Handle("pause"); }
             WarmNeighbors();
             if (startPosition==0 && page.Method=="History" && inner==null && index>=0 && v.Live==null && prefs.Resume)

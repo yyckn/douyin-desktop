@@ -130,6 +130,8 @@ public sealed partial class PlayerView : UserControl
         Still.Margin=new(0);
         Chrome.IsHitTestVisible=true;
         pulse.Stop();
+        liveRetryPending=false;
+        activeAddress=null;
         if(current!=null) PlaybackDiagnostic("stop");
         CloseMediaControls();
         PrepareNeighbors(null, null);
@@ -293,6 +295,7 @@ public sealed partial class PlayerView : UserControl
 
     private void OpenNext(bool preferHls=false)
     {
+        if (LiveNow && activeAddress != null) liveRetryPending=true;
         ReleasePlayer();
         ready = false;
         bufferStart = Now;

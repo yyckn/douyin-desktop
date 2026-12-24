@@ -52,7 +52,8 @@ public sealed partial class MainWindow
         var room = Root.ActualHeight - (Bar.Visibility == Visibility.Visible ? Bar.Height : 0) - margin.Top - margin.Bottom;
         StepGroup.Visibility = Show(room >= 436);
         StepGroup.Margin = new(0, 0, 0, room < 550 ? 8 : 24);
-        LikeText.Visibility = DiscussText.Visibility = SaveText.Visibility = ShareText.Visibility = Show(room >= 335);
+        LikeText.Visibility = DiscussText.Visibility = SaveText.Visibility = ShareText.Visibility =
+            ActivePage.DownloadText.Visibility = Show(room >= 335);
         ActionGroup.Spacing = room < 550 ? 0 : 6;
         Like.Padding = Discuss.Padding = Save.Padding = Share.Padding = DownloadButton.Padding =
             new(2, room < 550 ? 1 : 6, 2, room < 550 ? 1 : 6);

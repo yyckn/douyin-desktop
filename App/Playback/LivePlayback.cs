@@ -5,6 +5,26 @@ public sealed partial class PlayerView
     internal void EnablePreviewControls()=>Chrome.IsHitTestVisible=true;
     internal void ClearLiveOverlay()=>ClearBullets();
 
+    bool liveRetryPending;
+    internal bool NeedsLiveCheck()
+    {
+        bool retrying=liveRetryPending;
+        liveRetryPending=false;
+        return LiveNow && (retrying || failed || (!paused && Spinner.IsActive));
+    }
+
+    internal void MarkOffAir()
+    {
+        failed=true;
+        ready=false;
+        remaining.Clear();
+        ReleasePlayer();
+        Spinner.IsActive=false;
+        FailureText.Text="主播已下播";
+        Failure.Visibility=Microsoft.UI.Xaml.Visibility.Visible;
+        ShowChrome();
+    }
+
     private static string? LiveSize(int width, int height) =>
         Math.Min(width,height) is > 0 and var edge ? $"{edge}P" : null;
 
@@ -76,6 +96,51 @@ public sealed partial class PlayerView
 public sealed partial class MainWindow
 {
     private Video? refreshingLive;
+    private CancellationToken? endedLiveSession;
+    static bool IsOffAir(ApiException error) => error.Message=="主播已下播";
+
+    async Task AdvanceEndedLive(Video video,CancellationToken token)
+    {
+        if (token.IsCancellationRequested || current!=video || endedLiveSession==token) return;
+        endedLiveSession=token;
+        bulletSession?.Cancel();
+        player?.MarkOffAir();
+        while (stepping || swipeTracking || authActive) await Task.Delay(120,token);
+        if (token.IsCancellationRequested || current!=video) return;
+        if (selected<0) { LeavePlayer(); Toast("主播已下播"); return; }
+        await Step(1);
+        if (!token.IsCancellationRequested && current==video)
+        {
+            LeavePlayer();
+            Toast("主播已下播，暂无下一条");
+        }
+    }
+
+    async Task MonitorLive(Video video,CancellationToken token)
+    {
+        // Both engines can keep trying alternate streams after the broadcast ends.
+        // A transport failure alone is not proof that the broadcaster went offline.
+        long nextCheck=0, routine=Environment.TickCount64+90000;
+        while (!token.IsCancellationRequested && current==video && video.Live is { } room)
+        {
+            await Task.Delay(2000,token);
+            long now=Environment.TickCount64;
+            if (current!=video || endedLiveSession==token) return;
+            if (video.Live!=room || room.WebRID.Length==0 || authActive || refreshingLive!=null ||
+                now<nextCheck || player==null) continue;
+            if (!player.NeedsLiveCheck() && (livePreviewOnly || now<routine)) continue;
+            nextCheck=now+15000;
+            routine=now+90000;
+            try
+            {
+                var status=await Api.Call<Video>("LiveRoom",new { id=room.WebRID, refresh=true },token);
+                if (status.Live?.Ended!=true) continue;
+            }
+            catch (ApiException ex) when (IsOffAir(ex)) { }
+            catch (Exception ex) when (ex is ApiException or TimeoutException) { continue; }
+            if (video.Live==room) await AdvanceEndedLive(video,token);
+        }
+    }
     bool livePreviewOnly;
     static bool HasLivePreview(Video v)=>v.Live is { } room &&
         (room.HLS.Length>0 || room.H264HLS.Length>0 || v.PlayURL.Length>0 || room.Streams.Any(s=>s.URL.Length>0));
@@ -127,6 +192,10 @@ public sealed partial class MainWindow
             }
             if (!authActive && !token.IsCancellationRequested && current==video)
                 player.ReloadLive(video.Live);
+        }
+        catch (ApiException ex) when (IsOffAir(ex))
+        {
+            if (video.Live==room) await AdvanceEndedLive(video,token);
         }
         finally { if (refreshingLive==video) refreshingLive=null; }
     }
