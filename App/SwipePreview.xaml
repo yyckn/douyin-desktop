@@ -248,7 +248,11 @@
      <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" RowSpacing="8">
       <PersonPicture x:FieldModifier="public" x:Name="SideAvatar" Width="38" Height="38"/>
       <TextBlock x:FieldModifier="public" x:Name="SideName" Grid.Column="1" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-      <Button Grid.Column="2" x:FieldModifier="public" x:Name="SideProfile" Content="作者主页" Padding="8,4"/>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+       <Button x:FieldModifier="public" x:Name="SideFollow" Content="关注" Tag="followAdd" Padding="8,4"
+               Visibility="Collapsed" Style="{StaticResource AccentButtonStyle}"/>
+       <Button x:FieldModifier="public" x:Name="SideProfile" Content="作者主页" Padding="8,4"/>
+      </StackPanel>
       <TextBlock Grid.Row="1" Grid.ColumnSpan="3" x:FieldModifier="public" x:Name="SideStats" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
      </Grid>
      <ListView x:FieldModifier="public" x:Name="SideWorks" Grid.Row="1" SelectionMode="None">

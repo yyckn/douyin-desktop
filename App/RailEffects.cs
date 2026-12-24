@@ -69,6 +69,7 @@ public sealed partial class MainWindow
         var available = Root.ActualHeight - (Bar.Visibility == Visibility.Visible ? Bar.Height : 0);
         var inRail = railOverVideo && !v.Local && v.AuthorID.Length > 0 && available >= 540 && available - (player?.RailHost.Margin.Bottom ?? 0) >= 375;
         view.RailAuthor.Visibility = Show(inRail);
+        view.SideFollow.Visibility = Show(v.Live == null && v.AuthorFollow == 0 && CanFollow(v));
         view.FollowPlus.Visibility = Show(inRail && v.AuthorFollow == 0 && CanFollow(v));
         view.Follow.Visibility = Show(CanFollow(v) && !inRail && v.AuthorFollow == 0 && captionWidth > 490);
     }

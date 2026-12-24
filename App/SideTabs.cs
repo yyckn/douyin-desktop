@@ -133,6 +133,12 @@ public sealed partial class MainWindow
                 {
                     var u = await ReadSidePage<Profile>("Profile",new { SecUID=v.AuthorID },ct);
                     ct.ThrowIfCancellationRequested();
+                    if (u.ID == v.AuthorID && current == v)
+                    {
+                        if (v.AuthorUID.Length == 0) v.AuthorUID = u.UID;
+                        if (v.AuthorFollow == 0) v.AuthorFollow = u.FollowStatus;
+                        UpdateRailAuthor(v);
+                    }
                     if (u.Avatar.Length > 0) SideAvatar.ProfilePicture = Card.Image(u.Avatar,96);
                     if (u.Name.Length > 0) SideName.Text = "@" + u.Name;
                     SideStats.Text = $"{Card.Count(u.Works)} 作品    {Card.Count(u.Followers)} 粉丝    {Card.Count(u.Liked)} 获赞";

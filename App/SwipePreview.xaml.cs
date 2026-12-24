@@ -123,6 +123,7 @@ public sealed partial class MainWindow
         };
         CloseAside.Click+=Act;
         SideProfile.Click+=OpenSideProfile;
+        ActivePage.SideFollow.Click+=Act;
         ReplyTo.Click+=CancelReply;
         Attachment.Click+=RemovePicture;
         Input.KeyDown+=InputKey;
