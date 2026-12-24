@@ -32,7 +32,7 @@ public sealed class Card
         var duration = TimeSpan.FromTicks(ns / 100);
         return duration.TotalHours >= 1 ? duration.ToString(@"h\:mm\:ss") : duration.ToString(@"mm\:ss");
     }
-    public static string Count(int n) => n >= 100000000 ? $"{n / 100000000d:0.#}亿" : n >= 10000 ? $"{n / 10000d:0.#}万" : n.ToString();
+    public static string Count(long n) => n >= 100000000 ? $"{n / 100000000d:0.#}亿" : n >= 10000 ? $"{n / 10000d:0.#}万" : n.ToString();
     public static BitmapImage? Image(string? url, int size)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")) return null;

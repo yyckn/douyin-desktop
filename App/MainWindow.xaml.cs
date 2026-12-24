@@ -35,7 +35,7 @@ public sealed partial class MainWindow : Window
     {
         CopyHandle.Visibility = Show(!string.IsNullOrWhiteSpace(u.Handle));
         ProfileStats.Children.Clear();
-        void AddStat(string label, int count, string method)
+        void AddStat(string label, long count, string method)
         {
             var caption = new TextBlock();
             caption.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text=label+" " });
@@ -70,7 +70,7 @@ public sealed partial class MainWindow : Window
         Toast("已复制抖音号");
     }
 
-    async Task ShowProfileList(Profile user,string method,string label,int count)
+    async Task ShowProfileList(Profile user,string method,string label,long count)
     {
         bool likes=method=="Likes";
         bool own=page.SecUID=="" || (self!=null && self.ID==user.ID);

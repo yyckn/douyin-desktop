@@ -143,9 +143,12 @@ public sealed partial class MainWindow
                     if (u.Name.Length > 0) SideName.Text = "@" + u.Name;
                     SideStats.Text = $"{Card.Count(u.Works)} 作品    {Card.Count(u.Followers)} 粉丝    {Card.Count(u.Liked)} 获赞";
                 }
-                catch
+                catch (Exception ex)
                 {
-                    if (!ct.IsCancellationRequested) SideStats.Text = "暂时无法获取作者数据";
+                    if (ct.IsCancellationRequested || current != v) return;
+                    SideStats.Text = "暂时无法获取作者数据";
+                    // Optional sidebar metadata must not replace the active undo notification.
+                    if (ex is ApiException { Verify:false, NeedLogin:false } or TimeoutException) return;
                     throw;
                 }
             });

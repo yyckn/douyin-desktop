@@ -164,7 +164,7 @@ public sealed partial class Profile
     public string Place { get; set; } = "";
     public int Following { get; set; }
     public int Followers { get; set; }
-    public int Liked { get; set; }
+    public long Liked { get; set; }
     public int Works { get; set; }
     public int Saves { get; set; }
     public int FollowStatus { get; set; }
