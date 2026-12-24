@@ -86,22 +86,28 @@
                 </StackPanel>
             </Grid>
         </DataTemplate>
+        <Style x:Key="NoticeRow" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        </Style>
         <DataTemplate x:Key="NoticeTemplate" x:DataType="m:Notice">
-            <Grid ColumnSpacing="10" Padding="6,10" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" SizeChanged="NoticeRowSized"
+                  ColumnSpacing="12" Padding="6,12" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
                 <Button Click="OpenPerson" Style="{StaticResource InlineButton}" VerticalAlignment="Center" AutomationProperties.Name="打开用户主页">
                     <PersonPicture Width="42" Height="42" DisplayName="{x:Bind User.Label}" ProfilePicture="{x:Bind User.Photo}"/>
                 </Button>
-                <StackPanel Grid.Column="1" Spacing="4">
-                        <Button Click="OpenPerson" Style="{StaticResource InlineButton}" Margin="-4,0,0,0">
-                            <TextBlock FontWeight="SemiBold" Text="{x:Bind User.Label}" TextTrimming="CharacterEllipsis"/>
-                        </Button>
-                    <TextBlock TextWrapping="Wrap" Text="{x:Bind Caption}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    <Button Visibility="{x:Bind HasOthers}" Click="ShowLikers" Content="查看其他点赞用户" Style="{StaticResource InlineButton}"/>
+                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                    <Button Click="OpenPerson" Style="{StaticResource InlineButton}" Padding="0" MinHeight="0" BorderThickness="0">
+                        <TextBlock TextWrapping="Wrap" TextAlignment="Left" Foreground="{ThemeResource TextFillColorSecondaryBrush}"><Run Text="{x:Bind User.Label}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/><Run Text="&#xA0;&#xA0;"/><Run Text="{x:Bind Caption}"/></TextBlock>
+                    </Button>
                     <TextBlock Visibility="{x:Bind Body}" Text="{x:Bind Text}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                    <Button Visibility="{x:Bind HasOthers}" Click="ShowLikers" Content="查看其他点赞用户" Padding="0" BorderThickness="0" MinHeight="0" Style="{StaticResource InlineButton}"/>
                 </StackPanel>
-                <TextBlock Grid.Column="2" Style="{StaticResource Muted}" Text="{x:Bind Stamp}" VerticalAlignment="Center"/>
-                <Button Grid.Column="3" VerticalAlignment="Center" Visibility="{x:Bind HasVideo}" Content="{x:Bind OpenLabel}" Click="OpenNotice"/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource Muted}" Text="{x:Bind Stamp}" VerticalAlignment="Center"/>
+                    <Button VerticalAlignment="Center" Visibility="{x:Bind HasVideo}" Content="{x:Bind OpenLabel}" Click="OpenNotice"/>
+                </StackPanel>
             </Grid>
         </DataTemplate>
     </UserControl.Resources>
@@ -203,11 +209,10 @@
             </Grid>
         </Grid>
         <Grid Grid.Row="2" x:Name="Notifications" Visibility="Collapsed">
-            <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-            <ListView x:Name="Notices" SelectionMode="None" ItemTemplate="{StaticResource NoticeTemplate}" ItemContainerStyle="{StaticResource Row}"
-                      CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="6" AutomationProperties.Name="通知列表"/>
+            <ListView x:Name="Notices" SelectionMode="None" ItemTemplate="{StaticResource NoticeTemplate}" ItemContainerStyle="{StaticResource NoticeRow}"
+                      Loaded="NoticeListLoaded" SizeChanged="NoticeListSized"
+                      CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="8,0,14,0" AutomationProperties.Name="通知列表"/>
             <TextBlock x:Name="NoNotices" Text="当前分类暂无通知" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
-            <Button Grid.Row="1" x:Name="More" Content="加载更多" Click="MoreNotices" HorizontalAlignment="Center" Margin="0,8,0,0"/>
         </Grid>
         <StackPanel Grid.Row="2" x:Name="SignIn" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" Visibility="Collapsed">
             <FontIcon Glyph="&#xE77B;" FontSize="40" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>

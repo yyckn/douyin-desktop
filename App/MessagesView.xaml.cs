@@ -26,6 +26,8 @@ public sealed partial class MessagesView : UserControl
     private readonly Dictionary<string, DateTimeOffset> _readAt = [];
     private readonly List<Notice> _notices = [];
     private readonly ObservableCollection<Notice> _visible = [];
+    private ScrollViewer? _noticeScroll;
+    private bool _moreNotices, _noticeCheckQueued;
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(40) };
     private CancellationTokenSource? _lifetime;
     private CancellationTokenSource? _activePoll;
@@ -78,6 +80,7 @@ public sealed partial class MessagesView : UserControl
             _activePoll?.Cancel();
         }
         else if (_signedIn && !_notifications) _poll.Start();
+        else if (!playing) QueueNoticeCheck();
     }
 
     public void Stop()
@@ -90,6 +93,7 @@ public sealed partial class MessagesView : UserControl
         _playbackActive = false;
         _busy = _sending = _signedIn = false;
         _page = 0;
+        _moreNotices = false;
         SetCurrent(null);
         _inbox.Clear();
         _notices.Clear();
@@ -107,7 +111,7 @@ public sealed partial class MessagesView : UserControl
     {
         Activity.Visibility = Show(_busy || _sending);
         Refresh.IsEnabled = !_busy && !_sending;
-        More.IsEnabled = MarkRead.IsEnabled = !_busy;
+        MarkRead.IsEnabled = !_busy;
         MarkRead.Visibility = NoticeFilter.Visibility = Show(_notifications && _signedIn);
         Sidebar.IsHitTestVisible = Composer.IsHitTestVisible = Chats.IsEnabled = Face.IsEnabled = Back.IsEnabled = !_sending;
         Draft.IsReadOnly = _sending;
@@ -171,8 +175,10 @@ public sealed partial class MessagesView : UserControl
                 var added = batch.Where(n => n.ID == "" || ids.Add(n.ID)).ToList();
                 _notices.AddRange(added);
                 _page = page + 1;
+                _moreNotices = added.Count > 0;
                 ApplyFilter(added);
-                More.Visibility = Show(added.Count > 0);
+                // Refresh scroll extent before checking the old bottom offset again.
+                Notices.UpdateLayout();
             }
             else
             {
@@ -224,6 +230,7 @@ public sealed partial class MessagesView : UserControl
                 _activePoll = null;
                 _busy = false;
                 UpdateTools();
+                if (_notifications) QueueNoticeCheck();
             }
         }
     }
@@ -245,13 +252,53 @@ public sealed partial class MessagesView : UserControl
     {
         foreach (var n in added)
             if (NoticeFilter.SelectedIndex <= 0 || n.Kind == NoticeFilter.SelectedIndex) _visible.Add(n);
-        NoNotices.Visibility = Show(_visible.Count == 0);
+        NoNotices.Visibility = Show(_visible.Count == 0 && !_moreNotices);
     }
 
     private void FilterNotices(object sender, SelectionChangedEventArgs e)
     {
         _visible.Clear();
         ApplyFilter(_notices);
+        _noticeScroll?.ChangeView(null, 0, null, true);
+        QueueNoticeCheck();
+    }
+
+    private void NoticeRowSized(object sender, SizeChangedEventArgs e)
+    {
+        var row = (Grid)sender;
+        bool narrow = e.NewSize.Width < 460;
+        var actions = (StackPanel)row.Children[2];
+        Grid.SetColumnSpan((StackPanel)row.Children[1], narrow ? 2 : 1);
+        Grid.SetRow(actions, narrow ? 1 : 0);
+        Grid.SetColumn(actions, narrow ? 1 : 2);
+        Grid.SetColumnSpan(actions, narrow ? 2 : 1);
+        row.RowSpacing = narrow ? 6 : 0;
+    }
+
+    private void NoticeListLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_noticeScroll != null) _noticeScroll.ViewChanged -= NoticeScrolled;
+        _noticeScroll = MainWindow.FindScrollViewer(Notices);
+        if (_noticeScroll != null) _noticeScroll.ViewChanged += NoticeScrolled;
+        QueueNoticeCheck();
+    }
+
+    private void NoticeScrolled(object? sender, ScrollViewerViewChangedEventArgs e) => QueueNoticeCheck();
+    private void NoticeListSized(object sender, SizeChangedEventArgs e) => QueueNoticeCheck();
+
+    private bool CanPageNotices => _notifications && _signedIn && _moreNotices && !_busy &&
+        !_playbackActive && _lifetime != null && !Alert.IsOpen && Notices.IsLoaded;
+
+    private void QueueNoticeCheck()
+    {
+        if (_noticeCheckQueued || !CanPageNotices) return;
+        _noticeCheckQueued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            _noticeCheckQueued = false;
+            if (!CanPageNotices || _noticeScroll is not { ViewportHeight: > 0 } scroll) return;
+            if (scroll.ScrollableHeight - scroll.VerticalOffset <= Math.Max(120, scroll.ViewportHeight * .25))
+                _ = RefreshPage(append: true);
+        });
     }
 
     private void FilterInbox()
@@ -338,7 +385,6 @@ public sealed partial class MessagesView : UserControl
     private void Login(object sender, RoutedEventArgs e) => Navigate?.Invoke("login", "");
     private void RefreshClick(object sender, RoutedEventArgs e) => _ = RefreshPage();
     private void ReadNotices(object sender, RoutedEventArgs e) => _ = RefreshPage(mark: true);
-    private void MoreNotices(object sender, RoutedEventArgs e) => _ = RefreshPage(append: true);
     private void PeerClick(object sender, RoutedEventArgs e) => GoToUser(_current?.Peer);
     private void OpenSender(object sender, RoutedEventArgs e)
     {
