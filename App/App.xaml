@@ -7,6 +7,12 @@
    <ResourceDictionary.MergedDictionaries>
     <controls:XamlControlsResources/>
    </ResourceDictionary.MergedDictionaries>
+   <DataTemplate x:Key="CommentAuthorBadge">
+    <Border Margin="6,0,0,0" Padding="5,1" CornerRadius="4"
+            Background="{ThemeResource AccentFillColorDefaultBrush}">
+     <TextBlock Text="作者" FontSize="12" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
+    </Border>
+   </DataTemplate>
    <DataTemplate x:Key="PinnedVideoBadge">
     <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4" Padding="5,1,5,2"
             CornerRadius="4" Background="{ThemeResource AccentFillColorDefaultBrush}">

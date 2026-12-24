@@ -439,15 +439,21 @@ public sealed partial class MainWindow
         Grid.SetColumn(body, 1);
         grid.Children.Add(body);
 
-        var name = new TextBlock { FontSize = 14, TextWrapping = TextWrapping.Wrap };
+        var header = new RichTextBlock { FontSize = 14, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = false };
+        var name = new Paragraph();
+        header.Blocks.Add(name);
         void Person(string label, string id)
         {
             var user = AccentLink(bold: false);
             user.Inlines.Add(new TextRun { Text = label });
-            if (id.Length != 0 && id == current?.AuthorID)
-                user.Inlines.Add(new TextRun { Text = "  作者" });
             user.Click += (_, _) => OpenCommentUser(id);
             name.Inlines.Add(user);
+            if (id.Length != 0 && id == current?.AuthorID)
+            {
+                var badge = (Border)((DataTemplate)Application.Current.Resources["CommentAuthorBadge"]).LoadContent();
+                badge.Tapped += (_, _) => OpenCommentUser(id);
+                name.Inlines.Add(new InlineUIContainer { Child = badge });
+            }
         }
         Person(c.Author, c.AuthorID);
         if (c.ReplyTo.Length > 0)
@@ -455,7 +461,7 @@ public sealed partial class MainWindow
             name.Inlines.Add(new TextRun { Text = " 回复 " });
             Person(c.ReplyTo, c.ReplyToID);
         }
-        body.Children.Add(name);
+        body.Children.Add(header);
         if (c.Text.Length > 0) body.Children.Add(CommentText(c, ct));
         for (int i = 0; i < c.Pics.Length; i++)
         {
