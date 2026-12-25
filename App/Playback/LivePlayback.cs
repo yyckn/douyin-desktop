@@ -186,7 +186,7 @@ public sealed partial class MainWindow
                     audience=null;
                     ClearLiveMessages();
                     ResetGifts();
-                    if(discussion!=null && SideTabs.SelectedIndex==2)SelectSideTab(2);
+                    if(discussion!=null && SideTabs.SelectedIndex is 1 or 2)SelectSideTab(SideTabs.SelectedIndex);
                     BeginBullets();
                 }
             }

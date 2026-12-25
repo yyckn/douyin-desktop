@@ -77,12 +77,13 @@ public sealed partial class MainWindow
             followLive=chat.ScrollableHeight-hiddenChatOffset<=20;
         }
         tab=SetPanelContent(ActivePage,v,tab);
+        if (tab!=1 || v.Live==null) StopRoster();
         account.SetRepliesActive(tab==0 && v.Live==null && hasExpandableReplies);
         UpdateCommentProgress();
         if (v.Live!=null)
         {
             if (tab==2) Run(()=>LoadGifts(v,discussion.Token));
-            else if (tab==1) RenderAudience(v.Live);
+            else if (tab==1) { StartRoster(v.Live); RenderAudience(v.Live); }
             else if (!chatVisible && ActivePage.LiveLines.Children.Count>0)
             {
                 chat.UpdateLayout();

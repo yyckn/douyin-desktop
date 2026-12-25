@@ -220,7 +220,7 @@ public sealed partial class LiveMessage
     public string Text { get; set; } = "";
 }
 
-public sealed record LiveViewer(string Name, string Avatar);
+public sealed record LiveViewer(string Name, string Avatar, string? Rank=null, string? Badge=null);
 public sealed record LiveAudience(ulong Total, LiveViewer[]? Viewers);
 
 public sealed partial class Category

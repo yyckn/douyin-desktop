@@ -166,6 +166,7 @@ public sealed partial class MainWindow
     bool hasExpandableReplies;
     void EndThread(bool animate=false)
     {
+        StopRoster();
         hasExpandableReplies=false;
         account.SetRepliesActive(false);
         var from = Aside.ActualWidth;
@@ -1245,6 +1246,8 @@ public sealed partial class MainWindow
                     if(current?.Live is { } previous)
                     {
                         current.Live=room;
+                        if (discussion!=null && SideTabs.SelectedIndex==1 && previous.WebRID!=room.WebRID)
+                            StartRoster(room);
                         if(previous.RoomID!=room.RoomID && discussion!=null && SideTabs.SelectedIndex==2)
                             SelectSideTab(2);
                     }

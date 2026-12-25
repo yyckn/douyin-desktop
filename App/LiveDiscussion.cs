@@ -14,6 +14,7 @@ public sealed partial class MainWindow
 
     void ClearLiveMessages()
     {
+        StopRoster();
         liveIds.Clear();
         ActivePage.LiveLines.Children.Clear();
         ActivePage.AudienceList.Items.Clear();
@@ -91,26 +92,49 @@ public sealed partial class MainWindow
 
     void RenderAudience(Live room)
     {
-        var viewers = audience?.Viewers ?? [];
+        var viewers = publicRoster.Length>0 ? publicRoster : audience?.Viewers ?? [];
         var total = audience is { Total:>0 } data ? data.Total.ToString("N0") : room.Viewers;
         string count = total.Length>0 ? $"{total} 人在线" : "在线观众";
-        ActivePage.AudienceSummary.Text = viewers.Length==0
-            ? $"{count} · 暂无公开观众名单" : $"{count} · 仅显示直播间公开的观众";
+        ActivePage.AudienceSummary.Text = viewers.Length>0 ? count :
+            rosterLifetime!=null ? $"{count} · 正在加载观众…" : $"{count} · 暂未获取到公开名单";
         var list = ActivePage.AudienceList;
         while (list.Items.Count>viewers.Length) list.Items.RemoveAt(list.Items.Count-1);
         for (int i=0;i<viewers.Length;i++)
         {
             var viewer = viewers[i];
             if (i<list.Items.Count && list.Items[i] is Grid { Tag:LiveViewer previous } && previous==viewer) continue;
-            var row = new Grid { ColumnSpacing=12, Tag=viewer };
+            var row = new Grid { ColumnSpacing=8, Tag=viewer };
+            row.ColumnDefinitions.Add(new(){Width=new GridLength(24)});
             row.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
             row.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
-            row.Children.Add(new PersonPicture { DisplayName=viewer.Name, Width=34, Height=34,
-                ProfilePicture=Card.Image(viewer.Avatar,80) });
-            var name = new TextBlock { Text=viewer.Name, VerticalAlignment=VerticalAlignment.Center,
-                TextTrimming=TextTrimming.CharacterEllipsis };
-            Grid.SetColumn(name,1);
-            row.Children.Add(name);
+            var rank = new TextBlock { Text=viewer.Rank ?? "–", VerticalAlignment=VerticalAlignment.Center,
+                HorizontalAlignment=HorizontalAlignment.Center };
+            if (viewer.Rank is "1" or "2" or "3")
+                rank.Foreground=new SolidColorBrush(viewer.Rank switch { "1"=>Microsoft.UI.Colors.Tomato,
+                    "2"=>Microsoft.UI.Colors.DarkOrange, _=>Microsoft.UI.Colors.Goldenrod });
+            else rank.Opacity=.65;
+            row.Children.Add(rank);
+            var picture=new PersonPicture { Width=34, Height=34,
+                ProfilePicture=Card.Image(viewer.Avatar,80) };
+            Grid.SetColumn(picture,1);
+            row.Children.Add(picture);
+            var label = new Grid { HorizontalAlignment=HorizontalAlignment.Left, ColumnSpacing=6 };
+            label.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
+            label.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+            var nickname=viewer.Name;
+            if(!string.IsNullOrEmpty(nickname) && !nickname.Contains('*') && !nickname.Contains('＊'))
+                nickname=System.Globalization.StringInfo.GetNextTextElement(nickname)+"***";
+            picture.DisplayName=nickname;
+            label.Children.Add(new TextBlock { Text=nickname, VerticalAlignment=VerticalAlignment.Center,
+                TextTrimming=TextTrimming.CharacterEllipsis });
+            if (!string.IsNullOrEmpty(viewer.Badge) && Card.Image(viewer.Badge,80) is { } badge)
+            {
+                var icon=new Image { Source=badge,Height=16,Width=34,Stretch=Stretch.Uniform };
+                Grid.SetColumn(icon,1);
+                label.Children.Add(icon);
+            }
+            Grid.SetColumn(label,2);
+            row.Children.Add(label);
             if (i<list.Items.Count) list.Items[i]=row;
             else list.Items.Add(row);
         }
