@@ -1006,7 +1006,7 @@ public sealed partial class MainWindow
         giftSession?.Dispose();
         giftSession=null;
         var view=ActivePage;
-        view.GiftBar.Visibility=Visibility.Collapsed;
+        view.GiftBar.Visibility=view.ShowGiftBar.Visibility=Visibility.Collapsed;
         view.GiftList.ItemClick-=GiftClicked;
         view.GiftList.ItemsSource=null;
         view.GiftList.Visibility=Visibility.Collapsed;

@@ -49,6 +49,7 @@
      </ScrollViewer>
      <Border x:Name="GiftBar" x:FieldModifier="public" Visibility="Collapsed" Margin="0,6,0,0"
              HorizontalAlignment="Stretch" Background="#DA151515" CornerRadius="10" Padding="4,4,4,1" RequestedTheme="Dark">
+      <Grid ColumnDefinitions="*,Auto">
        <ListView x:Name="GiftList" x:FieldModifier="public" SelectionMode="None" IsItemClickEnabled="True"
                  Visibility="Collapsed" AutomationProperties.Name="直播礼物" MinWidth="0"
                  ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
@@ -86,6 +87,12 @@
          </DataTemplate>
         </ListView.ItemTemplate>
        </ListView>
+       <Button Grid.Column="1" x:Name="CloseGiftBar" x:FieldModifier="public" Click="ToggleGiftBar"
+               Style="{StaticResource SubtleButtonStyle}" Width="32" Height="32" Padding="0" Margin="4,0,0,3"
+               VerticalAlignment="Center" ToolTipService.ToolTip="关闭礼物栏" AutomationProperties.Name="关闭礼物栏">
+        <FontIcon Glyph="&#xE711;" FontSize="14"/>
+       </Button>
+      </Grid>
       </Border>
     </StackPanel>
     <local:CaptionFlow Grid.Row="1" Grid.ColumnSpan="2">
@@ -186,6 +193,16 @@
                   Data="F0 M11,0 C17.1,0 22,4.1 22,9.4 C22,14.8 16.9,20.1 11.8,21.8 Q10.3,22.3 10.9,20.7 L11.8,18.5 C5.7,19 0,15.2 0,9.4 C0,4.1 4.9,0 11,0 Z M4,9.7 A1.5,1.5 0 1 0 7,9.7 A1.5,1.5 0 1 0 4,9.7 Z M9.5,9.7 A1.5,1.5 0 1 0 12.5,9.7 A1.5,1.5 0 1 0 9.5,9.7 Z M15,9.7 A1.5,1.5 0 1 0 18,9.7 A1.5,1.5 0 1 0 15,9.7 Z"/>
        </Grid>
        <TextBlock x:FieldModifier="public" x:Name="DiscussText" Text="0" Style="{StaticResource RailCount}"/>
+      </StackPanel>
+     </Grid>
+    </Button>
+    <Button x:FieldModifier="public" x:Name="ShowGiftBar" Click="ToggleGiftBar" Visibility="Collapsed"
+            Style="{StaticResource RailAction}" ToolTipService.ToolTip="打开礼物栏" AutomationProperties.Name="礼物">
+     <Grid IsHitTestVisible="False">
+      <Grid/>
+      <StackPanel Spacing="7">
+       <PathIcon Width="22" Height="23" Data="F0 M10,7 C4,7 2,0 7,0 C10,0 11,2 12,4 C13,2 14,0 17,0 C22,0 20,7 14,7 L23,7 L23,12 L14,12 L14,7 L10,7 L10,12 L1,12 L1,7 Z M10,5 C8,1 5,1 7,4 Q8,5 10,5 Z M14,5 C16,1 19,1 17,4 Q16,5 14,5 Z M2,13 L10,13 L10,23 L4,23 Q2,23 2,21 Z M14,13 L22,13 L22,21 Q22,23 20,23 L14,23 Z"/>
+       <TextBlock x:FieldModifier="public" x:Name="GiftText" Text="礼物" Style="{StaticResource RailCount}"/>
       </StackPanel>
      </Grid>
     </Button>

@@ -110,6 +110,14 @@ public sealed partial class SwipePreview : UserControl
     internal const int CaptionLineLimit = 4;
     bool canFoldCaption, captionExpanded;
 
+    void ToggleGiftBar(object sender, RoutedEventArgs args)
+    {
+        if (GiftList.Items.Count==0) return;
+        bool open=ReferenceEquals(sender,ShowGiftBar);
+        GiftBar.Visibility=open ? Visibility.Visible : Visibility.Collapsed;
+        ShowGiftBar.Visibility=open ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     void GiftPanelLoaded(object sender, RoutedEventArgs args)
     {
         var panel=(ItemsStackPanel)sender;
