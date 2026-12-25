@@ -222,7 +222,10 @@ public sealed partial class MessagesView
         if (StickerFilter.SelectedIndex < 0) StickerFilter.SelectedIndex = 0;
         else if (Choices.ItemsSource == null) _ = FillStickers(false);
     }
-    private void SelectStickerTab(object sender, SelectionChangedEventArgs e) => _ = FillStickers(false);
+    private void SelectStickerTab(object sender, SelectionChangedEventArgs e)
+    {
+        if (Picker?.IsOpen == true && StickerFilter.SelectedIndex >= 0) _ = FillStickers(false);
+    }
     private void LoadStickers(object sender, RoutedEventArgs e) => _ = FillStickers(true);
 
     private async Task FillStickers(bool append)

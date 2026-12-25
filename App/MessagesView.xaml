@@ -178,10 +178,19 @@
                                     <FontIcon Glyph="&#xE899;" FontSize="17"/>
                                     <Button.Flyout>
                                         <Flyout x:Name="Picker" Opened="PickerOpened">
-                                            <StackPanel Width="288" Spacing="10">
-                                                <ComboBox x:Name="StickerFilter" SelectionChanged="SelectStickerTab" AutomationProperties.Name="表情分类" HorizontalAlignment="Stretch">
-                                                    <ComboBoxItem>常用表情</ComboBoxItem><ComboBoxItem>互动</ComboBoxItem><ComboBoxItem>我的收藏</ComboBoxItem><ComboBoxItem>动图</ComboBoxItem>
-                                                </ComboBox>
+                                            <StackPanel Width="312" Spacing="10">
+                                                <TabView x:Name="StickerFilter" SelectionChanged="SelectStickerTab" AutomationProperties.Name="表情分类"
+                                                         IsAddTabButtonVisible="False" CanDragTabs="False" CanReorderTabs="False"
+                                                         TabWidthMode="SizeToContent" Background="Transparent">
+                                                    <TabView.Resources>
+                                                        <x:Double x:Key="TabViewItemMinWidth">48</x:Double>
+                                                        <Thickness x:Key="TabViewItemHeaderPadding">8,0</Thickness>
+                                                    </TabView.Resources>
+                                                    <TabViewItem Header="常用表情" IsClosable="False"/>
+                                                    <TabViewItem Header="互动" IsClosable="False"/>
+                                                    <TabViewItem Header="我的收藏" IsClosable="False"/>
+                                                    <TabViewItem Header="动图" IsClosable="False"/>
+                                                </TabView>
                                                 <GridView x:Name="Choices" MaxHeight="250" IsItemClickEnabled="True" SelectionMode="None" ItemClick="ChooseSticker">
                                                     <GridView.ItemTemplate>
                                                         <DataTemplate x:DataType="m:StickerChoice">

@@ -100,7 +100,7 @@ public sealed partial class MainWindow
         }
         LeavePlayer();
         pageToken.Cancel();
-        inbox?.Stop();
+        inbox?.ForgetAccount();
         CloseSearchView();
         await account.Retire();
         Api.Switch(key);
@@ -297,7 +297,7 @@ public sealed partial class MainWindow
         if (await dialog.ShowAsync()!=ContentDialogResult.Primary) return;
         if(active)
         {
-            LeavePlayer();inbox?.Stop();pageToken.Cancel();
+            LeavePlayer();inbox?.ForgetAccount();pageToken.Cancel();
             CloseSearchView();
             await Api.Call<bool>("Logout");
             await account.Forget();

@@ -14,11 +14,14 @@ public sealed partial class MessagesView : UserControl
 
     internal async Task<int> CountIncoming(string owner, CancellationToken token)
     {
-        if (owner != _owner) ResetAccount(owner);
+        if (owner != _owner || _profile != Api.Profile) ResetAccount(owner);
+        var revision = _revision;
         if (_since == default) _since = DateTimeOffset.UtcNow;
         var batch = await Api.Call<Conversation[]>("Chats",ct:token);
         token.ThrowIfCancellationRequested();
-        if (_owner != owner) return 0;
+        if (_owner != owner || _profile != Api.Profile || revision != _revision) return 0;
+        // Badge polling already fetched the full snapshot. Never replace an open chat here.
+        if (_lifetime == null || _notifications) CacheInbox(batch);
         return batch.Where(c => c.ID != "").Sum(c =>
             c.Msgs?.Count(m => !m.Mine && !m.Tip && m.Time > _readAt.GetValueOrDefault(c.ID,_since)) ?? 0);
     }
@@ -33,6 +36,28 @@ public sealed partial class MessagesView : UserControl
     private CancellationTokenSource? _activePoll;
     private bool _playbackActive;
     private List<Conversation> _inbox = [];
+    private string _profile = "";
+    private long? _cachedAt;
+    private int _revision;
+
+    private void CacheInbox(Conversation[] batch)
+    {
+        _inbox = batch.Where(c => c.ID != "").ToList();
+        _cachedAt = Environment.TickCount64;
+        _revision++;
+        foreach (var chat in _inbox)
+        {
+            var since = _readAt.GetValueOrDefault(chat.ID, _since);
+            chat.Unread = chat.Msgs?.Count(m => !m.Mine && !m.Tip && m.Time > since) ?? 0;
+        }
+    }
+
+    internal void ForgetAccount()
+    {
+        Stop();
+        ResetAccount("");
+    }
+
     private Conversation? _current;
     private DateTimeOffset _since;
     private string _owner = "";
@@ -57,15 +82,27 @@ public sealed partial class MessagesView : UserControl
         Unloaded += (_, _) => Stop();
     }
 
-    public void Open(bool notifications)
+    public void Open(bool notifications, Profile? account = null)
     {
         Stop();
+        if (_profile != Api.Profile || account != null && _owner != account.ID)
+            ResetAccount(account?.ID ?? "");
         _lifetime = new();
         _notifications = notifications;
         Heading.Text = notifications ? "互动消息" : "私信";
         SignInHint.Text = notifications ? "登录后查看通知" : "登录后查看私信";
         Search.Text = "";
         NoChats.Visibility = NoNotices.Visibility = Visibility.Collapsed;
+        if (!notifications && account is { ID.Length: > 0 } && _cachedAt is long saved)
+        {
+            _me = new Person { ID=account.ID, Name=account.Name, Avatar=account.Avatar };
+            _signedIn = true;
+            Inbox.Visibility = Visibility.Visible;
+            FilterInbox();
+            _poll.Start();
+            if (Environment.TickCount64 - saved >= 15_000) _ = RefreshPage(poll: true);
+            return;
+        }
         _ = RefreshPage();
     }
 
@@ -95,7 +132,6 @@ public sealed partial class MessagesView : UserControl
         _page = 0;
         _moreNotices = false;
         SetCurrent(null);
-        _inbox.Clear();
         _notices.Clear();
         _visible.Clear();
         _drafts.Clear();
@@ -200,12 +236,7 @@ public sealed partial class MessagesView : UserControl
                     if (index < 0) batch = [.. batch, open];
                     else if (batch[index].Last < open.Last) batch[index] = open;
                 }
-                _inbox = batch.Where(c => c.ID != "").ToList();
-                foreach (var chat in _inbox)
-                {
-                    var since = _readAt.GetValueOrDefault(chat.ID, _since);
-                    chat.Unread = chat.Msgs?.Count(m => !m.Mine && !m.Tip && m.Time > since) ?? 0;
-                }
+                CacheInbox(batch);
                 if (_current != null)
                 {
                     var now = _inbox.FirstOrDefault(c => c.ID == _current.ID);
@@ -220,7 +251,18 @@ public sealed partial class MessagesView : UserControl
                 if (!_playbackActive) _poll.Start();
             }
         }
-        catch (Exception ex) when (!ct.IsCancellationRequested) { Error(ex,automatic:!poll); }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            if (ex is ApiException { NeedLogin:true })
+            {
+                _poll.Stop();
+                _signedIn = false;
+                ResetAccount("");
+                Inbox.Visibility = Visibility.Collapsed;
+                SignIn.Visibility = Visibility.Visible;
+            }
+            Error(ex,automatic:!poll);
+        }
         catch (Exception) when (ct.IsCancellationRequested) { }
         finally
         {
@@ -237,10 +279,17 @@ public sealed partial class MessagesView : UserControl
 
     private void ResetAccount(string owner)
     {
+        _revision++;
+        _cachedAt = null;
+        _profile = Api.Profile;
         _owner = owner;
         _me = new();
         _since = default;
         _readAt.Clear();
+        _available.Clear();
+        _next = 0;
+        _stickerRequest++;
+        Choices.ItemsSource = null;
         _inbox.Clear();
         SetCurrent(null);
         _drafts.Clear();
@@ -381,7 +430,7 @@ public sealed partial class MessagesView : UserControl
 
     private void BackClick(object sender, RoutedEventArgs e) { SetCurrent(null); Chats.SelectedItem = null; }
 
-    private void SearchChanged(object sender, TextChangedEventArgs e) { if (_lifetime != null && !_notifications) FilterInbox(); }
+    private void SearchChanged(object sender, TextChangedEventArgs e) { if (_lifetime != null && !_notifications && _signedIn) FilterInbox(); }
     private void Login(object sender, RoutedEventArgs e) => Navigate?.Invoke("login", "");
     private void RefreshClick(object sender, RoutedEventArgs e) => _ = RefreshPage();
     private void ReadNotices(object sender, RoutedEventArgs e) => _ = RefreshPage(mark: true);

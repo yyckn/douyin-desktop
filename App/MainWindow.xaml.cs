@@ -522,6 +522,7 @@ public sealed partial class MainWindow : Window
         DescribeAccount();
         LayoutHeader();
         AccountFace.ProfilePicture = null;
+        if (!signedIn) inbox?.ForgetAccount();
         self = null;
         if (signedIn) Run(async () =>
         {
@@ -638,7 +639,7 @@ public sealed partial class MainWindow : Window
         if (target.IsInbox)
         {
             EnsureInbox();
-            inbox!.Open(target.Method == "Notices");
+            inbox!.Open(target.Method == "Notices", signedIn ? self : null);
             if (restore != null) RestorePoint(restore.Point);
             return;
         }
