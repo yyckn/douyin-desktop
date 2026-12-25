@@ -690,7 +690,6 @@ public sealed partial class MainWindow
         list.Children.Clear();
         list.Tag=v;
         bool joint=eligible && v.CoCreators.Length>0;
-        view.SingleAuthorRow.Visibility=Show(!joint);
         view.CreatorScroll.Visibility=Show(joint);
         if (!joint) return;
         view.CreatorScroll.ChangeView(null,0,null,true);
@@ -715,10 +714,6 @@ public sealed partial class MainWindow
         AddCreator(v.AuthorID,v.Author,v.Avatar,"作者");
         foreach (var creator in v.CoCreators)
             AddCreator(creator.ID,creator.Name,creator.Avatar,creator.Role);
-        list.Children.Add(new Grid { MinHeight=48, Children={
-            new TextBlock { Text=PublishedTime(v.Created),VerticalAlignment=VerticalAlignment.Center,
-                Style=view.Created.Style, Foreground=view.Created.Foreground }
-        }});
     }
 
     void RenderInfo(SwipePreview view, Video v)
