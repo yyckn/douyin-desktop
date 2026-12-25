@@ -110,6 +110,31 @@ public sealed partial class SwipePreview : UserControl
     internal const int CaptionLineLimit = 4;
     bool canFoldCaption, captionExpanded;
 
+    void GiftPanelLoaded(object sender, RoutedEventArgs args)
+    {
+        var panel=(ItemsStackPanel)sender;
+        DependencyObject? parent=panel;
+        while (parent!=null && parent is not ScrollViewer)
+            parent=VisualTreeHelper.GetParent(parent);
+        if (parent is not ScrollViewer scroll) return;
+
+        // Reserve the overlay scrollbar track only while the gifts overflow.
+        void UpdateGap(DependencyObject source, DependencyProperty property)
+        {
+            double gap=scroll.ComputedHorizontalScrollBarVisibility==Visibility.Visible ? 16 : 3;
+            if (panel.Margin.Bottom!=gap) panel.Margin=new(0,0,0,gap);
+        }
+        var visibility=ScrollViewer.ComputedHorizontalScrollBarVisibilityProperty;
+        long token=scroll.RegisterPropertyChangedCallback(visibility,UpdateGap);
+        void Detach(object sender, RoutedEventArgs args)
+        {
+            panel.Unloaded-=Detach;
+            scroll.UnregisterPropertyChangedCallback(visibility,token);
+        }
+        panel.Unloaded+=Detach;
+        UpdateGap(scroll,visibility);
+    }
+
     void CaptionScrollSizeChanged(object sender, SizeChangedEventArgs args)
     {
         if (args.NewSize.Width != args.PreviousSize.Width) UpdateCaptionLimit();

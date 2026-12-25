@@ -55,7 +55,7 @@
                  Visibility="Collapsed" AutomationProperties.Name="直播礼物" MinWidth="0"
                  ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
                  ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
-        <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal" Margin="0,0,0,16"/></ItemsPanelTemplate></ListView.ItemsPanel>
+        <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal" Loaded="GiftPanelLoaded"/></ItemsPanelTemplate></ListView.ItemsPanel>
         <ListView.ItemContainerStyle>
          <Style TargetType="ListViewItem">
           <Setter Property="Padding" Value="0"/>
