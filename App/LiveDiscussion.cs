@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Documents;
 using TextRun = Microsoft.UI.Xaml.Documents.Run;
 
 namespace MyDouyin;
@@ -32,6 +33,14 @@ public sealed partial class MainWindow
         status.Visibility = Show(text.Length > 0);
     }
 
+    static void AddLiveSender(InlineCollection inlines,string user)
+    {
+        if (user.Length==0) return;
+        inlines.Add(new TextRun { Text=user, FontWeight=Microsoft.UI.Text.FontWeights.Normal,
+            Foreground=(Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"] });
+        inlines.Add(new TextRun { Text="：" });
+    }
+
     void AppendLiveBatch(LiveMessage[] messages)
     {
         if (current?.Live is not { } room) return;
@@ -57,15 +66,23 @@ public sealed partial class MainWindow
             if (liveIds.Count>3000) liveIds.Clear();
             if (player?.DanmakuEnabled==true) player.ShowDanmaku(msg.Text);
             if (discussion==null) continue;
-            var block = new TextBlock { TextWrapping=TextWrapping.Wrap, IsTextSelectionEnabled=true };
-            if (msg.User.Length>0)
+            var text=msg.Text+(msg.GiftCount>1 ? $" × {msg.GiftCount}" : "");
+            if (text.Contains('[') && text.Contains(']'))
             {
-                block.Inlines.Add(new TextRun { Text=msg.User, FontWeight=Microsoft.UI.Text.FontWeights.Normal,
-                    Foreground=(Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"] });
-                block.Inlines.Add(new TextRun { Text="：" });
+                var rich=new RichTextBlock { TextWrapping=TextWrapping.Wrap, IsTextSelectionEnabled=true };
+                var paragraph=new Paragraph();
+                rich.Blocks.Add(paragraph);
+                AddLiveSender(paragraph.Inlines,msg.User);
+                AppendSmiles(paragraph,text,part=>paragraph.Inlines.Add(new TextRun { Text=part }));
+                lines.Children.Add(rich);
             }
-            block.Inlines.Add(new TextRun { Text=msg.Text+(msg.GiftCount>1 ? $" × {msg.GiftCount}" : "") });
-            lines.Children.Add(block);
+            else
+            {
+                var block=new TextBlock { TextWrapping=TextWrapping.Wrap, IsTextSelectionEnabled=true };
+                AddLiveSender(block.Inlines,msg.User);
+                block.Inlines.Add(new TextRun { Text=text });
+                lines.Children.Add(block);
+            }
             added++;
         }
         if (discussion==null) return;

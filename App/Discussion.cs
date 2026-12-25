@@ -612,16 +612,7 @@ public sealed partial class MainWindow
         void Plain(int end)
         {
             var part = Encoding.UTF8.GetString(raw, cursor, end - cursor);
-            foreach (var word in Regex.Split(part, @"(\[[^\[\]\r\n]{1,20}\])"))
-            {
-                if (word.StartsWith('[') && word.EndsWith(']') && !CommentTimePattern().IsMatch(word))
-                {
-                    var slot = new InlineUIContainer();
-                    paragraph.Inlines.Add(slot);
-                    RenderSmile(slot, word);
-                }
-                else if (word.Length > 0) AddText(word);
-            }
+            AppendSmiles(paragraph, part, AddText);
         }
         foreach (var link in c.Links)
         {
@@ -846,6 +837,20 @@ public sealed partial class MainWindow
             if (results.Length > 0) emojis = results;
         }
         catch (Exception) { /* Comments can still use Unicode emoji offline. */ }
+    }
+
+    void AppendSmiles(Paragraph paragraph, string part, Action<string> addText)
+    {
+        foreach (var word in Regex.Split(part, @"(\[[^\[\]\r\n]{1,20}\])"))
+        {
+            if (word.StartsWith('[') && word.EndsWith(']') && !CommentTimePattern().IsMatch(word))
+            {
+                var slot = new InlineUIContainer();
+                paragraph.Inlines.Add(slot);
+                RenderSmile(slot, word);
+            }
+            else if (word.Length > 0) addText(word);
+        }
     }
 
     async void RenderSmile(InlineUIContainer slot, string word)
@@ -1137,7 +1142,7 @@ public sealed partial class MainWindow
         if (v.Live == null && !player.DanmakuEnabled && !player.ShowDanmakuHeat) return;
         if (!player.DanmakuEnabled && v.Live != null && discussion == null) return;
         if (Environment.TickCount64 < nextBackgroundVerification && discussion == null) return;
-        if (player.DanmakuEnabled && emojis == null && Environment.TickCount64 >= nextBulletSmileLoad)
+        if ((player.DanmakuEnabled || v.Live!=null && discussion!=null) && emojis == null && Environment.TickCount64 >= nextBulletSmileLoad)
         {
             nextBulletSmileLoad = Environment.TickCount64 + 60_000;
             _ = LoadSmiles(CancellationToken.None);
