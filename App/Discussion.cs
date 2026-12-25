@@ -547,9 +547,37 @@ public sealed partial class MainWindow
     [GeneratedRegex(@"(?<![0-9])(?<![0-9][:：])(?:(?<h>[0-9]{1,2})[:：](?<m>[0-5][0-9])|(?<m>[0-9]{1,3}))[:：](?<s>[0-5][0-9])(?![0-9]|[:：][0-9])")]
     private static partial Regex CommentTimePattern();
 
+    MenuFlyout CommentSelectionMenu(RichTextBlock text, CancellationToken ct)
+    {
+        var menu = new MenuFlyout();
+        var copy = new MenuFlyoutItem { Text = "复制", Icon = new SymbolIcon(Symbol.Copy), KeyboardAcceleratorTextOverride = "Ctrl+C" };
+        var search = new MenuFlyoutItem { Text = "搜索此文本", Icon = new SymbolIcon(Symbol.Find) };
+        var all = new MenuFlyoutItem { Text = "全选", KeyboardAcceleratorTextOverride = "Ctrl+A" };
+        menu.Items.Add(copy);
+        menu.Items.Add(search);
+        menu.Items.Add(all);
+        string query = "";
+        menu.Opening += (_, _) =>
+        {
+            query = text.SelectedText.Trim();
+            copy.IsEnabled = text.SelectedText.Length > 0;
+            search.Visibility = Show(query.Length > 0);
+        };
+        copy.Click += (_, _) => text.CopySelectionToClipboard();
+        all.Click += (_, _) => text.SelectAll();
+        search.Click += (_, _) =>
+        {
+            if (ct.IsCancellationRequested || query.Length == 0) return;
+            RememberTerm(query);
+            Navigate(new("SearchGeneralElseVideos", "搜索结果", query));
+        };
+        return menu;
+    }
+
     RichTextBlock CommentText(Comment c, CancellationToken ct)
     {
         var text = new RichTextBlock { IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap };
+        text.SelectionFlyout = text.ContextFlyout = CommentSelectionMenu(text, ct);
         var paragraph = new Paragraph();
         text.Blocks.Add(paragraph);
         bool CanSeekTo(int seconds) => !ct.IsCancellationRequested &&
