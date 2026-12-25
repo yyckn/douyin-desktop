@@ -6,6 +6,39 @@ using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace MyDouyin;
 
+// Keep each name with its avatar and each action with its label on narrow players.
+public sealed partial class CaptionFlow : Panel
+{
+    protected override Windows.Foundation.Size MeasureOverride(Windows.Foundation.Size size) => LayoutRows(size.Width,false);
+    protected override Windows.Foundation.Size ArrangeOverride(Windows.Foundation.Size size)
+    {
+        LayoutRows(size.Width,true);
+        return size;
+    }
+
+    Windows.Foundation.Size LayoutRows(double width,bool arrange)
+    {
+        double x=0,y=0,height=0,widest=0;
+        foreach (var child in Children)
+        {
+            if (child.Visibility==Visibility.Collapsed) continue;
+            if (!arrange) child.Measure(new(width,double.PositiveInfinity));
+            var size=child.DesiredSize;
+            if (x>0 && x+size.Width>width)
+            {
+                x=0;
+                y+=height;
+                height=0;
+            }
+            if (arrange) child.Arrange(new(x,y,size.Width,size.Height));
+            x+=size.Width;
+            widest=Math.Max(widest,x);
+            height=Math.Max(height,size.Height);
+        }
+        return new(widest,y+height);
+    }
+}
+
 // All three positions use the same compiled page. Only the active one is interactive.
 public sealed partial class SwipePreview : UserControl
 {
@@ -82,6 +115,8 @@ public sealed partial class SwipePreview : UserControl
         PreviewPlayer?.ClearPreview();
         RailPicture.ProfilePicture=SideAvatar.ProfilePicture=null;
         Description.Blocks.Clear();
+        CreatorList.Children.Clear();
+        CreatorList.Tag=null;
         if(Blur!=null) Blur.Source=null;
     }
 }
@@ -99,6 +134,7 @@ public sealed partial class MainWindow
         AuthorButton.Click+=Act;
         ActivePage.CaptionToggle.Click+=(_,_)=>ActivePage.ToggleCaption();
         CaptionMix.Click+=OpenCaptionMix;
+        ActivePage.CaptionRecommend.Click+=Act;
         Follow.Click+=Act;
         Prev.Click+=Act;
         Next.Click+=Act;

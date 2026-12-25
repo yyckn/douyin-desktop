@@ -144,6 +144,7 @@ type Video struct {
 
 	Liked, Saved bool // whether the user logged in has liked it and saved it (收藏)
 	Recommended  bool // whether the user logged in has recommended it to friends
+	RecommendCount *int64 `json:",omitempty"`
 
 	AwemeType int         // Douyin's aweme_type: 0 a video, 68 (legacy 2) a 图文 post; the writes about it pass it on
 	Album     *PhotoAlbum // a 图文 post's pictures and music; nil for a video or a live room
@@ -1397,6 +1398,7 @@ type aweme struct {
 		Comments int `json:"comment_count"`
 		Collects int `json:"collect_count"`
 		Shares   int `json:"share_count"`
+		RecommendCount *int64 `json:"recommend_count"`
 	} `json:"statistics"`
 	SuggestWords struct {
 		List []struct {
@@ -1542,6 +1544,7 @@ func videos(list []aweme) []Video {
 			Avatar: a.Author.Avatar.first(), Created: time.Unix(a.Created, 0),
 			Liked: a.Digged == 1, Saved: a.Saved == 1, Recommended: a.Recommended == 2, Pinned: a.Top == 1, CommentSearch: a.commentSearchPrompt(),
 			Mentions: a.mentions(), Chapters: a.chapters(), Thumbs: media.BigThumbFrames(a.Video.Thumbs), CoCreators: a.coCreators()}
+		v.RecommendCount = a.Stats.RecommendCount
 		if album := a.album(); album != nil {
 			first := album.Photos[0]
 			v.Album, v.W, v.H = album, first.W, first.H

@@ -629,8 +629,46 @@ public sealed partial class MainWindow
         UpdateNavigationButtons();
     }
 
+    void RenderSocialCaption(SwipePreview view, Video v)
+    {
+        bool eligible = !v.Local && v.Live==null && v.ID.Length>0 && !v.ID.StartsWith("replay:");
+        var recommend=view.CaptionRecommend;
+        recommend.Visibility=Show(eligible);
+        view.RecommendText.Text=v.Recommended ? "已推荐" :
+            v.RecommendCount is > 0 and var count ? $"共{Card.Count(count)}人推荐" : "推荐";
+        string action=v.Recommended ? "取消推荐" : "推荐给朋友";
+        ToolTipService.SetToolTip(recommend,action);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(recommend,action);
+        recommend.Style=(Style)Application.Current.Resources[v.Recommended ? "AccentButtonStyle" : "DefaultButtonStyle"];
+
+        var list=view.CreatorList;
+        if (ReferenceEquals(list.Tag,v)) return;
+        list.Children.Clear();
+        list.Tag=v;
+        bool joint=eligible && v.CoCreators.Length>0;
+        view.CreatorScroll.Visibility=Show(joint);
+        if (!joint) return;
+        view.CreatorScroll.ChangeView(null,0,null,true);
+        void AddCreator(string id,string name,string avatar,string role)
+        {
+            var line=new StackPanel { Orientation=Orientation.Horizontal,Spacing=6 };
+            line.Children.Add(new PersonPicture { Width=26,Height=26,DisplayName=name,ProfilePicture=Card.Image(avatar,64) });
+            line.Children.Add(new TextBlock { Text=name,MaxWidth=120,TextTrimming=TextTrimming.CharacterEllipsis,
+                VerticalAlignment=VerticalAlignment.Center });
+            var button=new Button { Content=line,Padding=new(3,3,6,3),Margin=new(0,0,4,2),
+                Style=(Style)Application.Current.Resources["SubtleButtonStyle"] };
+            ToolTipService.SetToolTip(button,string.IsNullOrEmpty(role)?name:$"{name} · {role}");
+            button.Click+=(_,_)=>OpenCommentUser(id);
+            list.Children.Add(button);
+        }
+        AddCreator(v.AuthorID,v.Author,v.Avatar,"作者");
+        foreach (var creator in v.CoCreators)
+            AddCreator(creator.ID,creator.Name,creator.Avatar,creator.Role);
+    }
+
     void RenderInfo(SwipePreview view, Video v)
     {
+        RenderSocialCaption(view,v);
         var live = v.Live != null;
         view.RailPicture.ProfilePicture=Card.Image(v.Avatar,96);
         view.RailPicture.DisplayName=v.Author;
@@ -965,6 +1003,8 @@ public sealed partial class MainWindow
                 case "recommend":
                     await Api.Call<bool>("SetRecommended",new{v.ID,on=!v.Recommended});
                     v.Recommended=!v.Recommended;
+                    if (v.RecommendCount is long total)
+                        v.RecommendCount=Math.Max(0,total+(v.Recommended?1:-1));
                     Toast(v.Recommended?"已推荐给朋友":"已取消推荐");
                     break;
                 case "follow":

@@ -18,6 +18,7 @@ public sealed partial class Video
     public bool Liked { get; set; }
     public bool Saved { get; set; }
     public bool Recommended { get; set; }
+    public long? RecommendCount { get; set; }
     public bool Ad { get; set; }
     public bool Local { get; set; }
     public bool Later { get; set; }
