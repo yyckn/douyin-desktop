@@ -19,12 +19,26 @@
    </Grid>
    <Grid Grid.Row="1" x:FieldModifier="public" x:Name="Caption" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" Margin="2,12,2,0" ColumnSpacing="10" RowSpacing="1">
     <StackPanel Spacing="2">
-     <StackPanel Orientation="Horizontal" Spacing="8">
+     <StackPanel x:FieldModifier="public" x:Name="SingleAuthorRow" Orientation="Horizontal" Spacing="8">
       <HyperlinkButton x:FieldModifier="public" x:Name="AuthorButton" Tag="author" FontSize="16" FontWeight="Normal" Padding="0" MaxWidth="208"/>
       <TextBlock x:FieldModifier="public" x:Name="Created" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
      </StackPanel>
-     <ScrollViewer x:FieldModifier="public" x:Name="CreatorScroll" Visibility="Collapsed" MaxHeight="80"
+     <ScrollViewer x:FieldModifier="public" x:Name="CreatorScroll" Visibility="Collapsed" MaxHeight="152"
                    HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+      <ScrollViewer.Resources>
+       <DataTemplate x:Key="CreatorButton">
+        <Button Style="{StaticResource SubtleButtonStyle}" Padding="3,3,6,3" Margin="0,0,4,0" MinHeight="48">
+         <StackPanel Orientation="Horizontal" Spacing="6">
+          <PersonPicture x:Name="CreatorAvatar" Width="32" Height="32" VerticalAlignment="Center"/>
+          <StackPanel VerticalAlignment="Center" MaxWidth="156">
+           <TextBlock x:Name="CreatorNickname" TextTrimming="CharacterEllipsis"/>
+           <TextBlock x:Name="CreatorRole" TextTrimming="CharacterEllipsis" Style="{ThemeResource CaptionTextBlockStyle}"
+                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+          </StackPanel>
+         </StackPanel>
+        </Button>
+       </DataTemplate>
+      </ScrollViewer.Resources>
       <local:CaptionFlow x:Name="CreatorList" x:FieldModifier="public"/>
      </ScrollViewer>
      <ScrollViewer x:FieldModifier="public" x:Name="CaptionScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled"

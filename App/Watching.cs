@@ -690,24 +690,35 @@ public sealed partial class MainWindow
         list.Children.Clear();
         list.Tag=v;
         bool joint=eligible && v.CoCreators.Length>0;
+        view.SingleAuthorRow.Visibility=Show(!joint);
         view.CreatorScroll.Visibility=Show(joint);
         if (!joint) return;
         view.CreatorScroll.ChangeView(null,0,null,true);
+        list.Children.Add(new Grid { MinHeight=48, Children={
+            new TextBlock { Text=$"{v.CoCreators.Length+1}人共创：",VerticalAlignment=VerticalAlignment.Center }
+        }});
+        var template=(DataTemplate)view.CreatorScroll.Resources["CreatorButton"];
         void AddCreator(string id,string name,string avatar,string role)
         {
-            var line=new StackPanel { Orientation=Orientation.Horizontal,Spacing=6 };
-            line.Children.Add(new PersonPicture { Width=26,Height=26,DisplayName=name,ProfilePicture=Card.Image(avatar,64) });
-            line.Children.Add(new TextBlock { Text=name,MaxWidth=120,TextTrimming=TextTrimming.CharacterEllipsis,
-                VerticalAlignment=VerticalAlignment.Center });
-            var button=new Button { Content=line,Padding=new(3,3,6,3),Margin=new(0,0,4,2),
-                Style=(Style)Application.Current.Resources["SubtleButtonStyle"] };
-            ToolTipService.SetToolTip(button,string.IsNullOrEmpty(role)?name:$"{name} · {role}");
+            var button=(Button)template.LoadContent();
+            var picture=(PersonPicture)button.FindName("CreatorAvatar");
+            picture.DisplayName=name;
+            picture.ProfilePicture=Card.Image(avatar,64);
+            var nickname="@"+name.TrimStart('@');
+            if (string.IsNullOrWhiteSpace(role)) role="共创者";
+            ((TextBlock)button.FindName("CreatorNickname")).Text=nickname;
+            ((TextBlock)button.FindName("CreatorRole")).Text=role;
+            ToolTipService.SetToolTip(button,$"{nickname} · {role}");
             button.Click+=(_,_)=>OpenCommentUser(id);
             list.Children.Add(button);
         }
         AddCreator(v.AuthorID,v.Author,v.Avatar,"作者");
         foreach (var creator in v.CoCreators)
             AddCreator(creator.ID,creator.Name,creator.Avatar,creator.Role);
+        list.Children.Add(new Grid { MinHeight=48, Children={
+            new TextBlock { Text=PublishedTime(v.Created),VerticalAlignment=VerticalAlignment.Center,
+                Style=view.Created.Style, Foreground=view.Created.Foreground }
+        }});
     }
 
     void RenderInfo(SwipePreview view, Video v)
