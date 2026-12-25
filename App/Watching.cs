@@ -254,6 +254,10 @@ public sealed partial class MainWindow
             var warm=clips.GetValueOrDefault(Resolution.Source(v,prefs.DefaultQuality));
             DiagnosticsLog.Log($"play.resolved play={trace} cache={(warm==null?"miss":warm.Local==null?"pending":"hit")} ms={Environment.TickCount64-started}");
             player.Play(v, preview, warm?.Local, feed: true, preference: prefs.DefaultQuality, trace:trace, startPosition:startPosition);
+            if (v.Live==null && !v.Local && v.CoCreators.Length==0 && v.AuthorID.Length>0 &&
+                v.ID.Length>0 && v.ID.All(char.IsAsciiDigit) && inner==null &&
+                (index<0 || page.Method is "Liked" or "Collected" or "History" or "WatchLater" or "Search" or "SearchGeneral"))
+                Run(() => CompleteCreators(v,ct,trace,index>=0 && !needsDetail));
             if (v.Live != null) Run(() => MonitorLive(v,ct));
             if (authActive) { authResume=true; player.Handle("pause"); }
             WarmNeighbors();
@@ -629,6 +633,46 @@ public sealed partial class MainWindow
         UpdateNavigationButtons();
     }
 
+    void MergeCreators(Video video,Video? source)
+    {
+        if (source==null || source.ID!=video.ID || source.AuthorID!=video.AuthorID ||
+            source.CoCreators.Length==0 || video.CoCreators.Length!=0 || current!=video) return;
+        video.CoCreators=source.CoCreators;
+        RenderSocialCaption(ActivePage,video);
+    }
+
+    long nextCreatorCheck;
+    async Task CompleteCreators(Video video,CancellationToken token,long trace,bool fromList)
+    {
+        // A list item can play without containing the full collaboration metadata.
+        // Wait until the user settles on it; never replace an active media source.
+        await Task.Delay(1500,token);
+        if (current!=video || video.CoCreators.Length!=0 || authActive ||
+            Environment.TickCount64<Math.Max(nextCreatorCheck,video.CreatorsCheckedUntil)) return;
+        try
+        {
+            var posts=CurrentSideList(video,1);
+            if (posts.Videos.Count==0 && posts.More && video.Created>DateTimeOffset.UtcNow.AddDays(-7))
+                await posts.Load(token);
+            token.ThrowIfCancellationRequested();
+            var post=posts.Videos.FirstOrDefault(x=>x.ID==video.ID);
+            MergeCreators(video,post);
+            if (fromList && current==video && video.CoCreators.Length==0 && !authActive)
+            {
+                var detail=await Api.Call<Video>("Video",new { id=video.ID,refresh=true },token,trace);
+                token.ThrowIfCancellationRequested();
+                MergeCreators(video,detail);
+            }
+            video.CreatorsCheckedUntil=Environment.TickCount64+600000;
+            DiagnosticsLog.Log($"play.creators play={trace} count={video.CoCreators.Length}");
+        }
+        catch (Exception ex) when (ex is ApiException or TimeoutException)
+        {
+            nextCreatorCheck=Environment.TickCount64+(ex is ApiException {Verify:true} ? 300000 : 30000);
+            DiagnosticsLog.Log($"play.creators play={trace} result={DiagnosticsLog.Outcome(ex)}");
+        }
+    }
+
     void RenderSocialCaption(SwipePreview view, Video v)
     {
         bool eligible = !v.Local && v.Live==null && v.ID.Length>0 && !v.ID.StartsWith("replay:");
@@ -642,7 +686,7 @@ public sealed partial class MainWindow
         recommend.Style=(Style)Application.Current.Resources[v.Recommended ? "AccentButtonStyle" : "DefaultButtonStyle"];
 
         var list=view.CreatorList;
-        if (ReferenceEquals(list.Tag,v)) return;
+        if (ReferenceEquals(list.Tag,v) && (list.Children.Count>0)==(eligible && v.CoCreators.Length>0)) return;
         list.Children.Clear();
         list.Tag=v;
         bool joint=eligible && v.CoCreators.Length>0;

@@ -44,6 +44,7 @@ public sealed partial class Video
     public Frames? Thumbs { get; set; }
     public Mention[] Mentions { get; set => field = value ?? []; } = [];
     public CoCreator[] CoCreators { get; set => field = value ?? []; } = [];
+    internal long CreatorsCheckedUntil { get; set; }
     public SearchPrompt CommentSearch { get; set; } = new();
 }
 

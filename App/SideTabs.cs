@@ -234,7 +234,11 @@ public sealed partial class MainWindow
                     await source.Load(lifetime).WaitAsync(ct);
                 }
                 ct.ThrowIfCancellationRequested();
-                foreach (var video in source.Videos.Skip(seenIds.Count)) Append(video);
+                foreach (var video in source.Videos.Skip(seenIds.Count))
+                {
+                    if (works && video.ID==owner.ID) MergeCreators(owner,video);
+                    Append(video);
+                }
                 if (inner == source) { UpdateNavigationButtons(); WarmNeighbors(); }
                 pageIndex++;
                 list.Footer = source.More ? (works ? AuthorPageEnd() : Pager("加载更多")) :
