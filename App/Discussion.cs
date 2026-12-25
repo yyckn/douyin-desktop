@@ -1013,14 +1013,14 @@ public sealed partial class MainWindow
         ResetGifts();
         if (current!=v || livePreviewOnly || v.Live is not { } room || videoToken.IsCancellationRequested) return;
         var view=ActivePage;
-        view.GiftBar.Visibility=view.GiftStatus.Visibility=Visibility.Visible;
+        view.GiftStatus.Visibility=Visibility.Visible;
         if(!signedIn)
         {
+            view.GiftBar.Visibility=Visibility.Visible;
             view.GiftStatus.Content=ActionButton("登录后查看礼物",()=>ShowLogin(false));
             return;
         }
         giftSession=CancellationTokenSource.CreateLinkedTokenSource(videoToken.Token);
-        view.GiftStatus.Content=new ProgressBar { Width=120, IsIndeterminate=true, Margin=new(4,12,4,12) };
         Run(()=>LoadGifts(v,room,view,giftSession.Token));
     }
 
@@ -1035,6 +1035,7 @@ public sealed partial class MainWindow
             var gifts=await Api.Call<RoomGift[]>("ReadLiveGifts",new {room},ct);
             if(!Active())return;
             var items=gifts.Where(x=>x.ID>0 && x.Price>0).ToArray();
+            view.GiftBar.Visibility=Visibility.Visible;
             if(items.Length==0)
             {
                 view.GiftStatus.Content="暂无可赠送的礼物";
@@ -1043,7 +1044,6 @@ public sealed partial class MainWindow
             view.GiftStatus.Content=null;
             view.GiftStatus.Visibility=Visibility.Collapsed;
             var list=view.GiftList;
-            list.MaxWidth=76*Math.Min(6,items.Length);
             list.ItemsSource=items;
             list.ItemClick+=GiftClicked;
             list.Visibility=Visibility.Visible;
@@ -1054,6 +1054,7 @@ public sealed partial class MainWindow
         {
             if(!Active())return;
             DiagnosticsLog.Log($"live.gifts result={DiagnosticsLog.Outcome(ex)}");
+            view.GiftBar.Visibility=Visibility.Visible;
             view.GiftStatus.Content=ActionButton("重新加载礼物",()=>UpdateGiftBar(v));
         }
     }

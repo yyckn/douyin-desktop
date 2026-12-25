@@ -48,20 +48,31 @@
                      TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
      </ScrollViewer>
      <Border x:Name="GiftBar" x:FieldModifier="public" Visibility="Collapsed" Margin="0,6,0,0"
-             HorizontalAlignment="Left" Background="#DA151515" CornerRadius="10" Padding="4" RequestedTheme="Dark">
+             HorizontalAlignment="Stretch" Background="#DA151515" CornerRadius="10" Padding="4,4,4,1" RequestedTheme="Dark">
       <Grid>
        <ContentControl x:Name="GiftStatus" x:FieldModifier="public" Margin="6,2" VerticalAlignment="Center"/>
        <ListView x:Name="GiftList" x:FieldModifier="public" SelectionMode="None" IsItemClickEnabled="True"
-                 Visibility="Collapsed" AutomationProperties.Name="直播礼物" Height="84" MinWidth="0"
+                 Visibility="Collapsed" AutomationProperties.Name="直播礼物" MinWidth="0"
                  ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
                  ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
-        <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListView.ItemsPanel>
+        <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal" Margin="0,0,0,16"/></ItemsPanelTemplate></ListView.ItemsPanel>
         <ListView.ItemContainerStyle>
          <Style TargetType="ListViewItem">
           <Setter Property="Padding" Value="0"/>
           <Setter Property="Margin" Value="0"/>
           <Setter Property="MinWidth" Value="0"/>
           <Setter Property="HorizontalContentAlignment" Value="Center"/>
+          <Setter Property="CornerRadius" Value="7"/>
+          <Setter Property="Template">
+           <Setter.Value>
+            <ControlTemplate TargetType="ListViewItem">
+             <ListViewItemPresenter CornerRadius="{TemplateBinding CornerRadius}"
+                 ContentMargin="{TemplateBinding Padding}" HorizontalContentAlignment="Center"
+                 VerticalContentAlignment="Center" PointerOverBackground="{ThemeResource SubtleFillColorSecondaryBrush}"
+                 PressedBackground="{ThemeResource SubtleFillColorTertiaryBrush}"/>
+            </ControlTemplate>
+           </Setter.Value>
+          </Setter>
          </Style>
         </ListView.ItemContainerStyle>
         <ListView.ItemTemplate>
