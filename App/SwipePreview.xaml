@@ -49,8 +49,6 @@
      </ScrollViewer>
      <Border x:Name="GiftBar" x:FieldModifier="public" Visibility="Collapsed" Margin="0,6,0,0"
              HorizontalAlignment="Stretch" Background="#DA151515" CornerRadius="10" Padding="4,4,4,1" RequestedTheme="Dark">
-      <Grid>
-       <ContentControl x:Name="GiftStatus" x:FieldModifier="public" Margin="6,2" VerticalAlignment="Center"/>
        <ListView x:Name="GiftList" x:FieldModifier="public" SelectionMode="None" IsItemClickEnabled="True"
                  Visibility="Collapsed" AutomationProperties.Name="直播礼物" MinWidth="0"
                  ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
@@ -88,8 +86,7 @@
          </DataTemplate>
         </ListView.ItemTemplate>
        </ListView>
-      </Grid>
-     </Border>
+      </Border>
     </StackPanel>
     <local:CaptionFlow Grid.Row="1" Grid.ColumnSpan="2">
      <Button x:FieldModifier="public" x:Name="CaptionToggle" Style="{StaticResource DefaultButtonStyle}" Margin="0,4,8,0" Visibility="Collapsed">

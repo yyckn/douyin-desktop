@@ -1010,7 +1010,6 @@ public sealed partial class MainWindow
         view.GiftList.ItemClick-=GiftClicked;
         view.GiftList.ItemsSource=null;
         view.GiftList.Visibility=Visibility.Collapsed;
-        view.GiftStatus.Content=null;
     }
 
     void UpdateGiftBar(Video v)
@@ -1018,13 +1017,7 @@ public sealed partial class MainWindow
         ResetGifts();
         if (current!=v || livePreviewOnly || v.Live is not { } room || videoToken.IsCancellationRequested) return;
         var view=ActivePage;
-        view.GiftStatus.Visibility=Visibility.Visible;
-        if(!signedIn)
-        {
-            view.GiftBar.Visibility=Visibility.Visible;
-            view.GiftStatus.Content=ActionButton("登录后查看礼物",()=>ShowLogin(false));
-            return;
-        }
+        if(!signedIn)return;
         giftSession=CancellationTokenSource.CreateLinkedTokenSource(videoToken.Token);
         Run(()=>LoadGifts(v,room,view,giftSession.Token));
     }
@@ -1040,18 +1033,11 @@ public sealed partial class MainWindow
             var gifts=await Api.Call<RoomGift[]>("ReadLiveGifts",new {room},ct);
             if(!Active())return;
             var items=gifts.Where(x=>x.ID>0 && x.Price>0).ToArray();
-            view.GiftBar.Visibility=Visibility.Visible;
-            if(items.Length==0)
-            {
-                view.GiftStatus.Content="暂无可赠送的礼物";
-                return;
-            }
-            view.GiftStatus.Content=null;
-            view.GiftStatus.Visibility=Visibility.Collapsed;
+            if(items.Length==0)return;
             var list=view.GiftList;
             list.ItemsSource=items;
             list.ItemClick+=GiftClicked;
-            list.Visibility=Visibility.Visible;
+            list.Visibility=view.GiftBar.Visibility=Visibility.Visible;
             list.ScrollIntoView(items[0]);
         }
         catch(OperationCanceledException) when(ct.IsCancellationRequested) {}
@@ -1059,8 +1045,6 @@ public sealed partial class MainWindow
         {
             if(!Active())return;
             DiagnosticsLog.Log($"live.gifts result={DiagnosticsLog.Outcome(ex)}");
-            view.GiftBar.Visibility=Visibility.Visible;
-            view.GiftStatus.Content=ActionButton("重新加载礼物",()=>UpdateGiftBar(v));
         }
     }
 
