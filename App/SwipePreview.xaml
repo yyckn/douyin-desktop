@@ -47,6 +47,38 @@
       <RichTextBlock x:FieldModifier="public" x:Name="Description" MaxLines="4" LineHeight="21" LineStackingStrategy="BlockLineHeight"
                      TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
      </ScrollViewer>
+     <Border x:Name="GiftBar" x:FieldModifier="public" Visibility="Collapsed" Margin="0,6,0,0"
+             HorizontalAlignment="Left" Background="#DA151515" CornerRadius="10" Padding="4" RequestedTheme="Dark">
+      <Grid>
+       <ContentControl x:Name="GiftStatus" x:FieldModifier="public" Margin="6,2" VerticalAlignment="Center"/>
+       <ListView x:Name="GiftList" x:FieldModifier="public" SelectionMode="None" IsItemClickEnabled="True"
+                 Visibility="Collapsed" AutomationProperties.Name="直播礼物" Height="84" MinWidth="0"
+                 ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                 ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+        <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListView.ItemsPanel>
+        <ListView.ItemContainerStyle>
+         <Style TargetType="ListViewItem">
+          <Setter Property="Padding" Value="0"/>
+          <Setter Property="Margin" Value="0"/>
+          <Setter Property="MinWidth" Value="0"/>
+          <Setter Property="HorizontalContentAlignment" Value="Center"/>
+         </Style>
+        </ListView.ItemContainerStyle>
+        <ListView.ItemTemplate>
+         <DataTemplate>
+          <StackPanel Width="76" Padding="3,3,3,5" ToolTipService.ToolTip="{Binding Name}">
+           <Grid Height="40">
+            <FontIcon Glyph="&#xF133;" FontSize="26" Visibility="{Binding Placeholder}"/>
+            <Image Width="42" Height="40" Stretch="Uniform" Source="{Binding Picture}"/>
+           </Grid>
+           <TextBlock Text="{Binding Name}" TextAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="#FFE0E0E0"/>
+           <TextBlock Text="{Binding Cost}" TextAlignment="Center" FontSize="12" Foreground="#FFAAAAAA"/>
+          </StackPanel>
+         </DataTemplate>
+        </ListView.ItemTemplate>
+       </ListView>
+      </Grid>
+     </Border>
     </StackPanel>
     <local:CaptionFlow Grid.Row="1" Grid.ColumnSpan="2">
      <Button x:FieldModifier="public" x:Name="CaptionToggle" Style="{StaticResource DefaultButtonStyle}" Margin="0,4,8,0" Visibility="Collapsed">
@@ -251,17 +283,6 @@
       <TextBlock x:FieldModifier="public" x:Name="LiveStatus" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
      </StackPanel>
     </ScrollViewer>
-    <ListView x:FieldModifier="public" x:Name="GiftList" Grid.Row="1" Grid.RowSpan="3" Visibility="Collapsed"
-              SelectionMode="None" IsItemClickEnabled="True" Padding="0,0,12,0" AutomationProperties.Name="礼物">
-     <ListView.ItemTemplate>
-      <DataTemplate>
-       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Padding="0,9">
-        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
-        <TextBlock Grid.Column="1" Text="{Binding Cost}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
-       </Grid>
-      </DataTemplate>
-     </ListView.ItemTemplate>
-    </ListView>
     <Grid x:FieldModifier="public" x:Name="AudiencePanel" Grid.Row="1" Grid.RowSpan="3" RowDefinitions="Auto,*" RowSpacing="8" Visibility="Collapsed">
      <TextBlock x:FieldModifier="public" x:Name="AudienceSummary" Margin="4,6,4,0" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
      <ListView x:FieldModifier="public" x:Name="AudienceList" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="False"

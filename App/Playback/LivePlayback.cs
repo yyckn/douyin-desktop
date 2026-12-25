@@ -154,6 +154,7 @@ public sealed partial class MainWindow
             return;
         }
         livePreviewOnly=enabled;
+        UpdateGiftBar(v);
         audience=null;
         player?.ClearLiveOverlay();
         bool open=discussion!=null;
@@ -185,8 +186,8 @@ public sealed partial class MainWindow
                 {
                     audience=null;
                     ClearLiveMessages();
-                    ResetGifts();
-                    if(discussion!=null && SideTabs.SelectedIndex is 1 or 2)SelectSideTab(SideTabs.SelectedIndex);
+                    UpdateGiftBar(video);
+                    if(discussion!=null && SideTabs.SelectedIndex==1)SelectSideTab(SideTabs.SelectedIndex);
                     BeginBullets();
                 }
             }

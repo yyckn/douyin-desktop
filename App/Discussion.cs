@@ -33,10 +33,14 @@ public sealed partial class CommentPic
 
 public sealed partial class MainWindow
 {
-    public sealed record RoomGift(long ID, string Name, int Price)
+    public sealed record RoomGift(long ID, string Name, int Price, string? Icon=null)
     {
         [System.Text.Json.Serialization.JsonIgnore]
-        public string Cost => $"{Price} 钻";
+        public string Cost => $"{Price}钻";
+        [System.Text.Json.Serialization.JsonIgnore]
+        public BitmapImage? Picture => Card.Image(Icon,96);
+        [System.Text.Json.Serialization.JsonIgnore]
+        public Visibility Placeholder => Show(string.IsNullOrEmpty(Icon));
     }
     private sealed record UserBullet(string ID, string Text, long At);
     private CancellationTokenSource? discussion, bulletSession;
@@ -196,7 +200,6 @@ public sealed partial class MainWindow
         Thread.Items.Clear();
         Thread.Header = Thread.Footer = null;
         commentIds.Clear();
-        ResetGifts();
         ClearLiveMessages();
         commentPage = 0;
         CommentProgress.Visibility=Visibility.Collapsed;
@@ -990,53 +993,76 @@ public sealed partial class MainWindow
         finally { sending = false; Input.IsEnabled = Send.IsEnabled = Smiles.IsEnabled = Bullet.IsEnabled = Attachment.IsEnabled = ReplyTo.IsEnabled = true; }
     }
 
+    CancellationTokenSource? giftSession;
+
     void ResetGifts()
     {
-        var list=ActivePage.GiftList;
-        list.ItemClick-=GiftClicked;
-        list.ItemsSource=null;
-        list.Header=list.Tag=null;
+        giftSession?.Cancel();
+        giftSession?.Dispose();
+        giftSession=null;
+        var view=ActivePage;
+        view.GiftBar.Visibility=Visibility.Collapsed;
+        view.GiftList.ItemClick-=GiftClicked;
+        view.GiftList.ItemsSource=null;
+        view.GiftList.Visibility=Visibility.Collapsed;
+        view.GiftStatus.Content=null;
     }
 
-    async Task LoadGifts(Video v,CancellationToken ct)
+    void UpdateGiftBar(Video v)
     {
-        var list=ActivePage.GiftList;
-        if (v.Live is not { } room || list.Tag is string id && id==room.RoomID) return;
         ResetGifts();
-        if(livePreviewOnly)return;
+        if (current!=v || livePreviewOnly || v.Live is not { } room || videoToken.IsCancellationRequested) return;
+        var view=ActivePage;
+        view.GiftBar.Visibility=view.GiftStatus.Visibility=Visibility.Visible;
         if(!signedIn)
         {
-            list.Header=ActionButton("登录后查看礼物",()=>ShowLogin(false));
+            view.GiftStatus.Content=ActionButton("登录后查看礼物",()=>ShowLogin(false));
             return;
         }
-        list.Tag=room.RoomID;
-        list.Header=new ProgressBar{IsIndeterminate=true};
+        giftSession=CancellationTokenSource.CreateLinkedTokenSource(videoToken.Token);
+        view.GiftStatus.Content=new ProgressBar { Width=120, IsIndeterminate=true, Margin=new(4,12,4,12) };
+        Run(()=>LoadGifts(v,room,view,giftSession.Token));
+    }
+
+    async Task LoadGifts(Video v,Live room,SwipePreview view,CancellationToken ct)
+    {
+        bool Active()=>!ct.IsCancellationRequested && current==v && !livePreviewOnly &&
+            v.Live?.RoomID==room.RoomID && ActivePage==view && signedIn;
         try
         {
+            await Task.Delay(450,ct);
+            if(!Active())return;
             var gifts=await Api.Call<RoomGift[]>("ReadLiveGifts",new {room},ct);
-            ct.ThrowIfCancellationRequested();
-            if(current!=v || list.Tag as string!=room.RoomID) return;
-            var items=gifts.Where(x=>x.ID>0 && x.Price>0).OrderBy(x=>x.Price).ToArray();
-            list.Header=items.Length==0 ? "当前直播间没有可赠送的普通礼物" : null;
+            if(!Active())return;
+            var items=gifts.Where(x=>x.ID>0 && x.Price>0).ToArray();
+            if(items.Length==0)
+            {
+                view.GiftStatus.Content="暂无可赠送的礼物";
+                return;
+            }
+            view.GiftStatus.Content=null;
+            view.GiftStatus.Visibility=Visibility.Collapsed;
+            var list=view.GiftList;
+            list.MaxWidth=76*Math.Min(6,items.Length);
             list.ItemsSource=items;
             list.ItemClick+=GiftClicked;
+            list.Visibility=Visibility.Visible;
+            list.ScrollIntoView(items[0]);
         }
-        catch
+        catch(OperationCanceledException) when(ct.IsCancellationRequested) {}
+        catch(Exception ex)
         {
-            if(!ct.IsCancellationRequested && list.Tag as string==room.RoomID)
-            {
-                list.Tag=null;
-                list.Header=ActionButton("重新加载礼物",()=>Run(()=>LoadGifts(v,ct)));
-            }
-            throw;
+            if(!Active())return;
+            DiagnosticsLog.Log($"live.gifts result={DiagnosticsLog.Outcome(ex)}");
+            view.GiftStatus.Content=ActionButton("重新加载礼物",()=>UpdateGiftBar(v));
         }
     }
 
     void GiftClicked(object sender,ItemClickEventArgs args)
     {
-        if (discussion!=null && args.ClickedItem is RoomGift gift && ReferenceEquals(sender,ActivePage.GiftList) &&
-            current?.Live is { } room && ActivePage.GiftList.Tag as string==room.RoomID)
-            Run(()=>ChooseGift(gift,discussion.Token));
+        if (giftSession is {IsCancellationRequested:false} session && args.ClickedItem is RoomGift gift &&
+            ReferenceEquals(sender,ActivePage.GiftList) && ActivePage.GiftList.Items.Contains(gift))
+            Run(()=>ChooseGift(gift,session.Token));
     }
 
     async Task ChooseGift(RoomGift gift,CancellationToken ct)
@@ -1248,8 +1274,7 @@ public sealed partial class MainWindow
                         current.Live=room;
                         if (discussion!=null && SideTabs.SelectedIndex==1 && previous.WebRID!=room.WebRID)
                             StartRoster(room);
-                        if(previous.RoomID!=room.RoomID && discussion!=null && SideTabs.SelectedIndex==2)
-                            SelectSideTab(2);
+                        if(previous.RoomID!=room.RoomID) UpdateGiftBar(current);
                     }
                 }
             }

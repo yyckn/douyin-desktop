@@ -258,7 +258,11 @@ public sealed partial class MainWindow
                 v.ID.Length>0 && v.ID.All(char.IsAsciiDigit) && inner==null &&
                 (index<0 || page.Method is "Liked" or "Collected" or "History" or "WatchLater" or "Search" or "SearchGeneral"))
                 Run(() => CompleteCreators(v,ct,trace,index>=0 && !needsDetail));
-            if (v.Live != null) Run(() => MonitorLive(v,ct));
+            if (v.Live != null)
+            {
+                Run(() => MonitorLive(v,ct));
+                UpdateGiftBar(v);
+            }
             if (authActive) { authResume=true; player.Handle("pause"); }
             WarmNeighbors();
             if (startPosition==0 && page.Method=="History" && inner==null && index>=0 && v.Live==null && prefs.Resume)
@@ -298,6 +302,7 @@ public sealed partial class MainWindow
             while (prefs.Positions.Count>200) prefs.Positions.Remove(prefs.Positions.Keys.First());
         }
         videoToken.Cancel();
+        ResetGifts();
         audience=null;
         bulletWindows.Clear();
         ActivePage.SetCaptionExpanded(false);

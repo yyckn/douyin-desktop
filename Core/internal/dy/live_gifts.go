@@ -13,6 +13,7 @@ type LiveGift struct {
 	ID    int64
 	Name  string
 	Price int
+	Icon  string `json:"Icon,omitempty"`
 }
 
 // The gift bar holds the room's current offering, including availability and price.
@@ -32,7 +33,10 @@ for (const el of document.querySelectorAll('[data-e2e="gifts-container"] .gift_i
   const labels = el.innerText.split('\n').map(s => s.trim());
   if (!labels.includes(gift.name) || !labels.includes(gift.price + '钻')) continue;
   seen.add(gift.id);
-  gifts.push({id: gift.id, name: gift.name, price: gift.price});
+  const img = el.querySelector('img');
+  const icon = [img?.currentSrc, img?.src, img?.dataset.src, gift.image?.urlList?.[0],
+    gift.image?.url_list?.[0], gift.icon?.urlList?.[0]].find(url => typeof url === 'string' && url.startsWith('https://'));
+  gifts.push({id: gift.id, name: gift.name, price: gift.price, icon: icon || ''});
 }
 `
 
@@ -116,6 +120,7 @@ return await new Promise(resolve => {
 }
 
 func evalLiveGifts(ctx context.Context, eval roomEval, room Live, gift LiveGift, action string) (liveGiftReply, error) {
+	gift.Icon = "" // Display only; not part of the confirmed payment.
 	args, _ := json.Marshal([]any{room.WebRID, room.RoomID, room.OwnerID, gift})
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()

@@ -39,16 +39,15 @@ public sealed partial class MainWindow
     {
         bool live=v.Live!=null;
         bool guest=GuestFor(view,v);
-        if(live && (tab is not (1 or 2) || guest && tab==2))tab=0;
+        if(live && tab!=1)tab=0;
         view.ChatTab.Header=live?"互动":"评论";
         view.PeopleTab.Header=live?"在线观众":"作者";
         if(view.PeopleTab.IconSource is FontIconSource icon) icon.Glyph=live?"\uE716":"\uE77B";
         view.RelatedTab.Visibility=Show(!live);
-        view.MixTab.Header=live?"礼物":"合集";
-        if(view.MixTab.IconSource is FontIconSource mixIcon) mixIcon.Glyph=live?"\uF133":"\uE8FD";
-        view.MixTab.Visibility=Show(live ? !guest : v.Mix.ID.Length>0);
+        view.MixTab.Header="合集";
+        if(view.MixTab.IconSource is FontIconSource mixIcon) mixIcon.Glyph="\uE8FD";
+        view.MixTab.Visibility=Show(!live && v.Mix.ID.Length>0);
         if(tab==2 && view.MixTab.Visibility==Visibility.Collapsed)tab=3;
-        view.GiftList.Visibility=Show(live && tab==2);
         view.Bullet.Visibility=Show(!live && v.Album==null);
         view.Picture.Visibility=Show(!live);
         view.Input.PlaceholderText=live?"和主播聊一聊":"写下你的评论";
@@ -82,8 +81,7 @@ public sealed partial class MainWindow
         UpdateCommentProgress();
         if (v.Live!=null)
         {
-            if (tab==2) Run(()=>LoadGifts(v,discussion.Token));
-            else if (tab==1) { StartRoster(v.Live); RenderAudience(v.Live); }
+            if (tab==1) { StartRoster(v.Live); RenderAudience(v.Live); }
             else if (!chatVisible && ActivePage.LiveLines.Children.Count>0)
             {
                 chat.UpdateLayout();
