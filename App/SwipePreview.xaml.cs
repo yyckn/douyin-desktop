@@ -42,7 +42,66 @@ public sealed partial class CaptionFlow : Panel
 // All three positions use the same compiled page. Only the active one is interactive.
 public sealed partial class SwipePreview : UserControl
 {
-    public SwipePreview() => InitializeComponent();
+    public SwipePreview()
+    {
+        InitializeComponent();
+        CreatorScroll.SizeChanged += (_,e) =>
+        {
+            if (e.NewSize.Width != e.PreviousSize.Width) FitCreators();
+        };
+    }
+
+    private Button? creatorToggle;
+    private bool creatorsExpanded;
+
+    internal void FinishCreators()
+    {
+        creatorsExpanded=false;
+        creatorToggle ??= new Button { Margin=new(0,8,0,0), Padding=new(8,4,8,4) };
+        creatorToggle.Click-=ToggleCreators;
+        creatorToggle.Click+=ToggleCreators;
+        CreatorList.Children.Add(creatorToggle);
+        FitCreators();
+    }
+
+    private void ToggleCreators(object sender,RoutedEventArgs e)
+    {
+        creatorsExpanded=!creatorsExpanded;
+        CreatorScroll.ChangeView(null,0,null,true);
+        FitCreators();
+    }
+
+    private void FitCreators()
+    {
+        var width=CreatorScroll.ActualWidth;
+        var parts=CreatorList.Children;
+        if (width<=0 || creatorToggle==null || parts.Count<2) return;
+        // Measure full chips before reserving space for the overflow action.
+        var limit=new Windows.Foundation.Size(width,double.PositiveInfinity);
+        double total=0;
+        for (int i=0;i<parts.Count-1;i++)
+        {
+            parts[i].Visibility=Visibility.Visible;
+            parts[i].Measure(limit);
+            total+=parts[i].DesiredSize.Width;
+        }
+        if (total<=width)
+        {
+            creatorsExpanded=false;
+            creatorToggle.Visibility=Visibility.Collapsed;
+            return;
+        }
+        creatorToggle.Visibility=Visibility.Visible;
+        creatorToggle.Content=creatorsExpanded ? "收起" : "… 展开";
+        if (creatorsExpanded) return;
+        creatorToggle.Measure(limit);
+        double used=creatorToggle.DesiredSize.Width;
+        for (int i=0;i<parts.Count-1;i++)
+        {
+            used+=parts[i].DesiredSize.Width;
+            if (used>width) parts[i].Visibility=Visibility.Collapsed;
+        }
+    }
     internal PreviewCover? Blur;
     internal Video? Item { get; private set; }
     internal BitmapImage? Poster { get; private set; }

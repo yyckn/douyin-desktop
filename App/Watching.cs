@@ -714,6 +714,7 @@ public sealed partial class MainWindow
         AddCreator(v.AuthorID,v.Author,v.Avatar,"作者");
         foreach (var creator in v.CoCreators)
             AddCreator(creator.ID,creator.Name,creator.Avatar,creator.Role);
+        view.FinishCreators();
     }
 
     void RenderInfo(SwipePreview view, Video v)
