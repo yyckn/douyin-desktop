@@ -8,7 +8,8 @@
     <controls:XamlControlsResources/>
    </ResourceDictionary.MergedDictionaries>
    <DataTemplate x:Key="CommentAuthorBadge">
-    <Border Margin="6,0,0,0" Padding="5,1" CornerRadius="4"
+    <!-- InlineUIContainer aligns its bottom to the text baseline. Allow for the descender. -->
+    <Border Margin="6,0,0,-3" Padding="5,1" CornerRadius="4"
             Background="{ThemeResource AccentFillColorDefaultBrush}">
      <TextBlock Text="作者" FontSize="12" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
     </Border>

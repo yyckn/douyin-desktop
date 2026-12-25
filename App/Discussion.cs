@@ -453,6 +453,8 @@ public sealed partial class MainWindow
                 var badge = (Border)((DataTemplate)Application.Current.Resources["CommentAuthorBadge"]).LoadContent();
                 badge.Tapped += (_, _) => OpenCommentUser(id);
                 name.Inlines.Add(new InlineUIContainer { Child = badge });
+                // Keep normal text descent when the badge wraps onto a line of its own.
+                name.Inlines.Add(new TextRun { Text = "\u202F" });
             }
         }
         Person(c.Author, c.AuthorID);
