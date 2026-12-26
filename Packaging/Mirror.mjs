@@ -9,7 +9,9 @@ const cnb = 'https://api.cnb.cool/' + repo + '/-/releases';
 const tag = process.env.RELEASE_TAG;
 const version = /^v?(\d+\.\d+\.\d+)(?:[-+][a-zA-Z0-9._-]+)?$/.exec(tag)?.[1];
 assert(version, 'Invalid release tag');
-const installer = 'Douyin_Desktop-Setup-v' + version + '-x64.exe';
+const [major,minor] = version.split('.').map(Number);
+const requireBoth = major > 1 || (major === 1 && minor >= 7);
+const installerName = arch => 'Douyin_Desktop-Setup-v' + version + '-' + arch + '.exe';
 const sha = data => createHash('sha256').update(data).digest('hex');
 
 async function request(url, options = {}, optional = false) {
@@ -60,19 +62,42 @@ async function asset(name, limit) {
     return bytes;
 }
 
-const bytes = await asset(installer, 512*1024*1024);
-const digest = sha(bytes);
-const signed = tag === '1.3.0' ? readFileSync('Packaging/update-1.3.0.json') :
-    source.assets.some(a => a.name === 'update.json') ? await asset('update.json', 8192) : null;
-if (signed) {
-    const envelope = JSON.parse(signed);
-    const payload = Buffer.from(envelope.payload, 'base64');
-    const key = Buffer.from(readFileSync('App/UpdateKey.txt','utf8').trim(), 'base64');
-    assert(verify('sha256',payload,{key,format:'der',type:'spki',dsaEncoding:'ieee-p1363'},
-        Buffer.from(envelope.signature,'base64')), 'Invalid update signature');
-    assert.deepEqual(JSON.parse(payload), {tag,preview:source.prerelease,name:installer,size:bytes.length,sha256:digest});
+// Validate the complete release before writing anything to CNB.
+const files = {};
+const channels = {};
+const sums = [];
+for (const arch of ['x64','arm64']) {
+    const installer = installerName(arch);
+    if (!requireBoth && !source.assets.some(a => a.name === installer)) continue;
+    const suffix = arch === 'arm64' ? '-arm64' : '';
+    const canonical = 'update' + suffix + '.json';
+    const bytes = await asset(installer, 512*1024*1024);
+    const digest = sha(bytes);
+    // The installer produces update.json. Versioned copies are also valid attachments.
+    const manifest = [canonical, 'update-' + version + suffix + '.json'].find(name =>
+        source.assets.some(a => a.name === name));
+    const signed = arch === 'x64' && tag === '1.3.0' ? readFileSync('Packaging/update-1.3.0.json') :
+        manifest ? await asset(manifest, 8192) : null;
+    if (requireBoth) assert(signed, 'Missing signed ' + canonical);
+    if (signed) {
+        const envelope = JSON.parse(signed);
+        const payload = Buffer.from(envelope.payload, 'base64');
+        const key = Buffer.from(readFileSync('App/UpdateKey.txt','utf8').trim(), 'base64');
+        assert(verify('sha256',payload,{key,format:'der',type:'spki',dsaEncoding:'ieee-p1363'},
+            Buffer.from(envelope.signature,'base64')), 'Invalid update signature');
+        assert.deepEqual(JSON.parse(payload), {tag,preview:source.prerelease,name:installer,size:bytes.length,sha256:digest});
+        console.log('Verified signed manifest', arch === 'x64' && tag === '1.3.0' ? 'Packaging/update-1.3.0.json' : manifest);
+    }
+    console.log('Verified', installer, digest);
+    files[installer] = bytes;
+    sums.push(digest + '  ' + installer);
+    if (signed) {
+        files[canonical] = signed;
+        channels[(source.prerelease ? 'preview' : 'stable') + suffix + '.json'] = signed;
+    } else console.warn('::warning::No signed ' + canonical + '; channel unchanged.');
 }
-console.log('Verified', installer, digest);
+assert(sums.length, 'No supported installer');
+files['SHA256SUMS.txt'] = Buffer.from(sums.join('\n') + '\n');
 if (process.argv.includes('--verify-only')) process.exit(0);
 assert(process.env.CNB_RELEASE_TOKEN, 'Missing CNB_RELEASE_TOKEN');
 
@@ -87,7 +112,7 @@ async function upload(id, name, data, overwrite=false) {
         assert(confirm.startsWith(cnb + path + 'confirmation/'), 'Unexpected CNB confirmation endpoint');
         assert(new URL(upload_url).protocol === 'https:');
         try {
-            const timeoutMs = name === installer ? 480_000 : 180_000;
+            const timeoutMs = name.endsWith('.exe') ? 480_000 : 180_000;
             await request(upload_url, {method:'PUT', body:data, signal:AbortSignal.timeout(timeoutMs)});
         } catch (error) {
             if (!error.retryable || attempt >= 3) throw error;
@@ -108,7 +133,7 @@ async function publish(tagName, name, body, preview, files, latest=false) {
     assert(release?.id);
     for (const [filename, data] of Object.entries(files)) {
         const old = release.assets?.find(a => a.name === filename);
-        if (old && filename === installer && !release.draft) {
+        if (old && filename.endsWith('.exe') && !release.draft) {
             // Verify previously published bytes via the public download link before reusing.
             const publicFile = await request('https://cnb.cool/'+repo+'/-/releases/download/'+tagName+'/'+filename,{redirect:'follow'});
             assert.equal(sha(Buffer.from(await publicFile.arrayBuffer())), sha(data), 'Refusing to replace installer');
@@ -122,13 +147,8 @@ async function publish(tagName, name, body, preview, files, latest=false) {
 
 const releases = await api(gh,'?per_page=100');
 const newest = releases.find(r => !r.draft && r.prerelease === source.prerelease)?.tag_name === tag;
-const body = (source.body || '') + '\n\n---\n\n[GitHub Release](https://github.com/'+repo+'/releases/tag/'+tag+')\n\nSHA-256 \u0060'+digest+'\u0060';
-await publish(tag, source.name || tag, body, source.prerelease, {
-    [installer]:bytes, 'SHA256SUMS.txt':Buffer.from(digest+'  '+installer+'\n'),
-    ...(signed ? {'update.json':signed} : {})
-},newest && !source.prerelease);
-if (!signed) console.warn('::warning::No signed update.json. GitHub is required for update discovery.');
-if (newest && signed) {
-    await publish('updates','自动更新清单','供客户端校验版本使用。请在正式版本页面下载安装包。',true,
-        {[source.prerelease?'preview.json':'stable.json']:signed});
+const body = (source.body || '') + '\n\n---\n\n[GitHub Release](https://github.com/'+repo+'/releases/tag/'+tag+')\n\nSHA-256\n\n    '+sums.join('\n    ');
+await publish(tag, source.name || tag, body, source.prerelease, files, newest && !source.prerelease);
+if (newest && Object.keys(channels).length) {
+    await publish('updates','自动更新清单','供客户端校验版本使用。请在正式版本页面下载安装包。',true,channels);
 }

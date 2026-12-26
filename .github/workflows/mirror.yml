@@ -17,13 +17,17 @@ jobs:
   mirror:
     if: github.repository == 'yyckn/douyin-desktop' && (github.event_name == 'release' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v6
         with:
           ref: main
           persist-credentials: false
-      - name: Verify and mirror release
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify and mirror x64 and ARM64 installers and signed channels
         env:
           RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
           CNB_RELEASE_TOKEN: ${{ secrets.CNB_RELEASE_TOKEN }}
