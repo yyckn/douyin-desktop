@@ -9,6 +9,7 @@ public sealed partial class MainWindow
         public readonly string Key = tab switch { 1 => owner.AuthorID, 2 => owner.Mix.ID, _ => owner.ID };
         public readonly string Title = tab switch
         {
+            0 => "", // Conversation shares form the root playlist.
             1 => $"@{owner.Author.TrimStart('@')} 的视频列表",
             2 => $"合集 {owner.Mix.Name}",
             _ => "相关推荐"
@@ -48,6 +49,16 @@ public sealed partial class MainWindow
                 foreach (var video in batch) Append(video);
             }
         }
+    }
+
+    void OpenConversationList(Messaging.SharedWork[] works, int index)
+    {
+        if ((uint)index >= works.Length || page.Method != "Messages" || current != null) return;
+        var videos = works.Select(s => new Video { ID=s.ID, Cover=s.Cover, Desc=s.Title }).ToArray();
+        var clicked = works[index];
+        inner = new VideoList(videos[index], 0) { More=false };
+        inner.Videos.AddRange(videos);
+        OpenVideo(videos[index], index, preview:clicked.Photo, openComments:clicked.Comment.Length>0);
     }
 
     sealed record PlaybackPoint(VideoList? List, Video Video, int Index, int Tab, double Position);

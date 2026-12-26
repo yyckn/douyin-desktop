@@ -235,8 +235,7 @@ public sealed partial class MainWindow : Window
         if (inbox != null) return;
         inbox = new() { SendKey = MessageSendKey, FormatText = FormatMessage, SmileCatalog = MessageSmiles, SmileImage = BulletSmile };
         inbox.Navigate += FromMessage;
-        inbox.PlayShare += share => OpenVideo(new Video { ID=share.ID, Cover=share.Cover, Desc=share.Title },
-            -1, preview:share.Photo, sharedWork:true, openComments:share.Comment.Length>0);
+        inbox.PlayShare += OpenConversationList;
         inbox.ChatCount += n => SetBadge(ChatBadge,n);
         inbox.NoticesSeen += () => { noticeGeneration++; SetBadge(NoticeBadge,0); };
         Inbox.Content = inbox;

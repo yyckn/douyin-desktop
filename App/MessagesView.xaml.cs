@@ -9,7 +9,7 @@ namespace MyDouyin;
 public sealed partial class MessagesView : UserControl
 {
     public event Action<string, string>? Navigate;
-    internal event Action<SharedWork>? PlayShare;
+    internal event Action<SharedWork[], int>? PlayShare;
     internal event Action<int>? ChatCount;
     internal event Action? NoticesSeen;
 
@@ -504,8 +504,13 @@ public sealed partial class MessagesView : UserControl
 
     private void OpenShare(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: ChatMessage m } && m.Share.CanPlay)
-            PlayShare?.Invoke(m.Share);
+        if (sender is not Button { DataContext: ChatMessage m } || !m.Share.CanPlay ||
+            Thread.ItemsSource is not IEnumerable<ChatMessage> messages) return;
+        // Snapshot the displayed thread, not the inbox or a newer poll result.
+        // A work can be shared multiple times; start at this exact message.
+        var playable = messages.Where(x => !x.Tip && x.Share.CanPlay).ToArray();
+        int index = Array.IndexOf(playable, m);
+        if (index >= 0) PlayShare?.Invoke(playable.Select(x => x.Share).ToArray(), index);
     }
     private void OpenNotice(object sender, RoutedEventArgs e)
     {
