@@ -10,6 +10,69 @@ public sealed partial class MainWindow
 
     readonly Dictionary<string,WarmClip> clips = new();
 
+    sealed class SharedPreview
+    {
+        public Task<Video>? Detail;
+        public string? Source, Local;
+        public long Expires;
+    }
+
+    readonly Dictionary<string,SharedPreview> sharedPreviews = [];
+    CancellationTokenSource? conversationWarmup;
+    string? warmConversationId;
+
+    void WarmConversation(Messaging.Conversation? chat)
+    {
+        if (chat != null && current != null && warmConversationId == chat.ID) return;
+        var ids = chat?.Msgs?.AsEnumerable().Reverse()
+            .Where(m => !m.Tip && m.Share.CanPlay).Select(m => m.Share.ID)
+            .Distinct().Take(2).ToArray() ?? [];
+        if (chat != null && chat.ID == warmConversationId && ids.SequenceEqual(sharedPreviews.Keys) &&
+            sharedPreviews.Values.All(p => p.Expires > Environment.TickCount64)) return;
+
+        conversationWarmup?.Cancel();
+        conversationWarmup?.Dispose();
+        conversationWarmup = null;
+        sharedPreviews.Clear();
+        warmConversationId = chat?.ID;
+        if (ids.Length == 0 || page.Method != "Messages" || current != null) return;
+
+        conversationWarmup = CancellationTokenSource.CreateLinkedTokenSource(pageToken.Token);
+        for (int i=0; i<ids.Length; i++)
+        {
+            var entry = new SharedPreview { Expires=Environment.TickCount64 + 150_000 };
+            sharedPreviews.Add(ids[i],entry);
+            _ = PreloadShare(ids[i],entry,i,conversationWarmup.Token);
+        }
+    }
+
+    async Task PreloadShare(string id, SharedPreview entry, int order, CancellationToken ct)
+    {
+        try
+        {
+            // Let contact selection settle and never block rendering the conversation.
+            await Task.Delay(220 + order * 400,ct);
+            if (current != null) { entry.Expires=0; return; }
+            entry.Detail = Api.Call<Video>("Video",new { id },ct);
+            var video = await entry.Detail;
+            if (ct.IsCancellationRequested || current != null || video.ID != id ||
+                video.Album != null || video.Live != null || video.PlayURL.Length == 0) return;
+            entry.Source = Resolution.Source(video,prefs.DefaultQuality);
+            var local = await Api.Call<string>("PrefetchVideo",new { url=entry.Source },ct);
+            if (!ct.IsCancellationRequested && Uri.TryCreate(local,UriKind.Absolute,out var uri) &&
+                uri.Scheme == "http" && uri.IsLoopback) entry.Local = local;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (entry.Detail?.IsCompletedSuccessfully != true) entry.Detail = null;
+            DiagnosticsLog.Log($"messages.preload result={DiagnosticsLog.Outcome(ex)}");
+        }
+    }
+
+    SharedPreview? ConversationPreview(string id) =>
+        sharedPreviews.TryGetValue(id,out var entry) && entry.Expires > Environment.TickCount64 ? entry : null;
+
     void PrepareFeed()
     {
         var wanted = new List<string>(2);

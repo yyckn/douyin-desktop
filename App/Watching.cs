@@ -215,7 +215,8 @@ public sealed partial class MainWindow
             {
                 try
                 {
-                    var detail=await Api.Call<Video>("Video",new {id=v.ID},ct,trace);
+                    var pending=conversation!=null ? ConversationPreview(v.ID)?.Detail : null;
+                    var detail=pending!=null ? await pending.WaitAsync(ct) : await Api.Call<Video>("Video",new {id=v.ID},ct,trace);
                     ct.ThrowIfCancellationRequested();
                     if(detail.ID!=v.ID) throw new ApiException("未能获取该作品的播放信息。");
                     current=v=detail;
@@ -255,9 +256,12 @@ public sealed partial class MainWindow
                 SetPlaybackBackground(Stage,ref playbackBlur,preview);
             }
             player.SetFullViewportWidth(SwipeViewport.ActualWidth);
-            var warm=clips.GetValueOrDefault(Resolution.Source(v,prefs.DefaultQuality));
-            DiagnosticsLog.Log($"play.resolved play={trace} cache={(warm==null?"miss":warm.Local==null?"pending":"hit")} ms={Environment.TickCount64-started}");
-            player.Play(v, preview, warm?.Local, feed: true, preference: prefs.DefaultQuality, trace:trace, startPosition:startPosition);
+            var source=Resolution.Source(v,prefs.DefaultQuality);
+            var warm=clips.GetValueOrDefault(source);
+            var share=conversation!=null ? ConversationPreview(v.ID) : null;
+            var local=warm?.Local ?? (share?.Source==source ? share?.Local : null);
+            DiagnosticsLog.Log($"play.resolved play={trace} cache={(local!=null?"hit":warm!=null||share?.Source!=null?"pending":"miss")} ms={Environment.TickCount64-started}");
+            player.Play(v, preview, local, feed: true, preference: prefs.DefaultQuality, trace:trace, startPosition:startPosition);
             if (v.Live==null && !v.Local && v.CoCreators.Length==0 && v.AuthorID.Length>0 &&
                 v.ID.Length>0 && v.ID.All(char.IsAsciiDigit) && inner==null &&
                 (index<0 || page.Method is "Liked" or "Collected" or "History" or "WatchLater" or "Search" or "SearchGeneral"))

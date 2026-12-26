@@ -10,6 +10,7 @@ public sealed partial class MessagesView : UserControl
 {
     public event Action<string, string>? Navigate;
     internal event Action<SharedWork[], int>? PlayShare;
+    internal event Action<Conversation?>? ConversationChanged;
     internal event Action<int>? ChatCount;
     internal event Action? NoticesSeen;
 
@@ -396,6 +397,7 @@ public sealed partial class MessagesView : UserControl
             else _drafts.Remove(old.ID);
         }
         _current = chat;
+        ConversationChanged?.Invoke(chat);
         ThreadPane.Visibility = Show(chat != null);
         ChooseChat.Visibility = Show(chat == null);
         // Only incoming group messages carry an individual sender in the inbox.
