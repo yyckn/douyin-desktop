@@ -80,8 +80,15 @@ public sealed class SharedWork
     public bool Album { get; set; }
     public string Comment { get; set; } = "";
     public string Commenter { get; set; } = "";
-    public string Type => Comment != "" ? "分享的评论" : Album ? "分享的图文" : "分享的视频";
-    public string Label => Comment != "" ? (Commenter == "" ? "" : Commenter + "：") + Comment
+    public string Unavailable { get; set; } = "";
+    public string Location { get; set; } = "";
+    public bool Shopping { get; set; }
+    public bool IsCard => ID != "" || Unavailable != "";
+    public bool CanPlay => ID != "" && Unavailable == "";
+    public string Glyph => CanPlay ? "\uE768" : "\uE711";
+    public string Type => Comment != "" ? "分享的评论" : (Album ? "分享的图文" : "分享的视频")
+        + (Location == "" ? "" : " · " + Location) + (Shopping ? " · 含商品" : "");
+    public string Label => Unavailable != "" ? Unavailable : Comment != "" ? (Commenter == "" ? "" : Commenter + "：") + Comment
         : Title != "" ? Title : "查看作品";
     private BitmapImage? _coverImage;
     public BitmapImage? Photo => _coverImage ??= Presentation.Thumb(Cover, 200);
@@ -109,7 +116,7 @@ public sealed class ChatMessage
     public ChatPicture? Picture { get; set; }
     public ChatSticker? Sticker { get; set; }
 
-    public string Summary => Text != "" ? Text : Share.ID != "" ? Share.Label : Sticker != null ? "[表情]"
+    public string Summary => Text != "" ? Text : Share.IsCard ? Share.Label : Sticker != null ? "[表情]"
         : Picture != null ? Picture.Video ? "[视频]" : "[图片]" : "[消息]";
     public string Stamp => Presentation.When(Time, Presentation.TimestampStyle.Message);
     public Person Portrait { get => field ?? Sender; internal set; }
@@ -120,10 +127,10 @@ public sealed class ChatMessage
     public Visibility Note => Presentation.Show(Tip);
     public Visibility Bubble => Presentation.Show(!Tip);
     public Visibility From => Presentation.Show(!Mine && Sender.Name != "");
-    public Visibility RegularBubble => Presentation.Show(Share.ID == "");
-    public Visibility Shared => Presentation.Show(Share.ID != "");
+    public Visibility RegularBubble => Presentation.Show(!Share.IsCard);
+    public Visibility Shared => Presentation.Show(Share.IsCard);
     public Visibility ImageVisible => Presentation.Show(Picture != null || Sticker != null);
-    public Visibility Body => Presentation.Show(Share.ID == "" && Picture == null && Sticker == null);
+    public Visibility Body => Presentation.Show(!Share.IsCard && Picture == null && Sticker == null);
     public string ImageLabel => Picture?.Video == true ? "视频封面" : Sticker != null ? "表情" : "图片";
 }
 

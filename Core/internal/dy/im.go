@@ -228,6 +228,9 @@ type Share struct {
 	ID                 string // the work's aweme_id
 	Album              bool   // a 图文 post
 	Title, Cover       string
+	Unavailable        string
+	Location           string
+	Shopping           bool
 	Comment, Commenter string // a shared comment's
 }
 
@@ -765,21 +768,23 @@ func chat(b []byte, mySecUID string) (Chat, error) {
 					m.Sticker.URLs = append(m.Sticker.URLs, raw)
 				}
 			}
-		case body.Text != "":
+		case body.Text != "" && kind == 7:
 			m.Text = body.Text
-		case body.ItemID != "":
-			m.Share = Share{ID: body.ItemID, Album: kind == 77, Title: strings.TrimSpace(body.Title), Cover: body.Cover.first(),
-				Comment: body.Comment, Commenter: body.Commenter}
+		default:
+			m.Share = decodeWorkCard(content, kind, Share{ID: body.ItemID, Album: kind == 77, Title: strings.TrimSpace(body.Title), Cover: body.Cover.first(),
+				Comment: body.Comment, Commenter: body.Commenter})
 			switch {
-			case body.Comment != "":
-				m.Text = "[评论] " + body.Comment
+			case m.Share.Unavailable != "":
+				m.Text = "[作品] " + m.Share.Unavailable
+			case m.Share.ID == "":
+				m.Text = cmp.Or(body.Text, "[分享或卡片，请在抖音里查看]")
+			case m.Share.Comment != "":
+				m.Text = "[评论] " + m.Share.Comment
 			case m.Share.Album:
 				m.Text = strings.TrimSpace("[图文] " + m.Share.Title)
 			default:
 				m.Text = strings.TrimSpace("[视频] " + m.Share.Title)
 			}
-		default:
-			m.Text = "[分享或卡片，请在抖音里查看]"
 		}
 		if m.Text == "" {
 			continue

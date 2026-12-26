@@ -231,7 +231,7 @@ public sealed partial class MessagesView
         var value = args.NewValue switch
         {
             Conversation chat => chat.Summary,
-            ChatMessage m when block.Tag as string == "share" && m.Share.ID != "" => m.Share.Label,
+            ChatMessage m when block.Tag as string == "share" && m.Share.IsCard => m.Share.Label,
             ChatMessage m when block.Tag == null && m.Body == Visibility.Visible => m.Summary,
             _ => ""
         };

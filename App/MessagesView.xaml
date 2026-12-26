@@ -61,12 +61,12 @@
                         </Button>
                         <TextBlock Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{x:Bind Stamp}" TextWrapping="NoWrap"/>
                     </Grid>
-                    <Button x:Name="ShareCard" Click="OpenShare" HorizontalAlignment="{x:Bind Side}" HorizontalContentAlignment="Stretch"
+                    <Button x:Name="ShareCard" Click="OpenShare" IsEnabled="{x:Bind Share.CanPlay}" HorizontalAlignment="{x:Bind Side}" HorizontalContentAlignment="Stretch"
                             Padding="7" CornerRadius="9" MaxWidth="300" Visibility="{x:Bind Shared}">
                         <Grid ColumnSpacing="10">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="68"/><ColumnDefinition/></Grid.ColumnDefinitions>
                             <Grid Height="88" CornerRadius="5" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                                <FontIcon Glyph="&#xE768;" FontSize="18"/>
+                                <FontIcon Glyph="{x:Bind Share.Glyph}" FontSize="18"/>
                                 <local:PreviewCover Source="{x:Bind Share.Photo}"/>
                             </Grid>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">

@@ -504,7 +504,7 @@ public sealed partial class MessagesView : UserControl
 
     private void OpenShare(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: ChatMessage m } && m.Share.ID != "")
+        if (sender is Button { DataContext: ChatMessage m } && m.Share.CanPlay)
             PlayShare?.Invoke(m.Share);
     }
     private void OpenNotice(object sender, RoutedEventArgs e)
