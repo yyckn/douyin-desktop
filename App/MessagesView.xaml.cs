@@ -138,6 +138,7 @@ public sealed partial class MessagesView : UserControl
         _visible.Clear();
         _drafts.Clear();
         _attachments.Clear();
+        _stickerLoads.Clear();
         Choices.ItemsSource = Chats.ItemsSource = null;
         Picker.Hide();
         Inbox.Visibility = Notifications.Visibility = SignIn.Visibility = Visibility.Collapsed;
@@ -288,8 +289,8 @@ public sealed partial class MessagesView : UserControl
         _me = new();
         _since = default;
         _readAt.Clear();
-        _available.Clear();
-        _next = 0;
+        _stickerCache.Clear();
+        _stickerLoads.Clear();
         _stickerRequest++;
         Choices.ItemsSource = null;
         _inbox.Clear();
@@ -407,6 +408,7 @@ public sealed partial class MessagesView : UserControl
         UpdateAttachment();
         LayoutInbox();
         if (chat == null) return;
+        if (SmileCatalog != null && !_stickerCache.ContainsKey(0)) _ = SmileCatalog();
         MarkViewed(chat);
         PeerName.Text = chat.Name;
         Peer.IsEnabled = chat.Peer.ID != "";

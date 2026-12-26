@@ -21,9 +21,11 @@ public sealed partial class MessagesView
     private sealed record Pending(string Name, string Path = "", byte[]? Data = null, string StickerId = "");
     private readonly Dictionary<string, Pending> _attachments = [];
     private readonly Dictionary<string, string> _drafts = [];
-    private readonly List<StickerChoice> _available = [];
+    private sealed record StickerList(StickerChoice[] Items, long Next, long ExpiresAt);
+    private readonly Dictionary<int, StickerList> _stickerCache = [];
+    private readonly Dictionary<int, Task<StickerList>> _stickerLoads = [];
     private readonly SemaphoreSlim _thumbnailSlots = new(3);
-    private long _next;
+
     private int _stickerRequest;
     private bool _composing;
 
@@ -240,59 +242,83 @@ public sealed partial class MessagesView
         else paragraph.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text=value });
     }
 
-    private void PickerOpened(object sender, object e)
+    private void PickerOpening(object sender, object e)
     {
+        StickerPanel.Height = Math.Clamp((XamlRoot?.Size.Height ?? 540) - 110, 170, 406);
         if (StickerFilter.SelectedIndex < 0) StickerFilter.SelectedIndex = 0;
-        else if (Choices.ItemsSource == null) _ = FillStickers(false);
+        _ = FillStickers(false);
     }
+
     private void SelectStickerTab(object sender, SelectionChangedEventArgs e)
     {
         if (Picker?.IsOpen == true && StickerFilter.SelectedIndex >= 0) _ = FillStickers(false);
     }
+
     private void LoadStickers(object sender, RoutedEventArgs e) => _ = FillStickers(true);
 
-    private async Task FillStickers(bool append)
+    private void ShowStickers(int tab, StickerList? list, string status = "")
     {
-        var request = ++_stickerRequest;
-        int tab = StickerFilter.SelectedIndex;
-        MoreStickers.Visibility = Visibility.Collapsed;
-        StickerState.Text = "";
-        if (!append) { Choices.ItemsSource = null; _available.Clear(); _next = 0; }
-        var ct = Lifetime;
+        if (!ReferenceEquals(Choices.ItemsSource, list?.Items)) Choices.ItemsSource = list?.Items;
+        MoreStickers.Visibility = Show(status == "" && list is { Next: not 0 });
+        if (status == "" && list != null)
+            status = list.Items.Length == 0 ? "暂无表情" : tab == 0 ? "" : "选中后点击发送附件";
+        StickerState.Text = status;
+        StickerState.Visibility = Show(status.Length > 0);
+    }
+
+    private async Task<StickerList> FetchStickers(int tab, StickerList? previous, CancellationToken ct)
+    {
         if (tab == 0)
         {
             if (SmileCatalog != null && SmileImage != null)
             {
                 var catalog = await SmileCatalog();
-                if (ct.IsCancellationRequested || request != _stickerRequest) return;
+                ct.ThrowIfCancellationRequested();
                 if (catalog.Length > 0)
-                {
-                    Choices.ItemsSource = catalog.Select(v => new StickerChoice { Name=v.Name, Smile=SmileImage }).ToArray();
-                    return;
-                }
+                    return new(catalog.Select(v => new StickerChoice { Name=v.Name, Smile=SmileImage }).ToArray(), 0, Environment.TickCount64 + 300_000);
             }
             string[] emojis = ["😊","😂","🥰","😍","😁","😎","🤭","😭","🥺","🤔","😅","😴","👍","👏","🙏","🤝","💪","🎉","❤️","🌹","✨","🔥","🍻","🎁"];
-            Choices.ItemsSource = emojis.Select(v => new StickerChoice { Name = v }).ToArray();
-            return;
+            return new(emojis.Select(v => new StickerChoice { Name=v }).ToArray(), 0, Environment.TickCount64 + 30_000);
         }
-        StickerState.Text = "正在加载…";
+        var page = await Api.Call<StickerPage>("DMStickers", new { tab, cursor = previous?.Next ?? 0 }, ct);
+        return new([..previous?.Items ?? [], ..page.Items ?? []], page.Next, Environment.TickCount64 + 300_000);
+    }
+
+    private async Task FillStickers(bool append)
+    {
+        int tab = StickerFilter.SelectedIndex;
+        var ct = Lifetime;
+        if (ct.IsCancellationRequested || tab < 0) return;
+        var request = ++_stickerRequest;
+        _stickerCache.TryGetValue(tab, out var cached);
+        if (append && cached is not { Next: not 0 }) return;
+        if (!_stickerLoads.TryGetValue(tab, out var load))
+        {
+            if (!append && cached != null && Environment.TickCount64 < cached.ExpiresAt)
+            {
+                ShowStickers(tab, cached);
+                return;
+            }
+            _stickerLoads[tab] = load = FetchStickers(tab, append ? cached : null, ct);
+        }
+        ShowStickers(tab, cached, "正在加载…");
         try
         {
-            var page = await Api.Call<StickerPage>("DMStickers", new { tab, cursor = _next }, ct);
-            if (ct.IsCancellationRequested || request != _stickerRequest) return;
-            if (page.Items != null) _available.AddRange(page.Items);
-            Choices.ItemsSource = _available.ToArray();
-            _next = page.Next;
-            MoreStickers.Visibility = Show(_next != 0);
-            StickerState.Text = _available.Count == 0 ? "暂无表情" : "选中后点击发送附件";
+            var result = await load;
+            if (ct.IsCancellationRequested) return;
+            _stickerCache[tab] = result;
+            if (request == _stickerRequest) ShowStickers(tab, result);
         }
         catch (Exception ex)
         {
-            if (!ct.IsCancellationRequested && request == _stickerRequest)
-            {
-                StickerState.Text = ex.Message;
-                if (ex is ApiException { Verify: true }) { Picker.Hide(); Error(ex); }
-            }
+            if (ct.IsCancellationRequested || request != _stickerRequest) return;
+            ShowStickers(tab, cached, ex.Message);
+            MoreStickers.Visibility = Show(cached is { Next: not 0 });
+            if (ex is ApiException { Verify: true }) { Picker.Hide(); Error(ex); }
+        }
+        finally
+        {
+            if (_stickerLoads.GetValueOrDefault(tab) == load) _stickerLoads.Remove(tab);
         }
     }
 

@@ -182,8 +182,14 @@
                                 <Button x:Name="Face" Style="{StaticResource ToolButton}" AutomationProperties.Name="表情" ToolTipService.ToolTip="表情">
                                     <FontIcon Glyph="&#xE899;" FontSize="17"/>
                                     <Button.Flyout>
-                                        <Flyout x:Name="Picker" Opened="PickerOpened">
-                                            <StackPanel Width="312" Spacing="10">
+                                        <Flyout x:Name="Picker" Opening="PickerOpening">
+                                            <Flyout.FlyoutPresenterStyle>
+                                                <Style TargetType="FlyoutPresenter" BasedOn="{StaticResource DefaultFlyoutPresenterStyle}">
+                                                    <Setter Property="Padding" Value="6"/>
+                                                    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled"/>
+                                                </Style>
+                                            </Flyout.FlyoutPresenterStyle>
+                                            <Grid x:Name="StickerPanel" Width="310" Height="406" RowDefinitions="Auto,*,Auto" RowSpacing="3">
                                                 <TabView x:Name="StickerFilter" SelectionChanged="SelectStickerTab" AutomationProperties.Name="表情分类"
                                                          IsAddTabButtonVisible="False" CanDragTabs="False" CanReorderTabs="False"
                                                          TabWidthMode="SizeToContent" Background="Transparent">
@@ -196,19 +202,34 @@
                                                     <TabViewItem Header="我的收藏" IsClosable="False"/>
                                                     <TabViewItem Header="动图" IsClosable="False"/>
                                                 </TabView>
-                                                <GridView x:Name="Choices" MaxHeight="250" IsItemClickEnabled="True" SelectionMode="None" ItemClick="ChooseSticker">
+                                                <GridView x:Name="Choices" Grid.Row="1" Padding="0,0,12,0" IsItemClickEnabled="True" SelectionMode="None" ItemClick="ChooseSticker">
+                                                    <GridView.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <ItemsWrapGrid Orientation="Horizontal" CacheLength="0.5"/>
+                                                        </ItemsPanelTemplate>
+                                                    </GridView.ItemsPanel>
+                                                    <GridView.ItemContainerStyle>
+                                                        <Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}">
+                                                            <Setter Property="Margin" Value="0"/>
+                                                            <Setter Property="Padding" Value="0"/>
+                                                            <Setter Property="MinWidth" Value="0"/>
+                                                            <Setter Property="MinHeight" Value="0"/>
+                                                        </Style>
+                                                    </GridView.ItemContainerStyle>
                                                     <GridView.ItemTemplate>
                                                         <DataTemplate x:DataType="m:StickerChoice">
-                                                            <Grid Width="58" Height="58" ToolTipService.ToolTip="{x:Bind Name}">
+                                                            <Grid Width="{x:Bind TileSize}" Height="{x:Bind TileSize}" ToolTipService.ToolTip="{x:Bind Name}">
                                                                 <TextBlock Visibility="{x:Bind TextOnly}" Text="{x:Bind Name}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="22" TextTrimming="CharacterEllipsis"/>
-                                                                <Image Source="{x:Bind Photo}" MaxWidth="{x:Bind IconSize}" MaxHeight="{x:Bind IconSize}" Stretch="Uniform"/>
+                                                                <Image x:Phase="1" Source="{x:Bind Photo}" MaxWidth="{x:Bind IconSize}" MaxHeight="{x:Bind IconSize}" Stretch="Uniform"/>
                                                             </Grid>
                                                         </DataTemplate>
                                                     </GridView.ItemTemplate>
                                                 </GridView>
-                                                <TextBlock x:Name="StickerState" Style="{StaticResource Muted}"/>
-                                                <Button x:Name="MoreStickers" Content="加载更多" Click="LoadStickers"/>
-                                            </StackPanel>
+                                                <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
+                                                    <TextBlock x:Name="StickerState" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="4,0" Visibility="Collapsed"/>
+                                                    <Button Grid.Column="1" x:Name="MoreStickers" Content="加载更多" Click="LoadStickers" Visibility="Collapsed"/>
+                                                </Grid>
+                                            </Grid>
                                         </Flyout>
                                     </Button.Flyout>
                                 </Button>
