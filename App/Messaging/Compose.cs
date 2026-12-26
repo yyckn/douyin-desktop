@@ -2,6 +2,7 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media.Imaging;
 using MyDouyin.Messaging;
 using Windows.ApplicationModel.DataTransfer;
@@ -217,6 +218,28 @@ public sealed partial class MessagesView
         }
     }
 
+    internal Action<Paragraph,string,double>? FormatText { get; init; }
+    internal Func<Task<DyEmoji[]>>? SmileCatalog { get; init; }
+    internal Func<string,BitmapImage?>? SmileImage { get; init; }
+
+    private void MessageTextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        var block = (RichTextBlock)sender;
+        block.Blocks.Clear();
+        var value = args.NewValue switch
+        {
+            Conversation chat => chat.Summary,
+            ChatMessage m when block.Tag as string == "share" && m.Share.ID != "" => m.Share.Label,
+            ChatMessage m when block.Tag == null && m.Body == Visibility.Visible => m.Summary,
+            _ => ""
+        };
+        if (value.Length == 0) return;
+        var paragraph = new Paragraph();
+        block.Blocks.Add(paragraph);
+        if (FormatText != null) FormatText(paragraph, value, args.NewValue is Conversation ? 15 : 19);
+        else paragraph.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text=value });
+    }
+
     private void PickerOpened(object sender, object e)
     {
         if (StickerFilter.SelectedIndex < 0) StickerFilter.SelectedIndex = 0;
@@ -235,13 +258,23 @@ public sealed partial class MessagesView
         MoreStickers.Visibility = Visibility.Collapsed;
         StickerState.Text = "";
         if (!append) { Choices.ItemsSource = null; _available.Clear(); _next = 0; }
+        var ct = Lifetime;
         if (tab == 0)
         {
+            if (SmileCatalog != null && SmileImage != null)
+            {
+                var catalog = await SmileCatalog();
+                if (ct.IsCancellationRequested || request != _stickerRequest) return;
+                if (catalog.Length > 0)
+                {
+                    Choices.ItemsSource = catalog.Select(v => new StickerChoice { Name=v.Name, Smile=SmileImage }).ToArray();
+                    return;
+                }
+            }
             string[] emojis = ["😊","😂","🥰","😍","😁","😎","🤭","😭","🥺","🤔","😅","😴","👍","👏","🙏","🤝","💪","🎉","❤️","🌹","✨","🔥","🍻","🎁"];
             Choices.ItemsSource = emojis.Select(v => new StickerChoice { Name = v }).ToArray();
             return;
         }
-        var ct = Lifetime;
         StickerState.Text = "正在加载…";
         try
         {

@@ -839,7 +839,27 @@ public sealed partial class MainWindow
         catch (Exception) { /* Comments can still use Unicode emoji offline. */ }
     }
 
-    void AppendSmiles(Paragraph paragraph, string part, Action<string> addText)
+    private long nextMessageSmileLoad;
+    async Task<DyEmoji[]> MessageSmiles()
+    {
+        if (emojis == null && Environment.TickCount64 >= nextMessageSmileLoad)
+        {
+            nextMessageSmileLoad = Environment.TickCount64 + 30_000;
+            await LoadSmiles(CancellationToken.None);
+        }
+        else if (smileLoad != null) await smileLoad;
+        return emojis ?? [];
+    }
+
+    void FormatMessage(Paragraph paragraph, string value, double size)
+    {
+        void Text(string part) => paragraph.Inlines.Add(new TextRun { Text=part });
+        if (!value.Contains('[') || !value.Contains(']')) { Text(value); return; }
+        _ = MessageSmiles();
+        AppendSmiles(paragraph, value, Text, size);
+    }
+
+    void AppendSmiles(Paragraph paragraph, string part, Action<string> addText, double size=19)
     {
         foreach (var word in Regex.Split(part, @"(\[[^\[\]\r\n]{1,20}\])"))
         {
@@ -847,19 +867,19 @@ public sealed partial class MainWindow
             {
                 var slot = new InlineUIContainer();
                 paragraph.Inlines.Add(slot);
-                RenderSmile(slot, word);
+                RenderSmile(slot, word, size);
             }
             else if (word.Length > 0) addText(word);
         }
     }
 
-    async void RenderSmile(InlineUIContainer slot, string word)
+    async void RenderSmile(InlineUIContainer slot, string word, double size)
     {
         var fallback = new TextBlock { Text = SmileFallback(word) };
         slot.Child = fallback;
         if (smileLoad != null) await smileLoad;
         if (BulletSmile(word) is not { } source) return;
-        var icon = new Image { Width = 19, Height = 19 };
+        var icon = new Image { Width = size, Height = size };
         icon.ImageFailed += (_, _) => slot.Child = fallback;
         AutomationProperties.SetName(icon, word);
         slot.Child = icon;

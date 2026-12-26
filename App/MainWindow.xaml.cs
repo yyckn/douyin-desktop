@@ -233,7 +233,7 @@ public sealed partial class MainWindow : Window
     void EnsureInbox()
     {
         if (inbox != null) return;
-        inbox = new() { SendKey = MessageSendKey };
+        inbox = new() { SendKey = MessageSendKey, FormatText = FormatMessage, SmileCatalog = MessageSmiles, SmileImage = BulletSmile };
         inbox.Navigate += FromMessage;
         inbox.PlayShare += share => OpenVideo(new Video { ID=share.ID, Cover=share.Cover, Desc=share.Title },
             -1, preview:share.Photo, sharedWork:true, openComments:share.Comment.Length>0);

@@ -156,5 +156,8 @@ public sealed class StickerChoice
     public string ID { get; set; } = "";
     public string Name { get; set; } = "";
     public string URL { get; set; } = "";
-    public BitmapImage? Photo => Presentation.Thumb(URL, 120);
+    internal Func<string, BitmapImage?>? Smile { get; init; }
+    public double IconSize => Smile == null ? 58 : 32;
+    public Visibility TextOnly => Presentation.Show(Smile == null && URL.Length == 0);
+    public BitmapImage? Photo => Smile?.Invoke(Name) ?? Presentation.Thumb(URL, 120);
 }
