@@ -223,6 +223,12 @@ public sealed partial class MainWindow
             await setup.WaitForExitAsync();
             if(setup.ExitCode!=0||!File.Exists(exe)||!Version.TryParse(FileVersionInfo.GetVersionInfo(exe).FileVersion,out var actual)||actual.ToString(3)!=update.Number.ToString(3))
                 throw new InvalidDataException("未能确认新版本安装成功");
+            using(var pe=new System.Reflection.PortableExecutable.PEReader(File.OpenRead(exe)))
+            {
+                var machine=pe.PEHeaders.CoffHeader.Machine;
+                if(machine!=(UpdateSources.Arch=="arm64" ? System.Reflection.PortableExecutable.Machine.Arm64 : System.Reflection.PortableExecutable.Machine.Amd64))
+                    throw new InvalidDataException("安装后的程序架构不匹配");
+            }
             installed=exe;
             updateTimer.Stop();
             ShowUpdateStatus(UpdateStage.Installed);

@@ -19,8 +19,13 @@ internal sealed class UpdateSources(HttpClient http)
     internal const string Cnb="https://cnb.cool/yyckn/douyin-desktop/-/releases/download/";
     const string Github="https://api.github.com/repos/yyckn/douyin-desktop/releases?per_page=100";
 
-    static readonly bool Arm64=System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture==System.Runtime.InteropServices.Architecture.Arm64;
-    static string Arch => Arm64 ? "arm64" : "x64";
+    internal static string Arch => System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
+    {
+        System.Runtime.InteropServices.Architecture.Arm64 => "arm64",
+        System.Runtime.InteropServices.Architecture.X64 => "x64",
+        _ => throw new PlatformNotSupportedException("不支持此处理器架构的自动更新")
+    };
+    static string Channel(string name) => Cnb+"updates/"+name+(Arch=="arm64"?"-arm64":"")+".json";
 
     static Release? Parse(string tag,string name,long size,string hash,bool preview)
     {
@@ -98,11 +103,17 @@ internal sealed class UpdateSources(HttpClient http)
 
     async Task<Release?> ReadMirror(bool preview,CancellationToken token)
     {
-        var stable=await Query(Cnb+(Arm64?"updates/stable-arm64.json":"updates/stable.json"),false,token).ConfigureAwait(false);
+        Release? stable;
+        try { stable=await Query(Channel("stable"),false,token).ConfigureAwait(false); }
+        catch(Exception ex) when(preview && !token.IsCancellationRequested)
+        {
+            Debug.WriteLine(ex.Message);
+            return await Query(Channel("preview"),true,token).ConfigureAwait(false);
+        }
         if(!preview)return stable;
         try
         {
-            var next=await Query(Cnb+(Arm64?"updates/preview-arm64.json":"updates/preview.json"),true,token).ConfigureAwait(false);
+            var next=await Query(Channel("preview"),true,token).ConfigureAwait(false);
             return next!=null && (stable==null || next.Number>stable.Number) ? next : stable;
         }
         // A missing or invalid preview must not suppress a valid signed stable update.
@@ -111,6 +122,8 @@ internal sealed class UpdateSources(HttpClient http)
 
     public async Task Download(Release release,UpdateOrigin preference,string file,IProgress<(string Source,long Bytes)> progress,CancellationToken token)
     {
+        if(Parse(release.Tag,release.Name,release.Size,release.Hash,release.Preview)!=release)
+            throw new InvalidDataException("更新包与当前架构或版本不匹配");
         bool mirror=preference!=UpdateOrigin.Github;
         for(int attempt=0;attempt<3;attempt++,mirror=!mirror)
         {
