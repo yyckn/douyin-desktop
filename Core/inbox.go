@@ -26,10 +26,12 @@ type inbox struct {
 }
 
 type conversation struct {
-	ID    string
-	Group bool
-	Peer  dy.User
-	Msgs  []dy.Message
+	ID       string
+	Group    bool
+	Pinned   bool
+	PinnedAt uint64
+	Peer     dy.User
+	Msgs     []dy.Message
 }
 
 func (i *inbox) clear() {
@@ -49,7 +51,7 @@ func (i *inbox) fetch(c *dy.Client) ([]conversation, error) {
 	index := make(map[string]dy.Chat, len(chats))
 	pictures := make(map[string]*dy.DMPicture)
 	for _, ch := range chats {
-		out = append(out, conversation{ch.ID, ch.Group, ch.Peer, ch.Msgs})
+		out = append(out, conversation{ch.ID, ch.Group, ch.Pinned, ch.PinnedAt, ch.Peer, ch.Msgs})
 		for _, m := range ch.Msgs {
 			if p := m.Picture; p != nil {
 				pictures[p.ID] = p
@@ -202,4 +204,14 @@ func (s *server) publish(a args) (dy.Comment, error) {
 		req.Image = &pic
 	}
 	return s.client.PublishComment(req)
+}
+
+func (i *inbox) pin(c *dy.Client, a args) (uint64, error) {
+	i.mu.RLock()
+	ch, ok := i.chats[a.ID]
+	i.mu.RUnlock()
+	if !ok {
+		return 0, errors.New("请刷新私信后重新选择会话")
+	}
+	return c.PinChat(ch, a.On)
 }

@@ -135,7 +135,7 @@ public sealed partial class MainWindow
     }
 
     void OpenVideo(Video v, int index, BitmapImage? preview = null, int sideTab = 0, PlaybackPoint? resumePoint = null,
-        long? swipeRequestedAt = null, bool? guest = null)
+        long? swipeRequestedAt = null, bool? guest = null, bool sharedWork = false, bool openComments = false)
     {
         double startPosition = 0;
         if (swipeRequestedAt is long requestedAt) startPosition = SwipePosition(v, requestedAt);
@@ -186,7 +186,7 @@ public sealed partial class MainWindow
         LayoutPlayer();
         RenderInfo(v);
         player.Focus(FocusState.Programmatic);
-        bool needsDetail=v.Live==null && PersonalQuery(page) && inner==null && index>=0 && v.PlayURL.Length==0 && v.Album==null;
+        bool needsDetail=sharedWork || (v.Live==null && PersonalQuery(page) && inner==null && index>=0 && v.PlayURL.Length==0 && v.Album==null);
         bool needsLive=v.Live is { WebRID.Length: > 0, HLS.Length: 0, H264HLS.Length: 0, Streams.Length: 0 };
         if(v.Live!=null && livePreviewOnly)
         {
@@ -197,6 +197,7 @@ public sealed partial class MainWindow
             preview??=PlayerView.PrepareCover(v,null);
             player.ShowPreview(v,preview,player,prefs.DefaultQuality,Prev.IsEnabled,Next.IsEnabled,
                 reopen && bottomDrawer ? Aside.Height : 0,mini);
+            if(sharedWork) ActivePage.AuthorButton.Content="正在加载…";
             if(needsLive && livePreviewOnly)
             {
                 player.EnablePreviewControls();
@@ -216,7 +217,7 @@ public sealed partial class MainWindow
                     ct.ThrowIfCancellationRequested();
                     if(detail.ID!=v.ID) throw new ApiException("未能获取该作品的播放信息。");
                     current=v=detail;
-                    items[index]=new Card{Video=v};
+                    if(index>=0)items[index]=new Card{Video=v};
                     RenderInfo(v);
                 }
                 catch
@@ -271,7 +272,7 @@ public sealed partial class MainWindow
                 else if (prefs.Positions.TryGetValue(v.ID,out double position)) player.Seek(position);
             }
             BeginBullets();
-            if (reopen && !needsDetail && !needsLive) ShowThread(tab:sideTab);
+            if (openComments || (reopen && !needsDetail && !needsLive)) ShowThread(tab:sideTab);
             else if(discussion!=null && (needsDetail || needsLive))
                 SetPanelContent(ActivePage,v,Math.Max(SideTabs.SelectedIndex,0));
         });

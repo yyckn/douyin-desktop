@@ -116,7 +116,11 @@ func imRequest(cmd int, seq, inboxType uint64, body pb) pb {
 // imCall sends the IM command cmd with its body, a message, and returns the
 // reply's body for it.
 func (c *Client) imCall(path string, cmd int, body pb) ([]byte, error) {
-	req := imRequest(cmd, uint64(10000+c.imSeq.Add(1)), 1, body)
+	return c.imInboxCall(path, cmd, body, 1)
+}
+
+func (c *Client) imInboxCall(path string, cmd int, body pb, inbox uint64) ([]byte, error) {
+	req := imRequest(cmd, uint64(10000+c.imSeq.Add(1)), inbox, body)
 	// Reads use the Go client's Windows UA. Sends use the page's navigator.
 	for _, kv := range [][2]string{{"user_agent", ua}, {"cookie_enabled", "true"},
 		{"browser_language", "zh-CN"}, {"browser_platform", "Win32"}} {
@@ -187,6 +191,8 @@ type Chat struct {
 	ownerUID     string
 	ownerSession string
 	fileBlocked  bool
+	Pinned       bool
+	PinnedAt     uint64
 	ID           string
 	ShortID      uint64
 	InboxType    uint64
@@ -263,6 +269,9 @@ func (c *Client) Chats() ([]Chat, error) {
 					return nil, err
 				}
 				if i, ok := byID[ch.ID]; ok {
+					if ch.Pinned {
+						chats[i].Pinned, chats[i].PinnedAt = true, ch.PinnedAt
+					}
 					chats[i].ShortID = cmp.Or(chats[i].ShortID, ch.ShortID)
 					chats[i].InboxType = cmp.Or(chats[i].InboxType, ch.InboxType)
 					chats[i].Ticket = cmp.Or(chats[i].Ticket, ch.Ticket)
@@ -666,6 +675,8 @@ func chat(b []byte, mySecUID string) (Chat, error) {
 				}
 			case 9:
 				ch.InboxType = x.v
+			case 51:
+				ch.Pinned, ch.PinnedAt = chatPin(x.raw)
 			}
 		}
 	}
@@ -962,4 +973,87 @@ func (c *Client) imUsers(ids []string) (map[string]imUser, error) {
 		}
 	}
 	return out, nil
+}
+
+// ConversationInfoV2.setting_info (51): stick_on_top (7), set_top_time (12).
+func chatPin(data []byte) (bool, uint64) {
+	var on bool
+	var at uint64
+	fs, err := fields(data)
+	if err != nil {
+		return false, 0
+	}
+	for _, f := range fs {
+		switch f.n {
+		case 7:
+			on = f.v == 1
+		case 12:
+			at = f.v
+		}
+	}
+	if !on {
+		return false, 0
+	}
+	return true, at
+}
+
+func (c *Client) PinChat(ch Chat, on bool) (uint64, error) {
+	if ch.ID == "" || ch.ShortID == 0 {
+		return 0, errors.New("请刷新私信后重新选择会话")
+	}
+	writeGate.lock(true)
+	defer writeGate.unlock()
+	if !ch.sameLogin(c.cookies()) {
+		return 0, ErrNeedLogin
+	}
+	kind, flag := uint64(1), uint64(0)
+	if ch.Group {
+		kind = 2
+	}
+	if on {
+		flag = 1
+	}
+	body := pb(nil).str(1, ch.ID).uint(2, ch.ShortID).uint(3, kind).uint(4, flag)
+	reply, err := c.imInboxCall("/v1/conversation/set_setting_info", 921, body, cmp.Or(ch.InboxType, uint64(1)))
+	if err != nil {
+		return 0, err
+	}
+	return pinReceipt(reply, ch.ID, on)
+}
+
+func pinReceipt(reply []byte, id string, on bool) (uint64, error) {
+	missing := errors.New("未能确认置顶状态，请刷新私信后查看")
+	fs, err := fields(reply)
+	if err != nil {
+		return 0, missing
+	}
+	var info []byte
+	for _, f := range fs {
+		switch f.n {
+		case 1:
+			info = f.raw
+		case 2, 3:
+			if f.v != 0 {
+				return 0, missing
+			}
+		}
+	}
+	settings, err := fields(info)
+	if err != nil {
+		return 0, missing
+	}
+	matched := false
+	for _, f := range settings {
+		if f.n == 1 {
+			matched = string(f.raw) == id
+		}
+		if f.n == 7 && f.v > 1 {
+			return 0, missing
+		}
+	}
+	pinned, at := chatPin(info)
+	if !matched || pinned != on {
+		return 0, missing
+	}
+	return at, nil
 }

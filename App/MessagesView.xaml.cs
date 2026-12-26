@@ -9,6 +9,7 @@ namespace MyDouyin;
 public sealed partial class MessagesView : UserControl
 {
     public event Action<string, string>? Navigate;
+    internal event Action<SharedWork>? PlayShare;
     internal event Action<int>? ChatCount;
     internal event Action? NoticesSeen;
 
@@ -63,6 +64,7 @@ public sealed partial class MessagesView : UserControl
     private string _owner = "";
     private Person _me = new();
     private int _page;
+    private bool _pinning;
     private bool _notifications, _busy, _sending, _signedIn;
     private CancellationToken Lifetime => _lifetime?.Token ?? new CancellationToken(true);
 
@@ -128,7 +130,7 @@ public sealed partial class MessagesView : UserControl
         _lifetime = null;
         _activePoll = null;
         _playbackActive = false;
-        _busy = _sending = _signedIn = false;
+        _pinning = _busy = _sending = _signedIn = false;
         _page = 0;
         _moreNotices = false;
         SetCurrent(null);
@@ -146,7 +148,7 @@ public sealed partial class MessagesView : UserControl
     private void UpdateTools()
     {
         Activity.Visibility = Show(_busy || _sending);
-        Refresh.IsEnabled = !_busy && !_sending;
+        Refresh.IsEnabled = !_busy && !_sending && !_pinning;
         MarkRead.IsEnabled = !_busy;
         MarkRead.Visibility = NoticeFilter.Visibility = Show(_notifications && _signedIn);
         Sidebar.IsHitTestVisible = Composer.IsHitTestVisible = Chats.IsEnabled = Face.IsEnabled = Back.IsEnabled = !_sending;
@@ -174,7 +176,7 @@ public sealed partial class MessagesView : UserControl
 
     private async Task RefreshPage(bool append = false, bool mark = false, bool poll = false)
     {
-        if (_busy || _sending || _lifetime == null) return;
+        if (_busy || _sending || _pinning || _lifetime == null) return;
         var lifetime = Lifetime;
         using var request = poll ? CancellationTokenSource.CreateLinkedTokenSource(lifetime) : null;
         _activePoll = request;
@@ -353,7 +355,9 @@ public sealed partial class MessagesView : UserControl
     private void FilterInbox()
     {
         var q = Search.Text.Trim();
-        var visible = _inbox.Where(c => q == "" || c.Contains(q)).ToArray();
+        var visible = _inbox.Where(c => q == "" || c.Contains(q))
+            .OrderByDescending(c => c.Pinned).ThenByDescending(c => c.PinnedAt)
+            .ThenByDescending(c => c.Last).ToArray();
         Chats.ItemsSource = visible;
         Chats.SelectedItem = _current;
         NoChats.Visibility = Show(visible.Length == 0);
@@ -446,10 +450,60 @@ public sealed partial class MessagesView : UserControl
     {
         if (person is { ID.Length: > 0 }) Navigate?.Invoke("user", person.ID);
     }
+    private void MessageRowSized(object sender, SizeChangedEventArgs e)
+    {
+        // One avatar (34) and the two 8px message gutters share the row.
+        if (sender is Grid row && row.FindName("ShareCard") is Button card)
+            card.Width = Math.Clamp(e.NewSize.Width - 50, 0, 300);
+    }
+
+    private void ChatContext(UIElement sender, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args)
+    {
+        if (sender is not Grid { DataContext: Conversation chat } row) return;
+        var menu = new MenuFlyout();
+        var pin = new MenuFlyoutItem
+        {
+            IsEnabled = !_pinning && (!_busy || _activePoll != null),
+            Text = chat.Pinned ? "取消置顶" : "置顶",
+            Icon = new FontIcon { Glyph = chat.Pinned ? "\uE77A" : "\uE718" }
+        };
+        var token = Lifetime;
+        pin.Click += async (_, _) =>
+        {
+            if (token.IsCancellationRequested || _pinning || !_signedIn || (_busy && _activePoll == null)) return;
+            var target = _inbox.FirstOrDefault(c => c.ID == chat.ID);
+            if (target == null || target.Pinned != chat.Pinned) return;
+            bool on = !target.Pinned;
+            _pinning = true;
+            _activePoll?.Cancel();
+            UpdateTools();
+            try
+            {
+                var at = await Api.Call<ulong>("PinChat", new { id=target.ID, on }, token);
+                if (token.IsCancellationRequested) return;
+                target.Pinned = on;
+                target.PinnedAt = on ? at : 0;
+                _revision++;
+                FilterInbox();
+                if (on && Chats.Items.Contains(target)) Chats.ScrollIntoView(target);
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested) { Error(ex, on ? "置顶失败" : "取消置顶失败"); }
+            catch (Exception) when (token.IsCancellationRequested) { }
+            finally
+            {
+                if (!token.IsCancellationRequested) { _pinning = false; UpdateTools(); }
+            }
+        };
+        menu.Items.Add(pin);
+        args.Handled = true;
+        if (args.TryGetPosition(row, out var point)) menu.ShowAt(row, point);
+        else menu.ShowAt(row);
+    }
+
     private void OpenShare(object sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: ChatMessage m } && m.Share.ID != "")
-            Navigate?.Invoke(m.Share.Comment != "" ? "comment" : "video", m.Share.ID);
+            PlayShare?.Invoke(m.Share);
     }
     private void OpenNotice(object sender, RoutedEventArgs e)
     {

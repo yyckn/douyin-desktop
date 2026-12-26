@@ -62,6 +62,9 @@ public sealed class Conversation
         }
     }
 
+    public bool Pinned { get; set; }
+    public ulong PinnedAt { get; set; }
+    public Visibility PinVisible => Presentation.Show(Pinned);
     public int Unread { get; set; }
     public string Count => Unread > 99 ? "99+" : Unread.ToString();
     public Visibility Badge => Presentation.Show(Unread > 0);
@@ -80,7 +83,8 @@ public sealed class SharedWork
     public string Type => Comment != "" ? "分享的评论" : Album ? "分享的图文" : "分享的视频";
     public string Label => Comment != "" ? (Commenter == "" ? "" : Commenter + "：") + Comment
         : Title != "" ? Title : "查看作品";
-    public BitmapImage? Photo => Presentation.Thumb(Cover, 200);
+    private BitmapImage? _coverImage;
+    public BitmapImage? Photo => _coverImage ??= Presentation.Thumb(Cover, 200);
 }
 
 public sealed class ChatPicture
@@ -116,6 +120,7 @@ public sealed class ChatMessage
     public Visibility Note => Presentation.Show(Tip);
     public Visibility Bubble => Presentation.Show(!Tip);
     public Visibility From => Presentation.Show(!Mine && Sender.Name != "");
+    public Visibility RegularBubble => Presentation.Show(Share.ID == "");
     public Visibility Shared => Presentation.Show(Share.ID != "");
     public Visibility ImageVisible => Presentation.Show(Picture != null || Sticker != null);
     public Visibility Body => Presentation.Show(Share.ID == "" && Picture == null && Sticker == null);

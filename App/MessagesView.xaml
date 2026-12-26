@@ -22,10 +22,14 @@
             <Setter Property="HorizontalAlignment" Value="Left"/>
         </Style>
         <DataTemplate x:Key="ConversationTemplate" x:DataType="m:Conversation">
-            <Grid Padding="6,9" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <Grid Padding="6,9" ColumnDefinitions="Auto,*" ColumnSpacing="12" Background="Transparent" ContextRequested="ChatContext">
                 <PersonPicture Width="42" Height="42" VerticalAlignment="Top" DisplayName="{x:Bind Name}" ProfilePicture="{Binding Peer.Photo}" IsGroup="{x:Bind Group}"/>
                 <Grid Grid.Column="1" RowDefinitions="Auto,Auto" RowSpacing="2" ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalAlignment="Top">
-                    <TextBlock Text="{x:Bind Name}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                    <Grid ColumnDefinitions="Auto,*">
+                        <FontIcon Glyph="&#xE718;" FontSize="13" Margin="0,0,5,0" Visibility="{Binding PinVisible}"
+                                  Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" ToolTipService.ToolTip="已置顶"/>
+                        <TextBlock Grid.Column="1" Text="{x:Bind Name}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                    </Grid>
                     <TextBlock Grid.Column="1" HorizontalAlignment="Right" Text="{x:Bind Stamp}" TextWrapping="NoWrap" Style="{StaticResource Muted}"/>
                     <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto">
                         <TextBlock Text="{x:Bind Summary}" Style="{StaticResource Muted}" TextWrapping="Wrap"
@@ -41,7 +45,7 @@
             </Grid>
         </DataTemplate>
         <DataTemplate x:Key="ThreadTemplate" x:DataType="m:ChatMessage">
-            <Grid Padding="0,4" ColumnDefinitions="Auto,*,Auto">
+            <Grid Padding="0,4" ColumnDefinitions="Auto,*,Auto" SizeChanged="MessageRowSized">
                 <TextBlock Grid.ColumnSpan="3" Visibility="{x:Bind Note}" Style="{StaticResource Muted}" TextWrapping="Wrap"
                            HorizontalAlignment="Center" Text="{x:Bind Text}"/>
                 <Button Grid.Column="{x:Bind PortraitColumn}" VerticalAlignment="Top" Visibility="{x:Bind Bubble}"
@@ -57,24 +61,25 @@
                         </Button>
                         <TextBlock Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{x:Bind Stamp}" TextWrapping="NoWrap"/>
                     </Grid>
-                    <Grid HorizontalAlignment="{x:Bind Side}">
+                    <Button x:Name="ShareCard" Click="OpenShare" HorizontalAlignment="{x:Bind Side}" HorizontalContentAlignment="Stretch"
+                            Padding="7" CornerRadius="9" MaxWidth="300" Visibility="{x:Bind Shared}">
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="68"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <Grid Height="88" CornerRadius="5" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                <FontIcon Glyph="&#xE768;" FontSize="18"/>
+                                <local:PreviewCover Source="{x:Bind Share.Photo}"/>
+                            </Grid>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
+                                <TextBlock Text="{x:Bind Share.Type}" Style="{StaticResource Muted}"/>
+                                <TextBlock Text="{x:Bind Share.Label}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="3"/>
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+                    <Grid HorizontalAlignment="{x:Bind Side}" Visibility="{x:Bind RegularBubble}">
                         <Border CornerRadius="10" Background="{ThemeResource ControlFillColorDefaultBrush}"/>
                         <Border CornerRadius="10" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.18" Visibility="{x:Bind MyAccent}"/>
                         <StackPanel Spacing="4" Padding="12,9">
                             <TextBlock Text="{x:Bind Summary}" TextWrapping="Wrap" Visibility="{x:Bind Body}" IsTextSelectionEnabled="True"/>
-                            <Button Click="OpenShare" Style="{StaticResource InlineButton}" Visibility="{x:Bind Shared}" MaxWidth="330">
-                                <Grid ColumnSpacing="10">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="68"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                                    <Grid Height="88" CornerRadius="5" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                                        <FontIcon Glyph="&#xE768;" FontSize="18"/>
-                                        <local:PreviewCover Source="{x:Bind Share.Photo}"/>
-                                    </Grid>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
-                                        <TextBlock Text="{x:Bind Share.Type}" Style="{StaticResource Muted}"/>
-                                        <TextBlock Text="{x:Bind Share.Label}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="3"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Button>
                             <Button Click="OpenImage" Style="{StaticResource InlineButton}" Visibility="{x:Bind ImageVisible}" AutomationProperties.Name="查看图片">
                                 <StackPanel Spacing="3">
                                     <Image MaxWidth="200" MaxHeight="210" DataContextChanged="PictureChanged" Stretch="Uniform"/>

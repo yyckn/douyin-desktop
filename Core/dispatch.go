@@ -133,6 +133,8 @@ func (s *server) dispatch(ctx context.Context, method string, a args) (any, erro
 		return s.page(ctx, method, a)
 	case "unread":
 		return c.Unread()
+	case "pinchat":
+		return s.inbox.pin(c, a)
 	case "chats":
 		return s.inbox.fetch(c)
 	case "dmpicture":
