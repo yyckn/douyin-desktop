@@ -19,13 +19,16 @@ internal sealed class UpdateSources(HttpClient http)
     internal const string Cnb="https://cnb.cool/yyckn/douyin-desktop/-/releases/download/";
     const string Github="https://api.github.com/repos/yyckn/douyin-desktop/releases?per_page=100";
 
+    static readonly bool Arm64=System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture==System.Runtime.InteropServices.Architecture.Arm64;
+    static string Arch => Arm64 ? "arm64" : "x64";
+
     static Release? Parse(string tag,string name,long size,string hash,bool preview)
     {
         var match=Regex.Match(tag,@"\A[vV]?([0-9]+\.[0-9]+\.[0-9]+)(?:[-+][a-zA-Z0-9._-]+)?\z");
         if(!match.Success || !Version.TryParse(match.Groups[1].Value,out var version) ||
             size is <=0 or >512*1024*1024 || !Regex.IsMatch(hash,@"\A[0-9a-fA-F]{64}\z")) return null;
-        if(name!=$"Douyin_Desktop-Setup-v{version}-x64.exe" &&
-           name!=$"Douyin_Desktop-Setup-v{tag.TrimStart('v','V')}-x64.exe")return null;
+        if(name!=$"Douyin_Desktop-Setup-v{version}-{Arch}.exe" &&
+           name!=$"Douyin_Desktop-Setup-v{tag.TrimStart('v','V')}-{Arch}.exe")return null;
         return new(version,tag,name,size,hash,preview);
     }
 
@@ -95,11 +98,11 @@ internal sealed class UpdateSources(HttpClient http)
 
     async Task<Release?> ReadMirror(bool preview,CancellationToken token)
     {
-        var stable=await Query(Cnb+"updates/stable.json",false,token).ConfigureAwait(false);
+        var stable=await Query(Cnb+(Arm64?"updates/stable-arm64.json":"updates/stable.json"),false,token).ConfigureAwait(false);
         if(!preview)return stable;
         try
         {
-            var next=await Query(Cnb+"updates/preview.json",true,token).ConfigureAwait(false);
+            var next=await Query(Cnb+(Arm64?"updates/preview-arm64.json":"updates/preview.json"),true,token).ConfigureAwait(false);
             return next!=null && (stable==null || next.Number>stable.Number) ? next : stable;
         }
         // A missing or invalid preview must not suppress a valid signed stable update.

@@ -1,12 +1,14 @@
 param(
     [Parameter(Mandatory)][string]$Installer,
     [Parameter(Mandatory)][string]$Tag,
+    [ValidateSet("x64","arm64")][string]$Arch="x64",
     [switch]$Preview
 )
 $ErrorActionPreference = 'Stop'
 $file = Get-Item -LiteralPath $Installer
 if ($Tag -cnotmatch '^v?(\d+\.\d+\.\d+)(?:[-+][a-zA-Z0-9._-]+)?$' -or
-    $file.Name -cne "Douyin_Desktop-Setup-v$($Matches[1])-x64.exe") { throw '版本标签和文件名不匹配。' }
+    $file.Name -cne "Douyin_Desktop-Setup-v$($Matches[1])-$Arch.exe") { throw '版本标签和文件名不匹配。' }
+$manifest = if ($Arch -eq 'arm64') { 'update-arm64.json' } else { 'update.json' }
 $data = [ordered]@{
     tag = $Tag
     preview = [bool]$Preview
@@ -22,7 +24,7 @@ try {
     if ([Convert]::ToBase64String($signer.ExportSubjectPublicKeyInfo()) -cne $publicKey) { throw '更新公钥不匹配。' }
     $sig = $signer.SignData($bytes, [Security.Cryptography.HashAlgorithmName]::SHA256)
     [ordered]@{payload=[Convert]::ToBase64String($bytes);signature=[Convert]::ToBase64String($sig)} |
-        ConvertTo-Json -Compress | Set-Content (Join-Path $file.DirectoryName 'update.json') -Encoding utf8NoBOM
+        ConvertTo-Json -Compress | Set-Content (Join-Path $file.DirectoryName $manifest) -Encoding utf8NoBOM
 } finally {
     if ($signer) { $signer.Dispose() }
     $key.Dispose()

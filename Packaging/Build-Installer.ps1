@@ -1,10 +1,11 @@
 [CmdletBinding()]
 param([switch]$WithMpv, [switch]$MpvTest, [string]$ReleaseTag, [switch]$Preview,
-      [string]$TileCertificateThumbprint)
+      [string]$TileCertificateThumbprint, [ValidateSet("x64","arm64")][string]$Arch="x64")
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$published = Join-Path $root 'dist\MyDouyin'
+$Arch=$Arch.ToLowerInvariant()
+$published = Join-Path $root $(if ($Arch -eq "arm64") { "dist\MyDouyin-arm64" } else { "dist\MyDouyin" })
 $outputDir = Join-Path $root 'dist'
 foreach ($component in 'DouyinMpv.dll','libmpv-2.dll') {
     if ((Test-Path -LiteralPath (Join-Path $published $component) -PathType Leaf) -ne ($WithMpv -or $MpvTest)) {
@@ -20,6 +21,19 @@ foreach ($file in 'MyDouyin.exe', 'core.exe', 'MyDouyin.pri', 'MainWindow.xbf', 
     if (!(Test-Path -LiteralPath (Join-Path $published $file) -PathType Leaf)) {
         throw "发布文件缺少 $file。请先运行 build.ps1。"
     }
+}
+
+# Reject native components from the wrong build before creating an installer.
+$machine=if ($Arch -eq 'arm64') { 0xAA64 } else { 0x8664 }
+$native=@('MyDouyin.exe','core.exe','Microsoft.ui.xaml.dll','WebView2Loader.dll','Microsoft.Graphics.Canvas.dll')
+if ($WithMpv -or $MpvTest) { $native+='DouyinMpv.dll','libmpv-2.dll' }
+foreach ($name in $native) {
+    $reader=[IO.BinaryReader]::new([IO.File]::OpenRead((Join-Path $published $name)))
+    try {
+        $reader.BaseStream.Position=0x3c
+        $reader.BaseStream.Position=$reader.ReadInt32()+4
+        if ($reader.ReadUInt16() -ne $machine) { throw "$name 不匹配目标架构 $Arch" }
+    } finally { $reader.Dispose() }
 }
 
 $toolsDir = Join-Path $root '.tools'
@@ -49,7 +63,7 @@ $sizeKiB = [math]::Ceiling(($files | Measure-Object -Property Length -Sum).Sum /
 $buildDir = Join-Path $toolsDir ('installer-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $buildDir | Out-Null
 $uninstallList = Join-Path $buildDir 'uninstall-files.nsh'
-$installerName = "Douyin_Desktop-Setup-v$packageVersion-x64.exe"
+$installerName = "Douyin_Desktop-Setup-v$packageVersion-$Arch.exe"
 $stagedInstaller = Join-Path $buildDir $installerName
 $tilePackage = Join-Path $buildDir 'StartTiles.msix'
 $destination = Join-Path $outputDir $installerName
@@ -75,6 +89,9 @@ try {
         '/INPUTCHARSET'
         'UTF8'
         "/DPUBLISH_DIR=$published"
+        "/DAPP_ARCH=$Arch"
+        "/DENV_ARCH=$($Arch.ToUpperInvariant())"
+        if ($Arch -eq "arm64") { "/DARM64_BUILD" }
         "/DFILE_VERSION=$version"
         "/DSIZE_KIB=$sizeKiB"
         "/DOUTPUT_FILE=$stagedInstaller"
@@ -90,7 +107,7 @@ try {
     if (!$MpvTest) {
         if ([Security.Cryptography.CngKey]::Exists('yyckn.douyin-desktop.release.v1')) {
             if (!$ReleaseTag) { $ReleaseTag = $packageVersion }
-            & "$PSScriptRoot/Sign-Update.ps1" -Installer $destination -Tag $ReleaseTag -Preview:$Preview
+            & "$PSScriptRoot/Sign-Update.ps1" -Installer $destination -Arch $Arch -Tag $ReleaseTag -Preview:$Preview
         } else {
             Write-Warning '本机没有发布密钥。本次未生成 update.json，请勿上传旧清单。'
         }

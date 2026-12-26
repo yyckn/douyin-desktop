@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$SkipTests, [switch]$Zip, [switch]$WithMpv)
+param([switch]$SkipTests, [switch]$Zip, [switch]$WithMpv, [ValidateSet("x64","arm64")][string]$Arch="x64")
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -18,18 +18,35 @@ try {
         if ($LASTEXITCODE) { throw 'Go 工具链解压失败。' }
         $go=$localGo
     }
+    $Arch=$Arch.ToLowerInvariant()
+    $folder=if($Arch -eq 'arm64'){'MyDouyin-arm64'}else{'MyDouyin'}
+    $output=Join-Path $PSScriptRoot "dist\$folder"
+    $binary=Join-Path $PSScriptRoot "Core\core.exe"
+    if($Arch -eq 'arm64'){
+        $binary=Join-Path $PSScriptRoot '.tools\arm64\core.exe'
+        New-Item -Force -ItemType Directory (Split-Path $binary) | Out-Null
+    }
+    $previousArch=$env:GOARCH
+    $previousCgo=$env:CGO_ENABLED
     Push-Location Core
     try {
         if (-not $SkipTests) {
             & $go test -short ./...
             if ($LASTEXITCODE) { throw 'Go 核心测试未通过。' }
         }
-        & $go build -trimpath -ldflags '-s -w' -o core.exe .
+        $env:GOARCH=if($Arch -eq 'arm64'){'arm64'}else{'amd64'}
+        $env:CGO_ENABLED='0'
+        & $go build -trimpath -ldflags '-s -w' -o $binary .
         if ($LASTEXITCODE) { throw 'Go 核心编译失败。' }
-    } finally { Pop-Location }
-    $output=Join-Path $PSScriptRoot 'dist\MyDouyin'
-    dotnet publish App\MyDouyin.csproj -c Release -r win-x64 --self-contained false -p:DebugSymbols=false -p:DebugType=None -o $output
+    } finally {
+        $env:GOARCH=$previousArch
+        $env:CGO_ENABLED=$previousCgo
+        Pop-Location
+    }
+    $platform=if($Arch -eq 'arm64'){@('-p:Platform=ARM64','-p:PlatformTarget=ARM64')}else{@()}
+    dotnet publish App\MyDouyin.csproj -c Release -r "win-$Arch" @platform --self-contained false -p:DebugSymbols=false -p:DebugType=None -o $output
     if ($LASTEXITCODE) {throw 'WinUI 3 发布失败。'}
+    Copy-Item $binary -Destination $output -Force
     foreach ($name in 'MyDouyin.exe','core.exe','MyDouyin.pri','App.xbf','MainWindow.xbf','MessagesView.xbf','PlayerView.xbf','Assets\MyDouyin.ico','LICENSE','NOTICE') {
         if (!(Test-Path -LiteralPath (Join-Path $output $name))) { throw "发布目录缺少 $name" }
     }
@@ -37,8 +54,9 @@ try {
         if (Test-Path -LiteralPath (Join-Path $output $name)) { throw "发布目录仍含旧版 .NET 运行时文件 $name" }
     }
     if ($WithMpv) {
-        & "$PSScriptRoot\Native\Build-Mpv.ps1"
-        Copy-Item .tools\mpv\DouyinMpv.dll,.tools\mpv\libmpv-2.dll -Destination $output -Force
+        & "$PSScriptRoot\Native\Build-Mpv.ps1" -Arch $Arch
+        $mpv=if($Arch -eq 'arm64'){'.tools\mpv-arm64'}else{'.tools\mpv'}
+        Copy-Item "$mpv\DouyinMpv.dll","$mpv\libmpv-2.dll" -Destination $output -Force
     } else {
         foreach ($name in 'DouyinMpv.dll','libmpv-2.dll') {
             $stale=Join-Path $output $name
@@ -46,9 +64,9 @@ try {
         }
     }
     if ($Zip) {
-        tar.exe -a -c -f dist\MyDouyin-win-x64.zip -C dist MyDouyin
+        tar.exe -a -c -f "dist\MyDouyin-win-$Arch.zip" -C dist $folder
         if ($LASTEXITCODE) { throw '生成压缩包失败。' }
-        Get-FileHash '.\dist\MyDouyin-win-x64.zip'
+        Get-FileHash ".\dist\MyDouyin-win-$Arch.zip"
     }
     Write-Output (Join-Path $output 'MyDouyin.exe')
 } finally { Pop-Location }
