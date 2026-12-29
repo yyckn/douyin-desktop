@@ -629,7 +629,6 @@ public sealed partial class MainWindow
             if(taps==5) Navigate(page with { Tab=2 });
         };
         SettingsRow("\uE946","抖音 Desktop",$"版本号 v{CurrentBuild}",aboutActions,version);
-        SettingsList.Children.Add(ReleaseNotesSettings());
     }
 
     void DeveloperSettings()

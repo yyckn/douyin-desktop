@@ -23,7 +23,6 @@
     <Description>抖音 Desktop</Description>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="ReleaseNotes/$(Version).md" Condition="Exists('ReleaseNotes/$(Version).md')" LogicalName="MyDouyin.Notes.$(Version)" />
     <EmbeddedResource Include="UpdateKey.txt" LogicalName="MyDouyin.UpdateKey" />
     <EmbeddedResource Include="BlockAuthor.js" LogicalName="MyDouyin.BlockAuthor" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.0.12" />
