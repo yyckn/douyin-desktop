@@ -9,21 +9,25 @@ namespace MyDouyin;
 
 public sealed partial class MainWindow
 {
-    static readonly HttpClient notesClient=new(){Timeout=TimeSpan.FromSeconds(10)};
     Task<string>? currentNotes;
+    static string NotesFolder => Path.Combine(App.Folder,"ReleaseNotes");
 
-    static async Task<string> FetchNotesAsync(CancellationToken token)
+    static string? OfflineNotes()
     {
-        using var request=new HttpRequestMessage(HttpMethod.Get,
-            $"https://api.github.com/repos/yyckn/douyin-desktop/releases/tags/{CurrentBuild}");
-        request.Headers.UserAgent.ParseAdd($"Douyin-Desktop/{CurrentBuild}");
-        using var response=await notesClient.SendAsync(request,token);
-        response.EnsureSuccessStatusCode();
-        using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
-        if(json.RootElement.ValueKind!=JsonValueKind.Object || !json.RootElement.TryGetProperty("body",out var value) ||
-            value.ValueKind!=JsonValueKind.String)throw new InvalidDataException();
-        var body=value.GetString();
-        return !string.IsNullOrWhiteSpace(body) ? body : throw new InvalidDataException();
+        try
+        {
+            var file=new FileInfo(Path.Combine(NotesFolder,CurrentBuild+".md"));
+            if(file.Exists && file.Length is >0 and <=262144)
+            {
+                var text=File.ReadAllText(file.FullName);
+                if(!string.IsNullOrWhiteSpace(text))return text;
+            }
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) {}
+        using var stream=typeof(App).Assembly.GetManifestResourceStream($"MyDouyin.Notes.{CurrentBuild}");
+        if(stream==null)return null;
+        using var reader=new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
     Expander ReleaseNotesSettings()
@@ -57,18 +61,13 @@ public sealed partial class MainWindow
             {
                 if(shown==null && currentNotes?.IsCompletedSuccessfully!=true)
                 {
-                    using var stream=typeof(App).Assembly.GetManifestResourceStream($"MyDouyin.Notes.{CurrentBuild}");
-                    if(stream!=null)
-                    {
-                        using var reader=new StreamReader(stream);
-                        shown=reader.ReadToEnd();
-                        RenderNotes(body,shown);
-                    }
+                    shown=OfflineNotes();
+                    if(shown!=null)RenderNotes(body,shown);
                 }
                 progress.Visibility=Visibility.Visible;
                 progress.IsIndeterminate=true;
                 if(currentNotes==null || currentNotes.IsFaulted || currentNotes.IsCanceled)
-                    currentNotes=FetchNotesAsync(updateLifetime.Token);
+                    currentNotes=ReleaseNotesSource.Fetch(CurrentBuild,NotesFolder,updateLifetime.Token);
                 var markdown=await currentNotes;
                 if(markdown!=shown)RenderNotes(body,markdown);
                 loaded=true;
@@ -76,7 +75,7 @@ public sealed partial class MainWindow
             catch(OperationCanceledException) when(updateLifetime.IsCancellationRequested) {}
             catch(Exception ex) when(ex is HttpRequestException or OperationCanceledException or JsonException or InvalidDataException)
             {
-                status.Text=shown==null ? "暂时无法获取此版本的更新日志。" : "暂时无法从 GitHub 刷新，显示随应用附带的更新日志。";
+                status.Text=shown==null ? "暂时无法获取此版本的更新日志。" : "暂时无法从 GitHub 刷新，当前显示本地保存的更新日志。";
                 retry.Visibility=status.Visibility=Visibility.Visible;
             }
             finally
