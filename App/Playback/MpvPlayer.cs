@@ -201,7 +201,7 @@ public sealed partial class PlayerView
             {
                 mpvEndHandled=true;
                 if (LiveNow) FallbackMpv(-107);
-                else Finish();
+                else EndOfVideo(state.Position);
             }
             return false;
         }

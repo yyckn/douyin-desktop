@@ -140,3 +140,55 @@ func TestCancelPlayingBuffer(t *testing.T) {
 		t.Fatal("temp retained", err)
 	}
 }
+
+func TestTailRecovery(t *testing.T) {
+	for _, mode := range []string{"resume", "changed", "truncated", "wrongRange"} {
+		t.Run(mode, func(t *testing.T) {
+			data := []byte("0123456789")
+			calls := 0
+			p := &mediaProxy{client: &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+				calls++
+				start := 2
+				if mode == "resume" && calls == 2 {
+					start = 5
+				}
+				if got := req.Header.Get("Range"); got != fmt.Sprintf("bytes=%d-9", start) {
+					t.Fatal(got)
+				}
+				w := httptest.NewRecorder()
+				w.Header().Set("ETag", "original")
+				if mode == "changed" {
+					w.Header().Set("ETag", "other")
+				}
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-9/10", start))
+				if mode == "wrongRange" {
+					w.Header().Set("Content-Range", "bytes 1-9/10")
+				}
+				w.Header().Set("Content-Length", fmt.Sprint(10-start))
+				w.WriteHeader(206)
+				if mode == "resume" && calls == 1 {
+					w.Write(data[2:5])
+				} else if mode != "truncated" {
+					w.Write(data[start:])
+				}
+				return w.Result(), nil
+			})}}
+			r := &prefixReader{proxy: p, ctx: context.Background(), address: "https://cdn.douyinvod.com/x.mp4", videoPrefix: &videoPrefix{data: data[:2], total: 10, etag: "original"}}
+			defer r.closeTail()
+			got, err := io.ReadAll(r)
+			if mode == "resume" {
+				if err != nil || !bytes.Equal(got, data) || calls != 2 {
+					t.Fatal(string(got), err, calls)
+				}
+			} else {
+				want := 1
+				if mode == "truncated" {
+					want = 3
+				}
+				if err == nil || calls != want || len(got) != 2 {
+					t.Fatal(string(got), err, calls)
+				}
+			}
+		})
+	}
+}

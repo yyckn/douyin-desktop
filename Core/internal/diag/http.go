@@ -53,3 +53,9 @@ func Media(source string, client *http.Client, req *http.Request) (*http.Respons
 	}
 	return resp, err
 }
+
+func Stream(event string, offset, total int64) {
+	if enabled {
+		fmt.Fprintf(os.Stderr, "dylog stream %s %d %d\n", event, offset, total)
+	}
+}

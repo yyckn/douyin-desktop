@@ -106,6 +106,7 @@ type prefixReader struct {
 	ctx     context.Context
 	address string
 	offset  int64
+	retries int
 	tail    io.ReadCloser
 	flush   func()
 }
@@ -146,11 +147,43 @@ func (r *prefixReader) Read(b []byte) (int, error) {
 	}
 	if r.buffer != nil && r.tail == nil {
 		n, err := r.buffer.read(r.ctx, r.offset, b)
+		if err != nil && r.ctx.Err() == nil {
+			diag.Stream("cache.read_error", r.offset, r.total)
+		}
 		if n > 0 || err != nil {
 			r.offset += int64(n)
 			return n, err
 		}
 	}
+	for {
+		n, err := r.readTail(b)
+		if err == nil || r.offset >= r.total || r.ctx.Err() != nil {
+			return n, err
+		}
+		r.closeTail()
+		diag.Stream("media.interrupted", r.offset, r.total)
+		if r.retries >= 2 || errors.Is(err, errMediaChanged) {
+			if err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
+			return n, err
+		}
+		r.retries++
+		diag.Stream("media.resume", r.offset, r.total)
+		if n > 0 {
+			return n, nil
+		}
+		select {
+		case <-r.ctx.Done():
+			return 0, r.ctx.Err()
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+}
+
+var errMediaChanged = errors.New("视频内容已变化")
+
+func (r *prefixReader) readTail(b []byte) (int, error) {
 	if r.tail == nil {
 		if r.flush != nil {
 			r.flush()
@@ -160,9 +193,11 @@ func (r *prefixReader) Read(b []byte) (int, error) {
 			return 0, err
 		}
 		expected := fmt.Sprintf("bytes %d-%d/%d", r.offset, r.total-1, r.total)
-		if resp.StatusCode != 206 || resp.Header.Get("Content-Range") != expected {
+		if resp.StatusCode != 206 || resp.Header.Get("Content-Range") != expected ||
+			resp.ContentLength >= 0 && resp.ContentLength != r.total-r.offset ||
+			r.etag != "" && resp.Header.Get("ETag") != "" && r.etag != resp.Header.Get("ETag") {
 			resp.Body.Close()
-			return 0, errors.New("视频内容已变化")
+			return 0, errMediaChanged
 		}
 		r.tail = resp.Body
 	}

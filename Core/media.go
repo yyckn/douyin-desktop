@@ -150,6 +150,9 @@ func (p *mediaProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "video/mp4")
 	w.WriteHeader(resp.StatusCode)
 	if r.Method == "GET" {
-		_, _ = io.Copy(w, resp.Body)
+		n, err := io.Copy(w, resp.Body)
+		if r.Context().Err() == nil && (err != nil || resp.ContentLength >= 0 && n != resp.ContentLength) {
+			diag.Stream("media.interrupted", n, resp.ContentLength)
+		}
 	}
 }

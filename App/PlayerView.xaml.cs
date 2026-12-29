@@ -146,6 +146,8 @@ public sealed partial class PlayerView : UserControl
         smartLabel = decodedLabel = null;
         remaining.Clear();
         photo = -1;
+        earlyEnds = 0;
+        recoveryPoint = 0;
         replayTrack = quality = 0;
         duration = position = watchTime = resumeAt = 0;
         bufferStart = 0;
@@ -206,6 +208,8 @@ public sealed partial class PlayerView : UserControl
     private void SetDefinition(int index)
     {
         if ((uint)index >= definitions.Count) return;
+        earlyEnds=0;
+        recoveryPoint=0;
         quality = index;
         if (LiveNow) mpvSelected=UseMpv && MpvBridge.Available;
         failed = false;
@@ -318,7 +322,7 @@ public sealed partial class PlayerView : UserControl
                     }
                 }
                 UpdateResolutionLabel();
-                if (!LiveNow && !Album && current is {Local:false,ReplayAudioURLs.Length:0} && !uri.IsFile)
+                if (earlyEnds<2 && !LiveNow && !Album && current is {Local:false,ReplayAudioURLs.Length:0} && !uri.IsFile)
                 {
                     _=OpenBuffered(uri,preferHls);
                     return;
@@ -339,6 +343,11 @@ public sealed partial class PlayerView : UserControl
                 return;
             }
             catch (Exception ex) { PlaybackDiagnostic($"source_error type={DiagnosticsLog.Outcome(ex)}"); ReleasePlayer(); }
+        }
+        if (earlyEnds>0 && current!=null && !LiveNow && !Album)
+        {
+            _=RecoverEarlyEnd(current);
+            return;
         }
         if (FallbackFromUhd()) return;
         if (Album) return; // A silent photo carousel is still usable.
@@ -512,8 +521,93 @@ public sealed partial class PlayerView : UserControl
         if (player != sender) return;
         if (Album) RestartMusic();
         else if (LiveNow) OpenNext();
-        else Finish();
+        else EndOfVideo(sender.PlaybackSession.Position.TotalSeconds);
     });
+
+    private int earlyEnds;
+    private double recoveryPoint;
+
+    private void EndOfVideo(double sample)
+    {
+        if (current == null) return;
+        // Some engines reset the last sample to zero before notifying us.
+        double last = double.IsFinite(sample) ? Math.Max(position, sample) : position;
+        double expected = duration > 0 ? duration : current.Duration / Nanoseconds;
+        PlaybackDiagnostic($"eof engine={(mpvSelected?"libmpv":"windows")} last_ms={(long)(last*1000)} duration_ms={(long)(expected*1000)} metadata_ms={current.Duration/1000000}");
+        double tolerance = Math.Clamp(expected * .03, .35, 1.5);
+        if (!current.Local && !current.ID.StartsWith("replay:") && current.ReplayAudioURLs.Length==0 && expected>0 && last+tolerance<expected)
+        {
+            recoveryPoint=Math.Max(recoveryPoint,last);
+            PlaybackDiagnostic($"early_eof recovery={earlyEnds+1}");
+            _=RecoverEarlyEnd(current);
+            return;
+        }
+        earlyEnds=0;
+        recoveryPoint=0;
+        Finish();
+    }
+
+    private async Task RecoverEarlyEnd(Video video)
+    {
+        string? prior=activeAddress;
+        string name=definitions[quality].Name;
+        static bool Remote(string url) => Uri.TryCreate(url,UriKind.Absolute,out var u)
+            && !u.IsLoopback && u.Scheme is "https" or "http";
+        var urls=definitions[quality].Urls.Where(Remote).Distinct().ToList();
+        if (prior!=null && Remote(prior) && !urls.Contains(prior)) urls.Insert(0,prior);
+        int step=++earlyEnds;
+        if(step==1 && urls.Count>1)
+        {
+            // A loopback address represents the first prefetched CDN.
+            int index=urls.IndexOf(prior ?? "");
+            int next=(Math.Max(0,index)+1)%urls.Count;
+            (urls[0],urls[next])=(urls[next],urls[0]);
+        }
+        if(step==3)
+        {
+            ReleasePlayer();
+            ready=false;
+            Spinner.IsActive=true;
+            int generation=bufferGeneration;
+            try
+            {
+                using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                var fresh=await Api.Call<Video>("Video",new {id=video.ID,refresh=true},timeout.Token,playbackTrace);
+                if(generation!=bufferGeneration || current!=video)return;
+                if(fresh.ID==video.ID)
+                {
+                    var updated=fresh.Qualities.Where(q=>q.Name==name)
+                        .SelectMany(q=>q.BackupURLs.Prepend(q.URL))
+                        .Concat(fresh.PlayBackupURLs.Prepend(fresh.PlayURL)).Where(Remote).Distinct().ToList();
+                    if(updated.Count>0) urls=updated;
+                }
+            }
+            catch(Exception ex)
+            {
+                if(generation!=bufferGeneration || current!=video)return;
+                PlaybackDiagnostic($"refresh_failed type={DiagnosticsLog.Outcome(ex)}");
+            }
+        }
+        if(urls.Count==0 || step>4 || (step==4 && !mpvSelected))
+        {
+            PlaybackDiagnostic("recover result=exhausted");
+            ReleasePlayer();
+            ready=false;
+            failed=true;
+            Spinner.IsActive=false;
+            FailureText.Text="视频传输提前结束，无法恢复播放，请刷新播放地址。";
+            Failure.Visibility=Visibility.Visible;
+            SyncMediaControls();
+            ShowChrome();
+            return;
+        }
+        if(step==4) mpvSelected=false;
+        position=resumeAt=Math.Max(0,recoveryPoint-.25);
+        PlaybackDiagnostic($"recover step={step} engine={(mpvSelected?"libmpv":"windows")} bypass_cache={step>=2}");
+        remaining.Clear();
+        foreach(var url in urls.Take(3)) remaining.Enqueue(url);
+        OpenNext();
+    }
 
     private void Finish()
     {
@@ -526,6 +620,7 @@ public sealed partial class PlayerView : UserControl
         }
         else
         {
+            PlaybackDiagnostic("loop");
             Seek(0, Album ? 1 : 0);
             Pause(false);
         }
@@ -645,6 +740,11 @@ public sealed partial class PlayerView : UserControl
                 bufferingSince=0;
             }
         }
+        if(earlyEnds>0 && recoveryPoint>0 && position>recoveryPoint+3)
+        {
+            PlaybackDiagnostic("recover result=progress");
+            recoveryPoint=0;
+        }
         if (!dragging) Progress();
         watchTime += delta;
         if (!watched && watchTime >= 2)
@@ -682,6 +782,8 @@ public sealed partial class PlayerView : UserControl
     {
         ResetClockWatch();
         if (LiveNow || current == null || !double.IsFinite(seconds)) return;
+        if (!Album) PlaybackDiagnostic($"seek target_ms={(long)(seconds*1000)}");
+        recoveryPoint=0;
         position = Math.Clamp(seconds, 0, Math.Max(0, duration - .001));
         if (Album) ShowPhoto((int)(position / PhotoSeconds), photoDirection);
         else if (ready && mpv!=0)

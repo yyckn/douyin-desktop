@@ -19,6 +19,12 @@ internal static class DiagnosticsLog
     internal static void Worker(string? line)
     {
         if (line is not {Length: < 120} || !line.StartsWith("dylog ",StringComparison.Ordinal)) return;
+        if(line.StartsWith("dylog stream ",StringComparison.Ordinal))
+        {
+            var stream=Regex.Match(line,@"\Adylog stream (cache\.incomplete|cache\.read_error|media\.interrupted|media\.resume) (\d{1,19}) (-?\d{1,19})\z");
+            if(stream.Success) Log($"{stream.Groups[1]} bytes={stream.Groups[2]} expected={stream.Groups[3]}");
+            return;
+        }
         var match=WorkerLine.Match(line);
         if (!match.Success) return;
         var g=match.Groups;

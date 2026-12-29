@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"douyin/internal/diag"
 )
 
 // One sequential CDN reader per active rendition. Players read the same file
@@ -108,6 +110,11 @@ func (p *mediaProxy) clearBuffers() {
 
 func (b *vodBuffer) fill(p *mediaProxy, address string, prefix *videoPrefix) {
 	defer close(b.done)
+	defer func() {
+		if b.ctx.Err() == nil && b.meta != nil && b.written.Load() < b.meta.total {
+			diag.Stream("cache.incomplete", b.written.Load(), b.meta.total)
+		}
+	}()
 	if prefix != nil {
 		b.meta = prefix
 		close(b.ready)
@@ -131,6 +138,9 @@ func (b *vodBuffer) fill(p *mediaProxy, address string, prefix *videoPrefix) {
 				return
 			case <-time.After(250 * time.Millisecond):
 			}
+		}
+		if tries > 0 && b.meta != nil {
+			diag.Stream("media.resume", b.written.Load(), b.meta.total)
 		}
 		if !b.fetch(p, address) {
 			return
@@ -170,6 +180,9 @@ func (b *vodBuffer) fetch(p *mediaProxy, address string) bool {
 	} else if resp.StatusCode != http.StatusOK || offset != 0 {
 		return false
 	}
+	if resp.ContentLength >= 0 && resp.ContentLength != total-offset || etag != "" && resp.Header.Get("ETag") != "" && resp.Header.Get("ETag") != etag {
+		return false
+	}
 	if total <= 0 || (b.meta != nil && total != b.meta.total) {
 		return false
 	}
@@ -197,6 +210,9 @@ func (b *vodBuffer) fetch(p *mediaProxy, address string) bool {
 			offset += int64(n)
 		}
 		if err != nil {
+			if offset < total && b.ctx.Err() == nil {
+				diag.Stream("media.interrupted", offset, total)
+			}
 			return true
 		}
 	}
