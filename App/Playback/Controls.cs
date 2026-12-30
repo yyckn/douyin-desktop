@@ -21,7 +21,8 @@ public sealed partial class PlayerView
     private sealed record Preferences(int Mode, double Rate, double Volume, bool Auto, bool Bullet, bool Mute, int Area=1, int Alpha=100, int Size=15, int Motion=2, bool Sync=true, double Alternate=1.5, string? BulletFont=null);
     private int mode;
     private bool clean, systemFull, hasOverlay, hovering, prepped, editingSearch;
-    private const int ChromeHideDelayMs = 1500;
+    private bool miniMode;
+    private int ChromeHideDelayMs => miniMode ? 1000 : 1500;
     private long chromeUntil, hintUntil, saveAt, tapAt, spaceAt, boostAt, lastWheel;
     private int wheelDelta;
     private bool hasPrevious, hasNext = true;
@@ -152,10 +153,11 @@ public sealed partial class PlayerView
         PhotoBadge.Margin = new(14, 14 + header, 14, 14);
         TopNotices.Margin = new(0, 20 + Math.Max(header, mini ? 30 : 0), 0, 0);
         PositionNotices();
-        if (clean == windowFull && systemFull == fullScreen && hasOverlay == overlay) return;
+        if (clean == windowFull && systemFull == fullScreen && hasOverlay == overlay && miniMode == mini) return;
         clean = windowFull;
         systemFull = fullScreen;
         hasOverlay = overlay;
+        miniMode = mini;
         PhotoBar.Margin = hasOverlay ? new(12,0,96,0) : new(12,0,12,0);
         hovering = editingSearch = false;
         ShowChrome();
