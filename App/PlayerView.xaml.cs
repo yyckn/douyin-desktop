@@ -322,7 +322,7 @@ public sealed partial class PlayerView : UserControl
                     }
                 }
                 UpdateResolutionLabel();
-                if (earlyEnds<2 && !LiveNow && !Album && current is {Local:false,ReplayAudioURLs.Length:0} && !uri.IsFile)
+                if (earlyEnds==0 && !LiveNow && !Album && current is {Local:false,ReplayAudioURLs.Length:0} && !uri.IsFile)
                 {
                     _=OpenBuffered(uri,preferHls);
                     return;
@@ -556,14 +556,7 @@ public sealed partial class PlayerView : UserControl
         var urls=definitions[quality].Urls.Where(Remote).Distinct().ToList();
         if (prior!=null && Remote(prior) && !urls.Contains(prior)) urls.Insert(0,prior);
         int step=++earlyEnds;
-        if(step==1 && urls.Count>1)
-        {
-            // A loopback address represents the first prefetched CDN.
-            int index=urls.IndexOf(prior ?? "");
-            int next=(Math.Max(0,index)+1)%urls.Count;
-            (urls[0],urls[next])=(urls[next],urls[0]);
-        }
-        if(step==3)
+        if(step==2)
         {
             ReleasePlayer();
             ready=false;
@@ -576,10 +569,19 @@ public sealed partial class PlayerView : UserControl
                 if(generation!=bufferGeneration || current!=video)return;
                 if(fresh.ID==video.ID)
                 {
+                    for(int i=1;i<definitions.Count;i++)
+                    {
+                        var q=fresh.Qualities.FirstOrDefault(item=>item.Name==definitions[i].Name && Remote(item.URL));
+                        if(q!=null) definitions[i]=(q.Name,[q.URL,..q.BackupURLs]);
+                    }
                     var updated=fresh.Qualities.Where(q=>q.Name==name)
                         .SelectMany(q=>q.BackupURLs.Prepend(q.URL))
                         .Concat(fresh.PlayBackupURLs.Prepend(fresh.PlayURL)).Where(Remote).Distinct().ToList();
-                    if(updated.Count>0) urls=updated;
+                    if(updated.Count>0)
+                    {
+                        urls=updated;
+                        definitions[quality]=(name,updated.ToArray());
+                    }
                 }
             }
             catch(Exception ex)
@@ -588,6 +590,21 @@ public sealed partial class PlayerView : UserControl
                 PlaybackDiagnostic($"refresh_failed type={DiagnosticsLog.Outcome(ex)}");
             }
         }
+        if(step==3)
+        {
+            int rank=Resolution.Rank(quality==0 ? smartLabel ?? "" : name);
+            int lower=definitions.FindIndex(1,d=>Resolution.Rank(d.Name) is >0 and var candidate &&
+                candidate<rank && d.Urls.Any(Remote));
+            if(lower>0)
+            {
+                quality=lower;
+                selectedResolution=definitions[quality].Name;
+                urls=definitions[quality].Urls.Where(Remote).Distinct().ToList();
+                PlaybackDiagnostic($"quality_fallback target_index={quality}");
+                Hint($"当前线路不可用，已切换至{selectedResolution}");
+            }
+            else step=++earlyEnds;
+        }
         if(urls.Count==0 || step>4 || (step==4 && !mpvSelected))
         {
             PlaybackDiagnostic("recover result=exhausted");
@@ -595,15 +612,20 @@ public sealed partial class PlayerView : UserControl
             ready=false;
             failed=true;
             Spinner.IsActive=false;
-            FailureText.Text="视频传输提前结束，无法恢复播放，请刷新播放地址。";
+            FailureText.Text="视频加载失败，请重试。";
             Failure.Visibility=Visibility.Visible;
             SyncMediaControls();
             ShowChrome();
             return;
         }
-        if(step==4) mpvSelected=false;
+        if(step==4)
+        {
+            mpvSelected=false;
+            PlaybackDiagnostic("fallback from=libmpv to=windows reason=sources_exhausted");
+            Hint("已切换至兼容播放模式");
+        }
         position=resumeAt=Math.Max(0,recoveryPoint-.25);
-        PlaybackDiagnostic($"recover step={step} engine={(mpvSelected?"libmpv":"windows")} bypass_cache={step>=2}");
+        PlaybackDiagnostic($"recover step={step} engine={(mpvSelected?"libmpv":"windows")} bypass_cache=True");
         remaining.Clear();
         foreach(var url in urls.Take(3)) remaining.Enqueue(url);
         OpenNext();

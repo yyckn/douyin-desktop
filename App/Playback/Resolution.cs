@@ -18,7 +18,7 @@ internal static class Resolution
         return shortEdge switch { >=1080=>"1080P", >=720=>"720P", >=540=>"540P", _=>$"{shortEdge}P" };
     }
 
-    static int Rank(string name)
+    internal static int Rank(string name)
     {
         var label = name.ToUpperInvariant();
         if (label.IndexOf('P') is > 0 and var p && int.TryParse(label.AsSpan(0,p),out int pixels))

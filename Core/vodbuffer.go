@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -128,11 +129,14 @@ func (b *vodBuffer) fill(p *mediaProxy, address string, prefix *videoPrefix) {
 			}
 		}()
 	}
-	for tries := 0; tries < 3 && b.ctx.Err() == nil; tries++ {
+	// A CDN can cap a valid 206 reply before the requested end. Keep
+	// advancing on complete segments, but bound retries and tiny responses.
+	full := false
+	for tries, parts := 0, 0; tries < 3 && parts < 512 && b.ctx.Err() == nil; parts++ {
 		if b.meta != nil && b.written.Load() >= b.meta.total {
 			return
 		}
-		if tries > 0 {
+		if tries > 0 && !full {
 			select {
 			case <-b.ctx.Done():
 				return
@@ -142,9 +146,25 @@ func (b *vodBuffer) fill(p *mediaProxy, address string, prefix *videoPrefix) {
 		if tries > 0 && b.meta != nil {
 			diag.Stream("media.resume", b.written.Load(), b.meta.total)
 		}
-		if !b.fetch(p, address) {
+		before := b.written.Load()
+		more := b.fetch(p, address, full)
+		if b.ctx.Err() != nil || b.meta != nil && b.written.Load() >= b.meta.total {
 			return
 		}
+		if more && b.written.Load() > before && !full {
+			continue
+		}
+		if full {
+			return
+		}
+		if b.written.Load() <= prefixBytes {
+			// A failed range must not leave the player with only the warm prefix.
+			full = true
+			if b.meta != nil {
+				diag.Stream("media.full_retry", b.written.Load(), b.meta.total)
+			}
+		}
+		tries++
 	}
 }
 
@@ -157,7 +177,7 @@ func (b *vodBuffer) append(data []byte) bool {
 	return true
 }
 
-func (b *vodBuffer) fetch(p *mediaProxy, address string) bool {
+func (b *vodBuffer) fetch(p *mediaProxy, address string, full bool) bool {
 	offset := b.written.Load()
 	end, etag := int64(-1), ""
 	if b.meta != nil {
@@ -166,24 +186,38 @@ func (b *vodBuffer) fetch(p *mediaProxy, address string) bool {
 	}
 	ctx, cancel := context.WithCancel(b.ctx)
 	defer cancel()
-	resp, err := p.videoRange(ctx, address, offset, end, etag)
+	var resp *http.Response
+	var err error
+	if full {
+		req, e := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+		if e != nil {
+			return false
+		}
+		mediaHeaders(req)
+		resp, err = diag.Media("media", p.client, req)
+	} else {
+		resp, err = p.videoRange(ctx, address, offset, end, etag)
+	}
 	if err != nil {
 		return true
 	}
 	defer resp.Body.Close()
 	total := resp.ContentLength
+	start, last := int64(0), total-1
 	if resp.StatusCode == http.StatusPartialContent {
-		var start, last int64
-		if n, err := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &start, &last, &total); err != nil || n != 3 || start != offset || last != total-1 {
+		if n, e := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &start, &last, &total); e != nil || n != 3 || start != offset || last < start || last >= total || full {
+			diag.Stream("cache.range_invalid", offset, total)
 			return false
 		}
-	} else if resp.StatusCode != http.StatusOK || offset != 0 {
+		if etag != "" && resp.Header.Get("ETag") != "" && resp.Header.Get("ETag") != etag {
+			diag.Stream("cache.tag_changed", offset, total)
+			return false
+		}
+	} else if resp.StatusCode != http.StatusOK {
 		return false
 	}
-	if resp.ContentLength >= 0 && resp.ContentLength != total-offset || etag != "" && resp.Header.Get("ETag") != "" && resp.Header.Get("ETag") != etag {
-		return false
-	}
-	if total <= 0 || (b.meta != nil && total != b.meta.total) {
+	if total <= 0 || b.meta != nil && total != b.meta.total || resp.ContentLength >= 0 && resp.ContentLength != last-start+1 {
+		diag.Stream("cache.size_invalid", offset, total)
 		return false
 	}
 	if b.meta == nil {
@@ -197,8 +231,27 @@ func (b *vodBuffer) fetch(p *mediaProxy, address string) bool {
 	timer := time.AfterFunc(6*time.Second, cancel)
 	defer timer.Stop()
 	buf := make([]byte, 128<<10)
-	for b.ctx.Err() == nil && offset < total {
-		n, err := resp.Body.Read(buf[:min(int64(len(buf)), total-offset)])
+	// If-Range may return 200. Never splice different objects together.
+	if start == 0 && offset > 0 {
+		if offset > prefixBytes {
+			return false
+		}
+		old := make([]byte, len(buf))
+		for pos := int64(0); pos < offset; {
+			size := min(offset-pos, int64(len(buf)))
+			if _, err := io.ReadFull(resp.Body, buf[:size]); err != nil {
+				return false
+			}
+			if _, err := b.file.ReadAt(old[:size], pos); err != nil || !bytes.Equal(old[:size], buf[:size]) {
+				diag.Stream("cache.prefix_changed", offset, total)
+				return false
+			}
+			pos += size
+			timer.Reset(6 * time.Second)
+		}
+	}
+	for b.ctx.Err() == nil && offset <= last {
+		n, err := resp.Body.Read(buf[:min(int64(len(buf)), last+1-offset)])
 		if n > 0 {
 			timer.Reset(6 * time.Second)
 			if offset>>24 != (offset+int64(n))>>24 && !bufferSpaceAvailable(b.file) {
@@ -210,13 +263,14 @@ func (b *vodBuffer) fetch(p *mediaProxy, address string) bool {
 			offset += int64(n)
 		}
 		if err != nil {
-			if offset < total && b.ctx.Err() == nil {
+			if offset <= last && b.ctx.Err() == nil {
 				diag.Stream("media.interrupted", offset, total)
+				return false
 			}
 			return true
 		}
 	}
-	return false
+	return offset == last+1
 }
 
 // A distant seek (including a tail metadata probe) must not wait for the

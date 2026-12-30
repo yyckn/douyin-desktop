@@ -174,6 +174,21 @@ public sealed partial class PlayerView
 
     private void FallbackMpv(int code)
     {
+        // Source failures are not decoder failures. Keep mpv while trying
+        // a direct stream, alternate CDNs, fresh addresses and lower quality.
+        if (current is { Local:false, ReplayAudioURLs.Length:0 } video && !Album && !LiveNow &&
+            !video.ID.StartsWith("replay:") && (code is -13 or -17 || code==-106 && bufferingSince!=0))
+        {
+            PlaybackDiagnostic($"source_failed engine=libmpv code={code} stage={earlyEnds}");
+            recoveryPoint=Math.Max(recoveryPoint,position);
+            if(earlyEnds>0 && remaining.Count>0)
+            {
+                resumeAt=Math.Max(0,recoveryPoint-.25);
+                OpenNext();
+            }
+            else _=RecoverEarlyEnd(video);
+            return;
+        }
         bool retryHls=LiveNow && mpvLiveFlv;
         PlaybackDiagnostic($"fallback from=libmpv to={(retryHls?"libmpv_hls":"windows")} code={code}");
         mpvSelected=retryHls;
@@ -185,7 +200,7 @@ public sealed partial class PlayerView
             remaining.Enqueue(activeAddress);
             foreach(var url in rest) remaining.Enqueue(url);
         }
-        if (!retryHls) Hint("libmpv 播放异常，本条已切换到 Windows 原生引擎");
+        if (!retryHls) Hint("已切换至兼容播放模式");
         OpenNext(preferHls:retryHls);
     }
 

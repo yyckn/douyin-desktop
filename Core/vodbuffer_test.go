@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -188,6 +189,83 @@ func TestTailRecovery(t *testing.T) {
 				if err == nil || calls != want || len(got) != 2 {
 					t.Fatal(string(got), err, calls)
 				}
+			}
+		})
+	}
+}
+
+func TestWarmPrefixBoundary(t *testing.T) {
+	data := bytes.Repeat([]byte("0123456789"), 200000)
+	for _, mode := range []string{"denied", "ignored", "capped", "changed", "tag", "cancelled"} {
+		t.Run(mode, func(t *testing.T) {
+			var calls atomic.Int32
+			p := &mediaProxy{host: "127.0.0.1:15000", routes: map[string]string{}}
+			p.client = &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+				call := calls.Add(1)
+				w := httptest.NewRecorder()
+				w.Header().Set("ETag", strconv.Quote("v1"))
+				if call == 2 {
+					switch mode {
+					case "denied", "changed", "cancelled":
+						w.WriteHeader(403)
+						return w.Result(), nil
+					case "ignored":
+						req.Header.Del("Range")
+					case "tag":
+						w.Header().Set("ETag", strconv.Quote("v2"))
+						req.Header.Del("If-Range")
+					case "capped":
+						req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", prefixBytes, prefixBytes+65535))
+					}
+				}
+				if call == 3 && mode != "capped" {
+					if req.Header.Get("Range") != "" || req.Header.Get("If-Range") != "" {
+						t.Error("expected unconditional GET")
+					}
+					if mode == "changed" {
+						bad := bytes.Clone(data)
+						bad[prefixBytes-1]++
+						w.Write(bad)
+						return w.Result(), nil
+					}
+					if mode == "cancelled" {
+						<-req.Context().Done()
+						return nil, req.Context().Err()
+					}
+				}
+				http.ServeContent(w, req, "x.mp4", time.Time{}, bytes.NewReader(data))
+				return w.Result(), nil
+			})}
+			local, e := p.prefetch(t.Context(), "https://cdn.douyinvod.com/x.mp4")
+			if e != nil {
+				t.Fatal(e)
+			}
+			route, e := p.startBuffer(local)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer p.bufferStatus(route, true)
+			b := p.buffers[strings.TrimPrefix(route, "http://"+p.host)]
+			if mode == "cancelled" {
+				time.AfterFunc(400*time.Millisecond, b.cancel)
+			}
+			select {
+			case <-b.done:
+			case <-time.After(4 * time.Second):
+				t.Fatal("timeout")
+			}
+			if mode == "changed" || mode == "cancelled" {
+				if b.written.Load() != prefixBytes {
+					t.Fatal("unsafe splice")
+				}
+				return
+			}
+			got := make([]byte, len(data))
+			if _, err := b.file.ReadAt(got, 0); err != nil || !bytes.Equal(data, got) || p.bufferStatus(route, false) != 1 {
+				t.Fatal("corrupt or incomplete data", err)
+			}
+			if calls.Load() > 3 {
+				t.Fatal("excessive retries")
 			}
 		})
 	}
