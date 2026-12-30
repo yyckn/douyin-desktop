@@ -76,6 +76,7 @@ public sealed partial class MainWindow
     void PrepareFeed()
     {
         var wanted = new List<string>(2);
+        PrimeComments();
         var next=PlanUpcoming();
         if (selected >= 0 && current != null)
         {

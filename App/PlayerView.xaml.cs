@@ -34,7 +34,8 @@ public sealed partial class PlayerView : UserControl
     public bool DanmakuEnabled { get; private set; }
     internal bool LoudnessBalance { get; set; } = true;
     public bool IsPlaying => current != null && !paused && !failed;
-    internal bool CanPreload => watchTime>=.35 && !failed && (Album || ready && bufferingSince==0);
+    internal bool OpeningBuffered => watchTime>0 && !failed && (Album || ready && firstPlaying && bufferingSince==0);
+    internal bool CanPreload => watchTime>=.35 && OpeningBuffered;
     public double PositionSeconds => position;
     internal double DurationSeconds => duration;
 
@@ -770,8 +771,11 @@ public sealed partial class PlayerView : UserControl
         }
         if (!dragging) Progress();
         if (!Album && !ready) return;
+        // Tick reaches this point only after startup buffering has ended.
+        bool opening=watchTime==0;
         bool warming=CanPreload;
         watchTime += delta;
+        if (opening && OpeningBuffered) Command?.Invoke("warmComments");
         if (!warming && CanPreload) Command?.Invoke("warmNext");
         if (!recordedLocally && watchTime>=1)
         {

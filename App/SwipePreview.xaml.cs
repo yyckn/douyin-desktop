@@ -204,6 +204,8 @@ public sealed partial class SwipePreview : UserControl
         Visibility=Visibility.Collapsed;
         Item=null;
         Poster=null;
+        Thread.Items.Clear();
+        Thread.Header=Thread.Footer=null;
         PreviewPlayer?.ClearPreview();
         RailPicture.ProfilePicture=SideAvatar.ProfilePicture=null;
         Description.Blocks.Clear();

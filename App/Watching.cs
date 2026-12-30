@@ -145,7 +145,9 @@ public sealed partial class MainWindow
         else if (current is { Live:null, Local:false }) videoCommentsOpen = discussion != null;
         bool reopen = resumePoint == null ? ShouldOpenThread(v) : resumePoint.Tab >= 0 && !mini;
         var incoming=TakeUpcoming(v);
-        StopWatching();
+        bool carry=swipeRequestedAt.HasValue && reopen && sideTab==0;
+        if(carry) AdvanceComments(v,index);
+        StopWatching(carry);
         playingWarmup=incoming;
         livePreviewOnly=v.Live!=null && (guest ?? FeedLive(index));
         videoToken = new();
@@ -302,7 +304,7 @@ public sealed partial class MainWindow
         if (swipeTracking) PrepareSwipePages();
     }
 
-    void StopWatching()
+    void StopWatching(bool carryComments=false)
     {
         if (current is {Live:null} v && player != null && prefs.Resume)
         {
@@ -323,7 +325,13 @@ public sealed partial class MainWindow
         sideLists.Clear();
         sidePages.Clear();
         ResetSwipe();
-        EndThread();
+        if (!carryComments)
+        {
+            activeComments?.Dispose();
+            activeComments=null;
+            commentDirection=1;
+        }
+        EndThread(carryComments:carryComments);
         player?.Stop();
         if(playbackBlur!=null) playbackBlur.Source=null;
         current=null;
@@ -878,6 +886,7 @@ public sealed partial class MainWindow
             if (current is not { } v || authActive) return;
             switch(action)
             {
+                case "warmComments": PrimeComments(); break;
                 case "warmNext": PrepareFeed(); break;
                 case "orderChanged": UpdateNavigationButtons(); WarmNeighbors(); break;
                 case "prev": Run(()=>Step(-1)); break;

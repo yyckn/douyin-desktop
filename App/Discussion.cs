@@ -165,7 +165,7 @@ public sealed partial class MainWindow
         motion.Begin();
     }
 
-    void EndThread(bool animate=false)
+    void EndThread(bool animate=false,bool carryComments=false)
     {
         StopRoster();
         var from = Aside.ActualWidth;
@@ -173,7 +173,7 @@ public sealed partial class MainWindow
         discussion?.Cancel();
         discussion?.Dispose();
         discussion = null;
-        upcoming?.CancelComments();
+        if (!carryComments) DropCommentLeads();
         pendingReplyLoads = 0;
         UpdateCommentProgress();
         if (Aside.Visibility == Visibility.Collapsed) return;
@@ -278,32 +278,35 @@ public sealed partial class MainWindow
         if (commentLoading || !commentHasMore) return;
         ct.ThrowIfCancellationRequested();
         commentLoading=true;
-        UpdateCommentProgress();
+        if(commentPage>0 && activeComments!=null)activeComments.CanReturn=false;
         try
         {
             var start=Environment.TickCount64;
             DiagnosticsLog.Log($"comments.begin play={playbackId} page={commentPage}");
             var pending=ReadSidePage<Comment[]>("Comments", new { v.ID, page = commentPage }, ct,
-                commentPage==0 ? playingWarmup?.Comments : null);
+                commentPage==0 && activeComments?.ID==v.ID ? activeComments.Rows : null);
+            if (!pending.IsCompleted) UpdateCommentProgress();
             if (commentPage == 0) _ = LoadSmiles(CancellationToken.None);
             var list=await pending;
-            if (!ct.IsCancellationRequested && commentPage==0 && playingWarmup!=null)
-                playingWarmup.Comments=null;
             var received=Environment.TickCount64;
             ct.ThrowIfCancellationRequested();
+            if (commentPage==0 && (activeComments==null || !activeComments.Rows.IsCompletedSuccessfully))
+            {
+                activeComments?.Dispose();
+                activeComments=new FirstComments(v.ID) {Rows=Task.FromResult(list)};
+            }
             commentPage++;
             int added = 0;
             foreach (var c in list)
             {
                 if (!commentIds.Add(c.ID)) continue;
-                Thread.Items.Add(CommentSlot(c, ct));
+                Thread.Items.Add(CommentSlot(c, ct, images:commentPage==1 ? activeComments : null, eager:commentPage==1 && added<2));
                 added++;
             }
             commentHasMore = added > 0 && list.Length > 0;
             Thread.Footer = commentHasMore ? null :
                 new TextBlock { Text = Thread.Items.Count == 0 ? "还没有评论" : "已显示全部评论", Opacity = .68, Margin = new(6) };
             DiagnosticsLog.Log($"comments.added play={playbackId} page={commentPage-1} received={list.Length} added={added} wait_ms={received-start} insert_ms={Environment.TickCount64-received}");
-            WarmSideData();
             DispatcherQueue.TryEnqueue(EnsureCommentsFill);
         }
         catch
@@ -322,19 +325,19 @@ public sealed partial class MainWindow
         }
     }
 
-    // Delay avatar decoding and rich text layout until the ListView realizes a row.
-    ContentControl CommentSlot(Comment c, CancellationToken ct)
+    // Build just the leading rows before the first layout pass; virtualize the rest.
+    ContentControl CommentSlot(Comment c, CancellationToken ct, Video? preview=null, FirstComments? images=null, bool eager=false)
     {
         var slot = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         var replies = new List<Comment>();
         var expanded = false;
         int nextPage = 0;
-        slot.Loaded += (_, _) =>
+        void Materialize()
         {
             if (ct.IsCancellationRequested || slot.Content != null) return;
             var body = new StackPanel { Spacing = 1 };
             slot.Content = body;
-            body.Children.Add(CommentLine(c, ct));
+            body.Children.Add(CommentLine(c, ct,preview,images));
             if (c.Replies <= 0) return;
             var nested = new StackPanel { Spacing = 6, Margin = new(28, 5, 0, 0) };
             var bar = new Grid { Margin = new(34, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
@@ -410,7 +413,9 @@ public sealed partial class MainWindow
             };
             more.Click += (_, _) => Run(LoadReplies);
             RefreshReplies();
-        };
+        }
+        slot.Loaded += (_, _) => Materialize();
+        if(eager) Materialize();
         // Prepending a comment can reattach a slot before its old Unloaded event fires.
         // Release rich text and images only if the row is still off the visual tree.
         slot.Unloaded += (_, _) => slot.DispatcherQueue.TryEnqueue(() =>
@@ -420,7 +425,7 @@ public sealed partial class MainWindow
         return slot;
     }
 
-    Grid CommentLine(Comment c, CancellationToken ct)
+    Grid CommentLine(Comment c, CancellationToken ct,Video? preview=null,FirstComments? images=null)
     {
         bool reply = c.ParentID.Length != 0;
         var grid = new Grid { ColumnSpacing = 8 };
@@ -429,7 +434,7 @@ public sealed partial class MainWindow
         double size = reply ? 24 : 32;
         var avatar = new PersonPicture
         {
-            DisplayName = c.Author, ProfilePicture = Card.Image(c.Avatar, 64),
+            DisplayName = c.Author, ProfilePicture = images==null ? Card.Image(c.Avatar,64) : images.Image(c.Avatar,64),
             VerticalAlignment = VerticalAlignment.Top, Width = size, Height = size
         };
         avatar.Tapped += (_, _) => OpenCommentUser(c.AuthorID);
@@ -447,7 +452,7 @@ public sealed partial class MainWindow
             user.Inlines.Add(new TextRun { Text = label });
             user.Click += (_, _) => OpenCommentUser(id);
             name.Inlines.Add(user);
-            if (id.Length != 0 && id == current?.AuthorID)
+            if (id.Length != 0 && id == (preview ?? current)?.AuthorID)
             {
                 var badge = (Border)((DataTemplate)Application.Current.Resources["CommentAuthorBadge"]).LoadContent();
                 badge.Tapped += (_, _) => OpenCommentUser(id);
@@ -463,14 +468,14 @@ public sealed partial class MainWindow
             Person(c.ReplyTo, c.ReplyToID);
         }
         body.Children.Add(header);
-        if (c.Text.Length > 0) body.Children.Add(CommentText(c, ct));
+        if (c.Text.Length > 0) body.Children.Add(CommentText(c, ct,preview));
         for (int i = 0; i < c.Pics.Length; i++)
         {
             var pic = c.Pics[i];
             var index = i;
             var img = new Image
             {
-                Source = Card.Image(pic.Thumb, 360), Stretch = Stretch.Uniform,
+                Source = images==null ? Card.Image(pic.Thumb,360) : images.Image(pic.Thumb,360), Stretch = Stretch.Uniform,
                 MaxWidth = pic.Sticker ? 80 : 180, MaxHeight = pic.Sticker ? 80 : 160,
                 HorizontalAlignment = HorizontalAlignment.Left
             };
@@ -573,14 +578,15 @@ public sealed partial class MainWindow
         return menu;
     }
 
-    RichTextBlock CommentText(Comment c, CancellationToken ct)
+    RichTextBlock CommentText(Comment c, CancellationToken ct,Video? preview=null)
     {
         var text = new RichTextBlock { IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap };
         text.SelectionFlyout = text.ContextFlyout = CommentSelectionMenu(text, ct);
         var paragraph = new Paragraph();
         text.Blocks.Add(paragraph);
         bool CanSeekTo(int seconds) => !ct.IsCancellationRequested &&
-            current is { Live:null, Album:null } && player != null && seconds < player.DurationSeconds;
+            (preview ?? current) is { Live:null, Album:null } && player != null &&
+            seconds < (preview!=null ? preview.Duration/1e9 : player.DurationSeconds);
 
         void AddText(string value)
         {
@@ -1000,6 +1006,7 @@ public sealed partial class MainWindow
                 {
                     sent.ParentID = replyID;
                     if (target != null) { sent.ReplyTo = target.Author; sent.ReplyToID = target.AuthorID; }
+                    if(activeComments!=null)activeComments.CanReturn=false;
                     commentIds.Add(sent.ID);
                     PrependComment(Thread, sent, ct);
                     DiscussText.Text = Card.Count(++v.Comments);

@@ -195,6 +195,8 @@ public sealed partial class MainWindow
 
     private void PreparePanel(SwipePreview view, Video item, int tab)
     {
+        view.Thread.Items.Clear();
+        view.Thread.Header=view.Thread.Footer=null;
         var panel=view.Aside;
         Microsoft.UI.Xaml.Controls.Grid.SetColumn(panel,bottomDrawer?0:2);
         Microsoft.UI.Xaml.Controls.Grid.SetColumnSpan(panel,bottomDrawer?3:1);
@@ -210,6 +212,11 @@ public sealed partial class MainWindow
         view.AsideBodyFill.Visibility=Show(!bottomDrawer);
         tab=SetPanelContent(view,item,tab);
         view.CommentProgress.Visibility=Show(tab==0 && item.Live==null);
+        if(tab==0 && item.Live==null)
+        {
+            SetCommentHeader(view,item);
+            ShowPreviewComments(view);
+        }
         if(tab==1 && item.Live==null)
         {
             view.SideAvatar.ProfilePicture=Card.Image(item.Avatar,96);
@@ -256,6 +263,8 @@ public sealed partial class MainWindow
 
     private async Task<BitmapImage?> SlideTo(Video next, int direction, CancellationToken token)
     {
+        commentDirection=direction;
+        PrimeComments();
         if (Watch.ActualHeight < 1 || swipeVisual == null && !player!.CanSlide)
             return player!.NeighborCover(next, direction);
         if (swipeVisual == null) StartStrip();

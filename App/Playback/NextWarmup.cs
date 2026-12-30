@@ -8,22 +8,11 @@ public sealed partial class MainWindow
     {
         public readonly string ID=id;
         public readonly CancellationTokenSource Lifetime=new();
-        public CancellationTokenSource? CommentLifetime;
         public Task<Video>? Detail;
-        public Task<Comment[]>? Comments;
         public Task<Danmaku[]>? Bullets;
-        public void CancelComments()
-        {
-            if (CommentLifetime==null || Comments?.IsCompletedSuccessfully==true) return;
-            CommentLifetime.Cancel();
-            CommentLifetime.Dispose();
-            CommentLifetime=null;
-            Comments=null;
-        }
         public void Dispose()
         {
             Lifetime.Cancel();
-            CommentLifetime?.Dispose();
             Lifetime.Dispose();
         }
     }
@@ -78,15 +67,7 @@ public sealed partial class MainWindow
         if ((uint)index>=PlaybackCount || VideoAt(index) is not {} next || next.ID!=plan.ID) return;
         if (plan.Detail?.IsCompletedSuccessfully==true && plan.Detail.Result?.ID==plan.ID)
             next=plan.Detail.Result;
-        // Only warm top-level comments, never reply lists.
         if (next.Live!=null) return;
-        if (plan.Comments==null && discussion!=null && current?.Live==null &&
-            SideTabs.SelectedIndex==0 && commentPage>0)
-        {
-            plan.CommentLifetime=CancellationTokenSource.CreateLinkedTokenSource(plan.Lifetime.Token);
-            plan.Comments=Api.Call<Comment[]>("Comments",new {next.ID,page=0},plan.CommentLifetime.Token);
-            _=ObserveWarmup(plan,plan.Comments,"Comments");
-        }
         if (plan.Bullets==null && next is {Album:null,Live:null,Duration:>0} &&
             (player!.DanmakuEnabled || player.ShowDanmakuHeat))
         {

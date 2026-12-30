@@ -65,6 +65,22 @@ public sealed partial class MainWindow
         return tab;
     }
 
+    void SetCommentHeader(SwipePreview view,Video v)
+    {
+        if (v.CommentSearch.Word is not { Length: > 0 } word)return;
+        var search = new Button
+        {
+            Style = (Style)view.Aside.Resources["DiscussionButton"],
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            ContentTemplate = (DataTemplate)view.Aside.Resources["CommentSearchTemplate"],
+            Content = word
+        };
+        DiscussionHint(search, "大家都在搜：" + word);
+        search.Click += (_, _) => Run(() => Search(word));
+        view.Thread.Header = search;
+    }
+
     void SelectSideTab(int tab)
     {
         if (discussion == null || current is not { } v) return;
@@ -77,8 +93,7 @@ public sealed partial class MainWindow
         }
         tab=SetPanelContent(ActivePage,v,tab);
         if (tab!=1 || v.Live==null) StopRoster();
-        if (tab!=0) upcoming?.CancelComments();
-        else if(commentPage>0) WarmSideData();
+        if (tab!=0) DropCommentLeads();
         UpdateCommentProgress();
         if (v.Live!=null)
         {
@@ -94,22 +109,10 @@ public sealed partial class MainWindow
         {
             if (Thread.Footer == null)
             {
-                if (v.CommentSearch.Word is { Length: > 0 } word)
-                {
-                    var search = new Button
-                    {
-                        Style = (Style)Aside.Resources["DiscussionButton"],
-                        HorizontalAlignment = HorizontalAlignment.Stretch,
-                        HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                        ContentTemplate = (DataTemplate)Aside.Resources["CommentSearchTemplate"],
-                        Content = word
-                    };
-                    DiscussionHint(search, "大家都在搜：" + word);
-                    search.Click += (_, _) => Run(() => Search(word));
-                    Thread.Header = search;
-                }
+                SetCommentHeader(ActivePage,v);
                 Run(() => MoreComments(v, discussion.Token));
             }
+            PrimeComments();
             return;
         }
         var list = tab == 1 ? SideWorks : tab == 2 && v.Mix.ID.Length > 0 ? SideMix : SideRelated;
