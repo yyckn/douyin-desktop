@@ -10,6 +10,13 @@ public sealed class ChatSpark
     public int Days { get; init; }
     public int State { get; init; }
     public string Day { get; init; } = "";
+    // Recheck the wall clock after sleep or clock changes without polling the network.
+    internal static TimeSpan NextDayCheck(DateTimeOffset now)
+    {
+        var remaining = TimeSpan.FromDays(1) - now.ToOffset(TimeSpan.FromHours(8)).TimeOfDay;
+        return remaining > TimeSpan.FromMinutes(1) ? TimeSpan.FromMinutes(1) : remaining + TimeSpan.FromSeconds(1);
+    }
+
     internal static string ChinaDay(DateTimeOffset at) =>
         at.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }
@@ -32,6 +39,8 @@ internal sealed class SparkRules(string folder)
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{owner}\n{chat.Peer.ID}\n{chat.ID}")));
     }
 
+    public bool HasEnabled => Read().Values.Any(rule => rule.Enabled);
+
     public Rule Get(string key) => Read().GetValueOrDefault(key) ?? new();
 
     public void Set(string key, Rule rule)
@@ -43,14 +52,22 @@ internal sealed class SparkRules(string folder)
         _rules = next;
     }
 
-    public bool Due(string key, Conversation chat, string day)
+    internal enum Decision { Disabled, AlreadyAttempted, Unknown, Lit, Recovery, Manual, Due }
+
+    public Decision Evaluate(string key, Conversation chat, string day)
     {
-        if (key.Length == 0 || chat.Group || chat.Spark is not { State: 2 } spark || spark.Day != day) return false;
-        var rule = Get(key);
-        if (!rule.Enabled || string.CompareOrdinal(rule.Attempt, day) >= 0) return false;
+        if (key.Length == 0 || chat.Group || !Get(key).Enabled) return Decision.Disabled;
+        if (string.CompareOrdinal(Get(key).Attempt, day) >= 0) return Decision.AlreadyAttempted;
+        if (chat.Spark is not { } spark || spark.Day != day) return Decision.Unknown;
+        if (spark.State == 1) return Decision.Lit;
+        if (spark.State == 3) return Decision.Recovery;
+        if (spark.State != 2) return Decision.Unknown;
         return chat.Msgs?.Any(m => m.Mine && !m.Tip && m.Time != default && ChatSpark.ChinaDay(m.Time) == day &&
-            m.Text is "[续火花吧]" or "[续火花]" or "[表情] 续火花吧" or "[表情] 续火花" or "[表情] [续火花吧]" or "[表情] [续火花]") != true;
+            m.Text is "[续火花吧]" or "[续火花]" or "[表情] 续火花吧" or "[表情] 续火花" or "[表情] [续火花吧]" or "[表情] [续火花]") == true
+            ? Decision.Manual : Decision.Due;
     }
+
+    public bool Due(string key, Conversation chat, string day) => Evaluate(key, chat, day) == Decision.Due;
 
     // Reserve before handing off to the IM service. A lost acknowledgement must not cause a retry.
     public bool Reserve(string key, Conversation chat, string day)

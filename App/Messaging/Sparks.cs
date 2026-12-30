@@ -8,7 +8,7 @@ public sealed partial class MessagesView
 {
     private readonly SparkRules _sparkRules = new(App.Folder);
     private CancellationTokenSource _sparkAccount = new();
-    private bool _checkingSparks;
+    private bool _checkingSparks, _pendingSparkCheck;
     private long _nextSparkLookup;
     private Pending? _sparkEmoji;
     internal event Action<string>? SparkNotice;
@@ -20,6 +20,42 @@ public sealed partial class MessagesView
         _sparkAccount = new();
         _nextSparkLookup = 0;
         _sparkEmoji = null;
+    }
+
+    // Startup uses the existing inbox/badge sync. The day boundary must also work
+    // when playback has suspended the normal private-message timer.
+    internal async Task WatchSparkDays(string owner, CancellationToken token)
+    {
+        var day = ChatSpark.ChinaDay(DateTimeOffset.UtcNow);
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(ChatSpark.NextDayCheck(DateTimeOffset.UtcNow), token);
+                var now = ChatSpark.ChinaDay(DateTimeOffset.UtcNow);
+                if (now == day) continue;
+                if (_sparkRules.HasEnabled)
+                {
+                    DiagnosticsLog.Log("spark.refresh reason=midnight");
+                    await RefreshSparkInbox(owner, token);
+                }
+                day = now;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (Exception ex) { DiagnosticsLog.Log($"spark.refresh result={DiagnosticsLog.Outcome(ex)}"); }
+        }
+    }
+
+    private async Task RefreshSparkInbox(string owner, CancellationToken token)
+    {
+        while (_busy || _sending || _pinning)
+            await Task.Delay(500, token);
+        token.ThrowIfCancellationRequested();
+        if (owner == "" || owner != _owner || _profile != Api.Profile) return;
+        if (_lifetime != null && !_notifications)
+            await RefreshPage(poll:true);
+        else
+            await CountIncoming(owner, token);
     }
 
     private void AddSparkOption(MenuFlyout menu, Conversation chat, CancellationToken token)
@@ -34,12 +70,15 @@ public sealed partial class MessagesView
             return;
         }
 
-        var item = new ToggleMenuFlyoutItem { Text="自动续火花", IsChecked=rule.Enabled };
+        var item = new ToggleMenuFlyoutItem
+        {
+            Text="自动续火花", IsChecked=rule.Enabled,
+            Icon=new PathIcon { Data=(Microsoft.UI.Xaml.Media.Geometry)Resources["SparkFlame"] }
+        };
         string today = ChatSpark.ChinaDay(DateTimeOffset.UtcNow);
-        ToolTipService.SetToolTip(item, rule.Attempt == today
-            ? rule.Confirmed ? "今天已发送续火花表情，点亮状态以抖音为准" : "今天已尝试发送，请检查会话，不会重复发送"
-            : "应用运行时，今日未点亮会自动发送一次[续火花吧]表情");
-        item.Click += (_, _) =>
+        ToolTipService.SetToolTip(item, SparkStatus(key,chat,today) ??
+            "今日未点亮时自动发送一次续火花表情，找不到表情时发送 [续火花吧] 原文");
+        item.Click += async (_, _) =>
         {
             if (token.IsCancellationRequested || _profile != Api.Profile || key != SparkRules.Key(_owner,chat)) return;
             try
@@ -52,26 +91,66 @@ public sealed partial class MessagesView
                 SparkNotice?.Invoke("保存自动续火花设置失败，设置未更改。");
                 return;
             }
-            SparkNotice?.Invoke(!item.IsChecked ? "已关闭自动续火花" :
-                "已开启自动续火花，应用运行时每天最多发送一次。");
-            // A menu may have been opened on a cached conversation. Recheck it first.
-            if (item.IsChecked) _ = RefreshPage(poll:true);
+            if (!item.IsChecked) { SparkNotice?.Invoke("已关闭自动续火花"); return; }
+            SparkNotice?.Invoke("已开启自动续火花，每天最多一次，找不到表情时发送 [续火花吧] 原文。");
+            var ct = _sparkAccount.Token;
+            try
+            {
+                // Don't send from the cached menu snapshot or drop a toggle during a poll.
+                await RefreshSparkInbox(_owner, ct);
+                if (ct.IsCancellationRequested || token.IsCancellationRequested || !_sparkRules.Get(key).Enabled) return;
+                var latest = _inbox.FirstOrDefault(c => c.ID == chat.ID);
+                if (latest != null && SparkStatus(key,latest,ChatSpark.ChinaDay(DateTimeOffset.UtcNow)) is string status)
+                    SparkNotice?.Invoke(status);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                DiagnosticsLog.Log($"spark.refresh result={DiagnosticsLog.Outcome(ex)}");
+                SparkNotice?.Invoke("暂时无法刷新火花状态，稍后将自动检查。");
+            }
+            catch (Exception) when (ct.IsCancellationRequested) { }
         };
         menu.Items.Add(item);
     }
 
-    // Use the same interactive sticker as the private-message picker. Only use
-    // inline syntax if the official smile catalog actually lists that token.
-    private async Task<Pending?> SparkEmoji(CancellationToken ct)
+    private string? SparkStatus(string key, Conversation chat, string day) =>
+        _sparkRules.Evaluate(key, chat, day) switch
+        {
+            SparkRules.Decision.AlreadyAttempted => _sparkRules.Get(key).Confirmed
+                ? "今天已发送续火花消息，点亮状态以抖音为准。" : "今天已经尝试发送，不会重复发送。",
+            SparkRules.Decision.Manual => "今天已发过续火花消息，不再自动发送。",
+            SparkRules.Decision.Lit => "今天已点亮火花，无需发送。",
+            SparkRules.Decision.Recovery => "火花待重燃，本次不自动发送。",
+            SparkRules.Decision.Unknown => "未获取到今天的火花状态，暂不发送。",
+            _ => null
+        };
+
+    private const string SparkText = "[续火花吧]";
+
+    private async Task<Pending> SparkEmoji(CancellationToken ct)
     {
-        if (Environment.TickCount64 < _nextSparkLookup) return _sparkEmoji;
+        if (_sparkEmoji != null && Environment.TickCount64 < _nextSparkLookup) return _sparkEmoji;
+        Pending? emoji = null;
+        try { emoji = await FindSparkEmoji(ct); }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            DiagnosticsLog.Log($"spark.lookup result={DiagnosticsLog.Outcome(ex)}");
+        }
+        ct.ThrowIfCancellationRequested();
+        // This fallback applies only BEFORE submission, never after a failed acknowledgement.
+        DiagnosticsLog.Log(emoji == null ? "spark.lookup mode=text" :
+            emoji.StickerId.Length > 0 ? "spark.lookup mode=sticker" : "spark.lookup mode=inline");
         _nextSparkLookup = Environment.TickCount64 + 300_000;
-        _sparkEmoji = null;
+        return _sparkEmoji = emoji ?? new Pending(SparkText);
+    }
+
+    private async Task<Pending?> FindSparkEmoji(CancellationToken ct)
+    {
         if (SmileCatalog != null)
         {
             var smiles = await SmileCatalog();
             ct.ThrowIfCancellationRequested();
-            if (smiles.Any(s => s.Name == "[续火花吧]")) return _sparkEmoji = new Pending("[续火花吧]");
+            if (smiles.Any(s => s.Name == SparkText)) return new Pending(SparkText);
         }
         var set = _stickerCache.GetValueOrDefault(1);
         if (set == null || Environment.TickCount64 >= set.ExpiresAt)
@@ -82,31 +161,40 @@ public sealed partial class MessagesView
         }
         foreach (var name in new[] { "续火花吧", "续火花" })
         {
-            var match = set.Items.FirstOrDefault(x => x.ID.Length != 0 && x.Name.Trim('[', ']') == name);
-            if (match != null) return _sparkEmoji = new Pending(match.Name, StickerId: match.ID);
+            var match = set.Items.FirstOrDefault(x => x.ID.Length != 0 && x.Name.Trim().Trim('[', ']') == name);
+            if (match != null) return new Pending(match.Name, StickerId: match.ID);
         }
-        SparkNotice?.Invoke("抖音表情列表里没有续火花表情，本次未发送。");
         return null;
     }
 
     // Called only after a fresh inbox sync, including the existing background badge poll.
     private async Task CheckSparks()
     {
-        DiagnosticsLog.Log($"spark.sync lit={_inbox.Count(c => c.Spark?.State == 1)} gray={_inbox.Count(c => c.Spark?.State == 2)} recover={_inbox.Count(c => c.Spark?.State == 3)}");
-        if (_checkingSparks || _owner == "" || _profile != Api.Profile || _sending) return;
+        if (_checkingSparks) { _pendingSparkCheck = true; return; }
+        if (_owner == "" || _profile != Api.Profile || _sending) return;
         var ct = _sparkAccount.Token;
         _checkingSparks = true;
         try
         {
             var today = ChatSpark.ChinaDay(DateTimeOffset.UtcNow);
-            foreach (var chat in _inbox.ToArray())
+            if (!_sparkRules.HasEnabled) return;
+            var due = new List<(Conversation Chat, string Key)>();
+            var counts = new Dictionary<SparkRules.Decision, int>();
+            foreach (var chat in _inbox)
+            {
+                var key = SparkRules.Key(_owner, chat);
+                var decision = _sparkRules.Evaluate(key, chat, today);
+                if (decision == SparkRules.Decision.Disabled) continue;
+                counts[decision] = counts.GetValueOrDefault(decision) + 1;
+                if (decision == SparkRules.Decision.Due) due.Add((chat,key));
+            }
+            DiagnosticsLog.Log($"spark.sync gray={_inbox.Count(c => c.Spark?.State == 2)} enabled={counts.Values.Sum()} " +
+                string.Join(" ", counts.Select(pair => $"{pair.Key}={pair.Value}")));
+            foreach (var (chat,key) in due)
             {
                 if (ct.IsCancellationRequested || _profile != Api.Profile || _sending) return;
-                if (chat.Spark?.State != 2) continue;
-                var key = SparkRules.Key(_owner, chat);
-                if (!_sparkRules.Due(key, chat, today)) continue;
                 var emoji = await SparkEmoji(ct);
-                if (emoji == null || ct.IsCancellationRequested || _profile != Api.Profile ||
+                if (ct.IsCancellationRequested || _profile != Api.Profile ||
                     _sending || today != ChatSpark.ChinaDay(DateTimeOffset.UtcNow)) return;
                 if (_cachedAt is not long synced || Environment.TickCount64 - synced > 120_000) return;
                 if (!_inbox.Contains(chat) || !_sparkRules.Reserve(key, chat, today)) continue;
@@ -120,11 +208,12 @@ public sealed partial class MessagesView
                     ct.ThrowIfCancellationRequested();
                     if (sent == null) throw new InvalidOperationException();
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    if (!ct.IsCancellationRequested)
-                        SparkNotice?.Invoke($"给 {chat.Name} 的续火花发送未确认，今天不会自动重发。");
-                    return;
+                    if (ct.IsCancellationRequested) return;
+                    DiagnosticsLog.Log($"spark.send result={DiagnosticsLog.Outcome(ex)}");
+                    SparkNotice?.Invoke($"给 {chat.Name} 的续火花发送未确认，今天不会自动重发。");
+                    continue;
                 }
                 _sparkRules.Set(key, _sparkRules.Get(key) with { Confirmed=true });
                 DiagnosticsLog.Log("spark.send result=confirmed");
@@ -150,6 +239,14 @@ public sealed partial class MessagesView
             DiagnosticsLog.Log($"spark.check result={DiagnosticsLog.Outcome(ex)}");
             SparkNotice?.Invoke("自动续火花暂不可用，请检查表情加载及本地设置。");
         }
-        finally { _checkingSparks = false; }
+        finally
+        {
+            _checkingSparks = false;
+            if (_pendingSparkCheck)
+            {
+                _pendingSparkCheck = false;
+                _ = CheckSparks();
+            }
+        }
     }
 }

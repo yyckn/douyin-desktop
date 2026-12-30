@@ -578,6 +578,7 @@ public sealed partial class MainWindow : Window
             UpdateProfileBlock();
             EnsureInbox();
             badgeLifetime = new();
+            _ = inbox!.WatchSparkDays(user.ID,badgeLifetime.Token);
             _ = PollBadges(user.ID,badgeLifetime.Token);
             if (current != null) UpdateRailAuthor(current);
             AccountFace.ProfilePicture = Card.Image(user.Avatar, 64);
