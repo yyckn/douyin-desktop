@@ -100,7 +100,18 @@
       </Grid>
       </Border>
     </StackPanel>
-    <local:CaptionFlow Grid.Row="1" Grid.ColumnSpan="2">
+    <local:CaptionFlow Grid.Row="1" Grid.ColumnSpan="2" RequestedTheme="Dark">
+     <local:CaptionFlow.Resources>
+      <ResourceDictionary>
+       <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+         <SolidColorBrush x:Key="ButtonBackground" Color="#CC101010"/>
+         <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#D9303030"/>
+         <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#E6080808"/>
+        </ResourceDictionary>
+       </ResourceDictionary.ThemeDictionaries>
+      </ResourceDictionary>
+     </local:CaptionFlow.Resources>
      <Button x:FieldModifier="public" x:Name="CaptionToggle" Style="{StaticResource DefaultButtonStyle}" Margin="0,4,8,0" Visibility="Collapsed">
       <StackPanel Orientation="Horizontal" Spacing="6">
        <FontIcon x:FieldModifier="public" x:Name="CaptionToggleIcon" Glyph="&#xE70E;" FontSize="14"/>

@@ -45,13 +45,6 @@ public sealed partial class SwipePreview : UserControl
     public SwipePreview()
     {
         InitializeComponent();
-        const double idleOpacity = .8;
-        foreach (var button in new[] { CaptionToggle, CaptionMix, CaptionRecommend })
-        {
-            button.Opacity = idleOpacity;
-            button.PointerEntered += static (sender, _) => ((Button)sender).Opacity = 1;
-            button.PointerExited += static (sender, _) => ((Button)sender).Opacity = idleOpacity;
-        }
         CreatorScroll.SizeChanged += (_,e) =>
         {
             if (e.NewSize.Width != e.PreviousSize.Width) FitCreators();
