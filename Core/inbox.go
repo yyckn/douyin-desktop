@@ -26,6 +26,7 @@ type inbox struct {
 }
 
 type conversation struct {
+	Spark    *dy.Spark
 	ID       string
 	Group    bool
 	Pinned   bool
@@ -51,7 +52,7 @@ func (i *inbox) fetch(c *dy.Client) ([]conversation, error) {
 	index := make(map[string]dy.Chat, len(chats))
 	pictures := make(map[string]*dy.DMPicture)
 	for _, ch := range chats {
-		out = append(out, conversation{ch.ID, ch.Group, ch.Pinned, ch.PinnedAt, ch.Peer, ch.Msgs})
+		out = append(out, conversation{Spark: ch.Spark, ID: ch.ID, Group: ch.Group, Pinned: ch.Pinned, PinnedAt: ch.PinnedAt, Peer: ch.Peer, Msgs: ch.Msgs})
 		for _, m := range ch.Msgs {
 			if p := m.Picture; p != nil {
 				pictures[p.ID] = p

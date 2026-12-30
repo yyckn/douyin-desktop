@@ -52,6 +52,7 @@ public sealed partial class MessagesView : UserControl
             var since = _readAt.GetValueOrDefault(chat.ID, _since);
             chat.Unread = chat.Msgs?.Count(m => !m.Mine && !m.Tip && m.Time > since) ?? 0;
         }
+        _ = CheckSparks();
     }
 
     internal void ForgetAccount()
@@ -236,8 +237,12 @@ public sealed partial class MessagesView : UserControl
                 if (_current is { } open)
                 {
                     var index = Array.FindIndex(batch, c => c.ID == open.ID);
-                    if (index < 0) batch = [.. batch, open];
-                    else if (batch[index].Last < open.Last) batch[index] = open;
+                    if (index < 0) { open.Spark = null; batch = [.. batch, open]; }
+                    else if (batch[index].Last < open.Last)
+                    {
+                        open.Spark = batch[index].Spark;
+                        batch[index] = open;
+                    }
                 }
                 CacheInbox(batch);
                 if (_current != null)
@@ -247,6 +252,7 @@ public sealed partial class MessagesView : UserControl
                     {
                         MarkViewed(now);
                         _current = now;
+                        PeerSpark.Content = now;
                     }
                     else SetCurrent(now);
                 }
@@ -284,6 +290,7 @@ public sealed partial class MessagesView : UserControl
     {
         _revision++;
         _cachedAt = null;
+        ResetSparkAccount();
         _profile = Api.Profile;
         _owner = owner;
         _me = new();
@@ -396,6 +403,7 @@ public sealed partial class MessagesView : UserControl
             else _drafts.Remove(old.ID);
         }
         _current = chat;
+        PeerSpark.Content = chat;
         ConversationChanged?.Invoke(chat);
         ThreadPane.Visibility = Show(chat != null);
         ChooseChat.Visibility = Show(chat == null);
@@ -497,6 +505,7 @@ public sealed partial class MessagesView : UserControl
             }
         };
         menu.Items.Add(pin);
+        AddSparkOption(menu, chat, token);
         args.Handled = true;
         if (args.TryGetPosition(row, out var point)) menu.ShowAt(row, point);
         else menu.ShowAt(row);

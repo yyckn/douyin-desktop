@@ -21,14 +21,24 @@
             <Setter Property="Padding" Value="4"/>
             <Setter Property="HorizontalAlignment" Value="Left"/>
         </Style>
+        <DataTemplate x:Key="SparkTemplate" x:DataType="m:Conversation">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="2" Margin="5,0,0,0"
+                        Visibility="{x:Bind SparkVisible}" ToolTipService.ToolTip="{x:Bind SparkLabel}"
+                        AutomationProperties.Name="{x:Bind SparkLabel}">
+                <PathIcon Width="13" Height="16" Foreground="{x:Bind SparkBrush}"
+                          Data="M10,0 C11,6 4,7 5,13 C3,12 2,10 2,8 C-2,16 2,24 10,24 C18,24 22,16 17,8 C17,11 16,12 15,13 C17,7 14,3 10,0 Z M10,13 C11,17 14,17 13,20 C12,23 7,23 7,19 C7,17 9,16 10,13 Z"/>
+                <TextBlock Text="{x:Bind SparkDays}" Foreground="{x:Bind SparkBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </StackPanel>
+        </DataTemplate>
         <DataTemplate x:Key="ConversationTemplate" x:DataType="m:Conversation">
             <Grid Padding="6,9" ColumnDefinitions="Auto,*" ColumnSpacing="12" Background="Transparent" ContextRequested="ChatContext">
                 <PersonPicture Width="42" Height="42" VerticalAlignment="Top" DisplayName="{x:Bind Name}" ProfilePicture="{Binding Peer.Photo}" IsGroup="{x:Bind Group}"/>
                 <Grid Grid.Column="1" RowDefinitions="Auto,Auto" RowSpacing="2" ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalAlignment="Top">
-                    <Grid ColumnDefinitions="Auto,*">
+                    <Grid ColumnDefinitions="Auto,*,Auto" HorizontalAlignment="Left">
                         <FontIcon Glyph="&#xE718;" FontSize="13" Margin="0,0,5,0" Visibility="{Binding PinVisible}"
                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" ToolTipService.ToolTip="已置顶"/>
                         <TextBlock Grid.Column="1" Text="{x:Bind Name}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                        <ContentPresenter Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource SparkTemplate}"/>
                     </Grid>
                     <TextBlock Grid.Column="1" HorizontalAlignment="Right" Text="{x:Bind Stamp}" TextWrapping="NoWrap" Style="{StaticResource Muted}"/>
                     <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto">
@@ -155,7 +165,10 @@
                             <FontIcon Glyph="&#xE72B;" FontSize="16"/>
                         </Button>
                         <Button x:Name="Peer" Grid.Column="1" Style="{StaticResource InlineButton}" Click="PeerClick">
-                            <TextBlock x:Name="PeerName" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock x:Name="PeerName" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                                <ContentPresenter x:Name="PeerSpark" Grid.Column="1" ContentTemplate="{StaticResource SparkTemplate}"/>
+                            </Grid>
                         </Button>
                     </Grid>
                     <ListView x:Name="Thread" Grid.Row="1" ItemTemplate="{StaticResource ThreadTemplate}" ItemContainerStyle="{StaticResource Row}" Padding="0,0,14,0" Margin="0,0,-10,0"

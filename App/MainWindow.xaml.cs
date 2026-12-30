@@ -239,6 +239,7 @@ public sealed partial class MainWindow : Window
         inbox.PlayShare += OpenConversationList;
         inbox.ConversationChanged += WarmConversation;
         inbox.ChatCount += n => SetBadge(ChatBadge,n);
+        inbox.SparkNotice += message => Toast(message);
         inbox.NoticesSeen += () => { noticeGeneration++; SetBadge(NoticeBadge,0); };
         Inbox.Content = inbox;
     }

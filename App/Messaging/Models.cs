@@ -62,6 +62,14 @@ public sealed class Conversation
         }
     }
 
+    public ChatSpark? Spark { get; set; }
+    public Visibility SparkVisible => Presentation.Show(!Group && Spark is { State: 1 or 2 or 3 });
+    public string SparkDays => Spark is { Days: > 0 } ? Spark.Days.ToString() : "";
+    public Microsoft.UI.Xaml.Media.SolidColorBrush SparkBrush => new(Spark?.State == 1
+        ? Microsoft.UI.Colors.OrangeRed : Microsoft.UI.Colors.Gray);
+    public string SparkLabel => "火花" + (SparkDays.Length > 0 ? $" {SparkDays} 天" : "") +
+        (Spark?.State switch { 1 => " · 今日已点亮", 2 => " · 今日未点亮", 3 => " · 待重燃", _ => "" });
+
     public bool Pinned { get; set; }
     public ulong PinnedAt { get; set; }
     public Visibility PinVisible => Presentation.Show(Pinned);

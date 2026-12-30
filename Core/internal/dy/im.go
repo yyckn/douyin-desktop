@@ -188,6 +188,7 @@ func imReply(path string, cmd int, b []byte) ([]byte, error) {
 // holds of it, oldest first. A group chat's Peer is the group, its name and
 // picture, with no ID.
 type Chat struct {
+	Spark        *Spark
 	ownerUID     string
 	ownerSession string
 	fileBlocked  bool
@@ -272,6 +273,9 @@ func (c *Client) Chats() ([]Chat, error) {
 					return nil, err
 				}
 				if i, ok := byID[ch.ID]; ok {
+					if ch.Spark != nil && (chats[i].Spark == nil || ch.Spark.State == 1) {
+						chats[i].Spark = ch.Spark
+					}
 					if ch.Pinned {
 						chats[i].Pinned, chats[i].PinnedAt = true, ch.PinnedAt
 					}
@@ -622,7 +626,7 @@ func last(ch Chat) time.Time {
 
 // chat decodes a conversation of the inbox: its info (1), whose
 // participants (6.1) hold uids (1) and sec_uids (5), and whose group
-// groupInfo reads, and its messages (2): the sender's uid (7) and sec_uid
+// conversationInfo reads, and its messages (2): the sender's uid (7) and sec_uid
 // (14), the content (8), the time in ms (10) and the type (6): 1 Douyin's
 // tips, 5 stickers, 7 text, 8 a shared video, 77 a shared 图文 post, 105 a
 // shared comment with its video, others shares and cards.
@@ -641,9 +645,12 @@ func chat(b []byte, mySecUID string) (Chat, error) {
 		if err != nil {
 			return ch, err
 		}
-		if g, ok, allowed, _ := groupInfo(info); ok {
+		g, ok, allowed, _, ext := conversationInfo(info)
+		if ok {
 			ch.fileBlocked = !allowed
 			ch.Group, ch.Peer = true, User{Name: cmp.Or(g.Name, "群聊"), Avatar: g.Avatar}
+		} else {
+			ch.Spark = chatSpark(ext, time.Now())
 		}
 		for _, x := range info {
 			switch x.n {
@@ -830,16 +837,16 @@ func (c *Client) names(chats []Chat) error {
 	return err
 }
 
-// groupInfo reads a conversation's info (ConversationInfoV2) as a group's:
+// conversationInfo reads a conversation's info (ConversationInfoV2) as a group's:
 // its short ID (2), its type (3), 2 for a group, whether the user is in it
 // (8), and its core info (50), with the name (5), the icon (7) and ext (11),
 // whose a:ab_avatar the web page shows before the icon. ok is false for a
 // conversation not a group; files require membership without a ban.
 // The share panel additionally excludes group type 1021.
-func groupInfo(info []field) (g Sharee, ok, files, shareable bool) {
+func conversationInfo(info []field) (g Sharee, ok, files, shareable bool, ext map[string]string) {
 	var icon string
 	var member bool
-	ext := map[string]string{}
+	ext = map[string]string{}
 	for _, x := range info {
 		switch x.n {
 		case 2:
@@ -874,7 +881,7 @@ func groupInfo(info []field) (g Sharee, ok, files, shareable bool) {
 	}
 	g.Group, g.Avatar = true, cmp.Or(ext["a:ab_avatar"], icon)
 	files = ok && member && ext["a:s_banned"] != "1"
-	return g, ok, files, files && ext["a:s_group_type"] != "1021"
+	return g, ok, files, files && ext["a:s_group_type"] != "1021", ext
 }
 
 // imGroups asks for the group chats with the given short IDs
@@ -909,7 +916,7 @@ func (c *Client) imGroups(shortIDs []string) (map[string]Sharee, error) {
 		if err != nil {
 			return out, err
 		}
-		if g, ok, _, shareable := groupInfo(info); ok && shareable && g.Name != "" {
+		if g, ok, _, shareable, _ := conversationInfo(info); ok && shareable && g.Name != "" {
 			out[g.ID] = g
 		}
 	}
