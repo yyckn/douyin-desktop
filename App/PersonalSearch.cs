@@ -9,7 +9,7 @@ public sealed partial class MainWindow
 {
     WebView2? searchView;
     bool resettingFind;
-    static string SearchTab(Route route) => route.SecUID!="" ? "" : route.Method switch
+    static string SearchTab(Route route) => route.LocalHistory || route.SecUID!="" ? "" : route.Method switch
     {
         "MyPosts"=>"post", "Liked"=>"like", "Collected"=>"favorite_collection", "History"=>"record", _=>""
     };

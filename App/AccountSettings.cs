@@ -528,6 +528,15 @@ public sealed partial class MainWindow
         SettingsRow("\uE714","跳过直播","推荐、精选和关注中只显示非直播作品。",SettingsToggle(prefs.SkipLive,x=>prefs.SkipLive=x));
         SettingsRow("\uED1A","已屏蔽作者","仅在本机的推荐页隐藏这些作者的作品，不影响抖音账号黑名单。",MutedAuthorsButton());
         SettingsRow("\uE81C","同步观看历史","登录后视频观看时长满2秒，将同步抖音账号的云端观看历史。",SettingsToggle(prefs.Record,x=>prefs.Record=x));
+        var retention=new ComboBox {ItemsSource=HistoryStore.Options,SelectedItem=prefs.HistoryRetention,MinWidth=144};
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(retention,"自动清除本地历史");
+        retention.SelectionChanged+=(_,_)=>{
+            if(retention.SelectedItem is not string value || value==prefs.HistoryRetention)return;
+            prefs.HistoryRetention=value;
+            prefs.Save();
+            CleanHistory();
+        };
+        SettingsRow("\uE81C","自动清除本地历史","观看满 1 秒记录到本机，按最后观看时间清除，不影响云端历史。",retention);
         Heading("快捷键");
         var shortcutLink=new Button
         {

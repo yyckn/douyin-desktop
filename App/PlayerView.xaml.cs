@@ -23,7 +23,7 @@ public sealed partial class PlayerView : UserControl
     private int quality, photo = -1, replayTrack;
     private double duration, position, resumeAt, watchTime, speed = 1, volume = .65;
     private long previousTick, bufferStart;
-    private bool paused, ready, watched, listening, muted, fast, failed;
+    private bool paused, ready, recordedLocally, watched, listening, muted, fast, failed;
     private bool Album => current?.Album?.Photos.Length is > 0;
     private bool LiveNow => current?.Live != null;
     private double EffectiveRate => LiveNow ? 1 : fast ? 2 : speed;
@@ -151,7 +151,7 @@ public sealed partial class PlayerView : UserControl
         replayTrack = quality = 0;
         duration = position = watchTime = resumeAt = 0;
         bufferStart = 0;
-        paused = ready = failed = watched = false;
+        paused = ready = failed = recordedLocally = watched = false;
         Spinner.IsActive = false;
         Failure.Visibility = Preview.Visibility = Feedback.Visibility =
             PhotoBadge.Visibility = PhotoBar.Visibility = Listening.Visibility = Visibility.Collapsed;
@@ -768,7 +768,13 @@ public sealed partial class PlayerView : UserControl
             recoveryPoint=0;
         }
         if (!dragging) Progress();
+        if (!Album && !ready) return;
         watchTime += delta;
+        if (!recordedLocally && watchTime>=1)
+        {
+            recordedLocally=true;
+            Command?.Invoke("localWatched");
+        }
         if (!watched && watchTime >= 2)
         {
             watched = true;

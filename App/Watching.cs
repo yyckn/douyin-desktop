@@ -188,7 +188,7 @@ public sealed partial class MainWindow
         player.Focus(FocusState.Programmatic);
         var conversation = inner is { Tab:0 } ? inner : null;
         bool needsDetail=index>=0 && v.Live==null && v.PlayURL.Length==0 && v.Album==null &&
-            (conversation!=null || (PersonalQuery(page) && inner==null));
+            (conversation!=null || ((PersonalQuery(page) || page.LocalHistory) && inner==null));
         bool needsLive=v.Live is { WebRID.Length: > 0, HLS.Length: 0, H264HLS.Length: 0, Streams.Length: 0 };
         if(v.Live!=null && livePreviewOnly)
         {
@@ -863,6 +863,7 @@ public sealed partial class MainWindow
                 case "orderChanged": UpdateNavigationButtons(); WarmNeighbors(); break;
                 case "prev": Run(()=>Step(-1)); break;
                 case "next": Run(()=>Step(1)); break;
+                case "localWatched": Run(()=>RememberWatched(v)); break;
                 case "watched":
                     if (prefs.Record && signedIn && !v.Local && v.Live==null && !v.ID.StartsWith("replay:"))
                         Run(async ()=> {try {await Api.Call<bool>("Watched",new {v.ID,v.AuthorUID,v.AwemeType}); personal.Remove("History"); if(page.Method=="History") listExpires=0;}catch(ApiException){}});

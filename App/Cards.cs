@@ -42,13 +42,14 @@ public sealed class Card
 
 internal record Route(string Method, string Title, string Keyword = "", string ID = "", string SecUID = "", int Tab = 0, JsonElement? Parent = null, JsonElement? Sub = null)
 {
+    public bool LocalHistory => Method=="History" && Tab==1;
     public bool IsSearch => Method.StartsWith("Search", StringComparison.Ordinal);
     public bool IsInbox => Method is "Messages" or "Notices";
     public bool IsSpecial => IsInbox || Method == "Settings";
     public string NavigationKey => Method switch {
         "CollectedMixes" or "Collected" or "Liked" or "LiveReplays" when SecUID=="" => "MyPosts", "LivePartitionRooms" or "FollowLive" => "LiveRooms", _ => Method
     };
-    public bool NeedsLogin => IsInbox || Method is "FollowFeed" or "FriendFeed" or "FollowLive" or "MyPosts" or "Collected" or "CollectedMixes" or "WatchLater" or "History" || (SecUID == "" && Method is "Liked" or "Following" or "Followers");
+    public bool NeedsLogin => IsInbox || Method is "FollowFeed" or "FriendFeed" or "FollowLive" or "MyPosts" or "Collected" or "CollectedMixes" or "WatchLater" || (SecUID == "" && Method is "Liked" or "Following" or "Followers");
 }
 
 internal sealed record MutedAuthor(string SecUID, string UID, string Name)
@@ -87,6 +88,7 @@ internal sealed class Preferences
     public bool SilentUpdatesCustomized { get; set; }
     public bool SkipLive { get; set; }
     public List<MutedAuthor> MutedAuthors { get; set; } = [];
+    public string HistoryRetention {get;set;} = "30天";
     public bool Record { get; set; } = true;
     public bool Resume { get; set; } = true;
     public Dictionary<string,List<string>> SearchHistory {get;set;} = new();

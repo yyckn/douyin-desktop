@@ -297,6 +297,7 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
+        if(!HistoryStore.Options.Contains(prefs.HistoryRetention))prefs.HistoryRetention="30天";
         useMpvAtStartup=prefs.UseMpv;
         InitializeComponent();
         SettingsSelector.SelectedItem=InterfaceSection;
@@ -410,6 +411,8 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             closing = true;
+            historyCleanup.Stop();
+            historyWrite.Wait(1500);
             KeepTaskbarAboveWindow(false);
             pageToken.Cancel();
             suggestToken.Cancel();
@@ -451,6 +454,7 @@ public sealed partial class MainWindow : Window
             signedIn=false;
             savedFeed=null;
             UpdateAccount();
+            if(page.Method=="History")Navigate(new("History","观看历史",Tab:1),false,true);
             PromptLoginOnce();
             return;
         }
@@ -466,6 +470,9 @@ public sealed partial class MainWindow : Window
     {
         Root.Loaded -= Ready;
         // An upgrade can reinstall the default tile manifest even when the user opted out.
+        historyCleanup.Tick+=(_,_)=>CleanHistory();
+        historyCleanup.Start();
+        CleanHistory();
         ApplyStartTile(prefs.FullStartTile);
         updateTimer.Tick+=(_,_)=>CheckAutomatically();
         Closed+=(_,_)=>{updateTimer.Stop();updateLifetime.Cancel();};
@@ -502,7 +509,8 @@ public sealed partial class MainWindow : Window
         if (closing || revision!=accountRevision) return;
         signedIn = user!=null;
         UpdateAccount(user);
-        if (waitForProfile && !initialToken.IsCancellationRequested) Start();
+        if(page.Method=="History" && current==null && !waitForProfile)Navigate(new("History","观看历史"),false,true);
+        else if (waitForProfile && !initialToken.IsCancellationRequested) Start();
         else if (signedIn && page.Method=="Settings") Settings();
         if (expired) PromptLoginOnce();
     }
@@ -511,6 +519,10 @@ public sealed partial class MainWindow : Window
     void UpdateAccount(Profile? knownUser=null)
     {
         InvalidateLists();
+        if(historyOwner.Task.IsCompleted)historyOwner=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        if(!signedIn)BindHistoryOwner("guest");
+        recentHistory.Clear();
+        historyIds=[];
         var revision = ++accountRevision;
         badgeLifetime?.Cancel();
         badgeLifetime = null;
@@ -536,7 +548,7 @@ public sealed partial class MainWindow : Window
                 if (closing || revision!=accountRevision || Api.Profile!=profileKey) return;
                 signedIn=false;
                 UpdateAccount();
-                if (page.NeedsLogin) { savedFeed = null; origins.Clear(); history.Clear(); Navigate(StartupRoute(),false); }
+                if (page.NeedsLogin || page.Method=="History") { savedFeed = null; origins.Clear(); history.Clear(); Navigate(StartupRoute(),false); }
                 else if (page.Method=="Settings") Settings();
                 else if (page.Method is "LiveRooms" or "LivePartitionRooms") Navigate(page,false);
                 PromptLoginOnce();
@@ -544,6 +556,7 @@ public sealed partial class MainWindow : Window
             }
             if (closing || revision!=accountRevision || !signedIn || Api.Profile != profileKey) return;
             self = user;
+            BindHistoryOwner("account:"+(user.ID.Length>0 ? user.ID : user.UID.Length>0 ? user.UID : Api.Profile));
             UpdateProfileBlock();
             EnsureInbox();
             badgeLifetime = new();
@@ -580,6 +593,7 @@ public sealed partial class MainWindow : Window
     void Navigate(Route target, bool remember = true, bool refresh = false, Origin? restore = null)
     {
         if (closing || authActive) return;
+        if(target.Method=="History" && !signedIn)target=target with {Tab=1,Keyword=""};
         if (target.Method == "Feed" && refresh) savedFeed = null;
         else
         {
@@ -753,7 +767,13 @@ public sealed partial class MainWindow : Window
 
     async Task SetupFilters(Route p, CancellationToken ct, bool restored=false)
     {
-        if (p.Method == "Picks")
+        if(p.Method=="History")
+        {
+            if(signedIn)Chip("云端",p with {Tab=0,Keyword=""},!p.LocalHistory);
+            Chip("本机",p with {Tab=1,Keyword=""},p.LocalHistory);
+            if(p.LocalHistory)Filters.Children.Add(ActionButton("清空本地历史",()=>Run(ClearLocalHistory)));
+        }
+        else if (p.Method == "Picks")
         {
             tabs ??= await Api.Call<Category[]>("Tabs", null, ct);
             if (ct.IsCancellationRequested) return;
@@ -847,6 +867,7 @@ public sealed partial class MainWindow : Window
             {
                 "SearchUsers" or "Following" or "Followers" => (await Api.Call<Profile[]>(p.Method,query,ct)).Select(u=>new Card{User=u}).ToArray(),
                 "CollectedMixes" => (await Api.Call<Mix[]>(p.Method,query,ct)).Select(m=>new Card{Series=m}).ToArray(),
+                "History" when p.LocalHistory => await LocalHistoryPage(ct),
                 "Local" => await LocalFiles(p.Tab,ct),
                 "Downloads" => RecentDownloads(),
                 _ => (await Api.Call<Video[]>(method,query,ct)).Select(v=>new Card{Video=v}).ToArray()
@@ -862,7 +883,8 @@ public sealed partial class MainWindow : Window
                 items.Add(row);
             }
             pageNo++;
-            hasMore = rows.Length > 0 && p.Method is not ("Local" or "SearchUsers" or "FollowLive" or "Downloads");
+            if(p.LocalHistory)Run(()=>FillHistoryCards(rows,ct));
+            hasMore = p.LocalHistory ? pageNo*20<historyIds.Length : rows.Length > 0 && p.Method is not ("Local" or "SearchUsers" or "FollowLive" or "Downloads");
             if (current is not null && selected>=0)
             {
                 UpdateNavigationButtons();
@@ -871,6 +893,8 @@ public sealed partial class MainWindow : Window
             if(PersonalQuery(p)) MatchCount.Text=$"{items.Count} 项";
             if(items.Count==0 && PersonalQuery(p))
                 NoResults("没有找到相关作品","换个关键词，或清空搜索框返回列表。");
+            else if(items.Count==0 && p.LocalHistory)
+                NoResults("暂无本地历史","观看视频或图文满 1 秒后，记录会显示在这里。");
             else if (items.Count == 0)
                 NoResults(p.Method=="Local"?"还没有本地视频":"暂无内容", p.Method=="Local"?"选择一个包含视频的文件夹，或切换分类。":"试试刷新或切换分类。");
             else if (before==0 && p.Method=="SearchUsers") UserResults.ScrollIntoView(items[0]);
@@ -1047,7 +1071,7 @@ public sealed partial class MainWindow : Window
         if(Tiles==null || MatchCount==null || SearchTab(page)!="") return;
         var query=PageQuery.Text.Trim();
         if(query.Length==0){Tiles.ItemsSource=items;MatchCount.Text="";return;}
-        var matches=items.Where(c=>string.Join(" ",c.Title,c.Subtitle,c.User?.Handle,c.User?.Signature,c.Video?.Author)
+        var matches=items.Where(c=>string.Join(" ",c.Title,c.Subtitle,c.Video?.ID,c.User?.Handle,c.User?.Signature,c.Video?.Author)
             .Contains(query,StringComparison.OrdinalIgnoreCase)).ToList();
         Tiles.ItemsSource=matches;
         MatchCount.Text=$"{matches.Count} 项";
