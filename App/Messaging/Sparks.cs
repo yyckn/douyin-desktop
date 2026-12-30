@@ -77,7 +77,7 @@ public sealed partial class MessagesView
         };
         string today = ChatSpark.ChinaDay(DateTimeOffset.UtcNow);
         ToolTipService.SetToolTip(item, SparkStatus(key,chat,today) ??
-            "今日未点亮时自动发送一次续火花表情，找不到表情时发送 [续火花吧] 原文");
+            "今天未在此会话发送消息时，自动发送一次续火花表情。找不到表情时发送 [续火花吧] 原文。");
         item.Click += async (_, _) =>
         {
             if (token.IsCancellationRequested || _profile != Api.Profile || key != SparkRules.Key(_owner,chat)) return;
@@ -93,7 +93,7 @@ public sealed partial class MessagesView
             }
             UpdateSparkBadge(chat);
             if (!item.IsChecked) { SparkNotice?.Invoke("已关闭自动续火花"); return; }
-            SparkNotice?.Invoke("已开启自动续火花，每天最多一次，找不到表情时发送 [续火花吧] 原文。");
+            SparkNotice?.Invoke("已开启自动续火花。今天未发过消息时自动发送一次，不受火花状态影响。");
             var ct = _sparkAccount.Token;
             try
             {
@@ -132,12 +132,8 @@ public sealed partial class MessagesView
         {
             SparkRules.Decision.AlreadyAttempted => _sparkRules.Get(key).Confirmed
                 ? "今天已发送续火花消息，点亮状态以抖音为准。" : "今天已经尝试发送，不会重复发送。",
-            SparkRules.Decision.Manual => "今天已发过续火花消息，不再自动发送。",
-            SparkRules.Decision.Exchanged => "今天双方已互发消息，不再自动发送。火花状态以抖音为准。",
-            SparkRules.Decision.CountOnly => "抖音仅返回了连续互动天数，今日火花状态待同步，暂不发送。",
-            SparkRules.Decision.Lit => "今天已点亮火花，无需发送。",
-            SparkRules.Decision.Recovery => "火花待重燃，本次不自动发送。",
-            SparkRules.Decision.Unknown => "未获取到今天的火花状态，暂不发送。",
+            SparkRules.Decision.SentToday => "你今天已在此会话发过消息，不再自动发送。",
+            SparkRules.Decision.MissingChat => "此会话尚未同步，刷新后将自动检查。",
             _ => null
         };
 
@@ -202,6 +198,7 @@ public sealed partial class MessagesView
                 var decision = _sparkRules.Evaluate(key, chat, today);
                 if (decision == SparkRules.Decision.Disabled) continue;
                 counts[decision] = counts.GetValueOrDefault(decision) + 1;
+                if (decision == SparkRules.Decision.SentToday) _sparkRules.RememberOutgoing(key,today);
                 if (decision == SparkRules.Decision.Due) due.Add((chat,key));
             }
             DiagnosticsLog.Log($"spark.sync lit={_inbox.Count(c => c.Spark?.State == 1)} progress={_inbox.Count(c => c.Spark?.Progress == true)} " +

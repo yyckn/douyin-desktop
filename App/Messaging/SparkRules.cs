@@ -12,8 +12,7 @@ public sealed class ChatSpark
     public string Day { get; init; } = "";
     public bool Progress { get; init; }
 
-    // A two-way exchange prevents a redundant send. It does not establish
-    // a streak by itself: only use it alongside today's server snapshot.
+    // For badge presentation only. Renewal depends exclusively on outgoing messages.
     internal bool ExchangedToday(Conversation chat, string day)
     {
         if (Day != day || State is not (2 or 4) || chat.Msgs == null) return false;
@@ -42,7 +41,7 @@ public sealed class ChatSpark
 // Only hashed account/contact keys and daily send decisions are persisted, never chat content.
 internal sealed class SparkRules(string folder)
 {
-    internal sealed record Rule(bool Enabled = false, string Attempt = "", bool Confirmed = false);
+    internal sealed record Rule(bool Enabled = false, string Attempt = "", bool Confirmed = false, string MineDay = "");
     private readonly string _path = Path.Combine(folder, "spark-rules.json");
     private Dictionary<string, Rule>? _rules;
 
@@ -70,21 +69,28 @@ internal sealed class SparkRules(string folder)
         _rules = next;
     }
 
-    internal enum Decision { Disabled, AlreadyAttempted, Unknown, Lit, Recovery, Manual, Exchanged, CountOnly, Due }
+    internal enum Decision { Disabled, AlreadyAttempted, MissingChat, SentToday, Due }
+
+    // The inbox is a rolling window. Remember only the day, never the message,
+    // so a later batch containing just incoming messages cannot trigger a send.
+    public void RememberOutgoing(string key, string day)
+    {
+        if (key.Length == 0) return;
+        var rule = Get(key);
+        if (rule.Enabled && string.CompareOrdinal(rule.MineDay, day) < 0)
+            Set(key, rule with { MineDay=day });
+    }
 
     public Decision Evaluate(string key, Conversation chat, string day)
     {
-        if (key.Length == 0 || chat.Group || !Get(key).Enabled) return Decision.Disabled;
-        if (string.CompareOrdinal(Get(key).Attempt, day) >= 0) return Decision.AlreadyAttempted;
-        if (chat.Spark is not { } spark || spark.Day != day) return Decision.Unknown;
-        if (spark.State == 1) return Decision.Lit;
-        if (spark.State == 3) return Decision.Recovery;
-        if (spark.ExchangedToday(chat, day)) return Decision.Exchanged;
-        if (spark.State == 4) return Decision.CountOnly;
-        if (spark.State != 2) return Decision.Unknown;
-        return chat.Msgs?.Any(m => m.Mine && !m.Tip && m.Time != default && ChatSpark.ChinaDay(m.Time) == day &&
-            m.Text is "[续火花吧]" or "[续火花]" or "[表情] 续火花吧" or "[表情] 续火花" or "[表情] [续火花吧]" or "[表情] [续火花]") == true
-            ? Decision.Manual : Decision.Due;
+        if (key.Length == 0 || chat.Group) return Decision.Disabled;
+        var rule = Get(key);
+        if (!rule.Enabled) return Decision.Disabled;
+        if (string.CompareOrdinal(rule.Attempt, day) >= 0) return Decision.AlreadyAttempted;
+        if (rule.MineDay == day || chat.Msgs?.Any(m => m.Mine && !m.Tip &&
+            m.Time != default && ChatSpark.ChinaDay(m.Time) == day) == true) return Decision.SentToday;
+        // A missing flame is fine. A cached chat absent from a fresh inbox is not.
+        return chat.MissingFromSync ? Decision.MissingChat : Decision.Due;
     }
 
     public bool Due(string key, Conversation chat, string day) => Evaluate(key, chat, day) == Decision.Due;
@@ -93,7 +99,7 @@ internal sealed class SparkRules(string folder)
     public bool Reserve(string key, Conversation chat, string day)
     {
         if (!Due(key, chat, day)) return false;
-        Set(key, new(true, day));
+        Set(key, Get(key) with { Attempt=day, Confirmed=false });
         return true;
     }
 }

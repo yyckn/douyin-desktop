@@ -237,6 +237,7 @@ public sealed partial class MessagesView : UserControl
                 if (_current is { } open)
                 {
                     var index = Array.FindIndex(batch, c => c.ID == open.ID);
+                    open.MissingFromSync = index < 0;
                     if (index < 0) { open.Spark = null; batch = [.. batch, open]; }
                     else if (batch[index].Last < open.Last)
                     {

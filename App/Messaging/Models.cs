@@ -62,6 +62,7 @@ public sealed class Conversation : System.ComponentModel.INotifyPropertyChanged
         }
     }
 
+    internal bool MissingFromSync { get; set; }
     public ChatSpark? Spark { get; set; }
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     private (int State, int Days, bool Progress, bool Exchanged, bool Pending) _badge;
@@ -91,7 +92,7 @@ public sealed class Conversation : System.ComponentModel.INotifyPropertyChanged
             4 => " · 仅有连续互动天数，今日状态待同步",
             2 when _badge.Progress => " · 点亮中",
             2 => " · 今日未点亮",
-            _ => " · 今日状态待同步，暂不自动发送"
+            _ => " · 今日状态待同步，不影响自动续火花"
         });
 
     public bool Pinned { get; set; }
