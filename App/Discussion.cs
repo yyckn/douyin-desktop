@@ -19,7 +19,45 @@ namespace MyDouyin;
 
 public sealed partial class Comment
 {
+    // Keep data (never controls) with the cached root when its row is recycled.
+    internal ReplyThread? ThreadState { get; set; }
     public CommentLink[] Links { get; set => field = value ?? []; } = [];
+}
+
+internal sealed class ReplyThread(Comment root)
+{
+    public List<Comment> Items { get; } = [];
+    public int NextPage { get; private set; }
+    public bool Expanded { get; set; }
+
+    public int InsertSent(Comment target, Comment sent)
+    {
+        Expanded = true;
+        // A concurrent page load may already have returned this reply.
+        Items.RemoveAll(r => r.ID == sent.ID);
+        sent.ParentID = root.ID;
+        sent.ReplyTo = target.Author;
+        sent.ReplyToID = target.AuthorID;
+        int index = target.ID == root.ID ? 0 : Items.FindIndex(r => r.ID == target.ID) + 1;
+        Items.Insert(index, sent);
+        root.Replies++;
+        return index;
+    }
+
+    public int MergePage(Comment[] batch)
+    {
+        int old = Items.Count;
+        foreach (var reply in batch)
+        {
+            if (Items.Any(r => r.ID == reply.ID)) continue;
+            reply.ParentID = root.ID;
+            Items.Add(reply);
+        }
+        // An overlapping page can consist entirely of locally inserted replies.
+        NextPage = batch.Length == 0 || Items.Count >= root.Replies ? -1 : NextPage + 1;
+        Expanded = Items.Count > 0;
+        return Items.Count - old;
+    }
 }
 
 public sealed partial class CommentPic
@@ -46,7 +84,7 @@ public sealed partial class MainWindow
     private readonly Dictionary<string, string> emojiUrls = new();
     private readonly HashSet<string> commentIds = [];
     private readonly HashSet<ulong> liveIds = [];
-    private Comment? replying;
+    private (Comment Target, Action<Comment, Comment> Insert)? replying;
     private string? picturePath;
     private byte[]? pictureBytes;
     private bool sending, gifting;
@@ -329,16 +367,30 @@ public sealed partial class MainWindow
     ContentControl CommentSlot(Comment c, CancellationToken ct, Video? preview=null, FirstComments? images=null, bool eager=false)
     {
         var slot = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        var replies = new List<Comment>();
-        var expanded = false;
-        int nextPage = 0;
+        Action<int>? refresh = null;
+        bool loading = false;
+
+        void InsertReply(Comment target, Comment sent)
+        {
+            if (ct.IsCancellationRequested) return;
+            int index = (c.ThreadState ??= new(c)).InsertSent(target, sent);
+            if (refresh != null) refresh(index);
+            else if (slot.Content is StackPanel body) BuildReplies(body, index);
+        }
+
         void Materialize()
         {
             if (ct.IsCancellationRequested || slot.Content != null) return;
             var body = new StackPanel { Spacing = 1 };
             slot.Content = body;
-            body.Children.Add(CommentLine(c, ct,preview,images));
-            if (c.Replies <= 0) return;
+            body.Children.Add(CommentLine(c, ct, InsertReply, preview, images));
+            if (c.Replies > 0) BuildReplies(body, -1);
+        }
+
+        void BuildReplies(StackPanel body, int inserted)
+        {
+            var state = c.ThreadState ??= new(c);
+            var replies = state.Items;
             var nested = new StackPanel { Spacing = 6, Margin = new(28, 5, 0, 0) };
             var bar = new Grid { Margin = new(34, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
             bar.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
@@ -351,8 +403,10 @@ public sealed partial class MainWindow
             body.Children.Add(nested);
             body.Children.Add(bar);
 
-            void RefreshReplies()
+            void RefreshReplies(int addedIndex = -1)
             {
+                bool expanded = state.Expanded;
+                int nextPage = state.NextPage;
                 var label = expanded ? "收起回复" : $"展开{c.Replies}条回复";
                 SetDiscussionIcon(toggle, expanded ? "\uE70E" : "\uE70D", label, label);
                 more.Visibility = Show(expanded && nextPage >= 0 && replies.Count < c.Replies);
@@ -363,40 +417,54 @@ public sealed partial class MainWindow
                 }
                 bar.Visibility = Show(nextPage >= 0 || replies.Count > 0);
                 nested.Visibility = Show(expanded);
-                if (!expanded) nested.Children.Clear();
-                else for (int i = nested.Children.Count; i < replies.Count; i++)
-                    nested.Children.Add(CommentLine(replies[i], ct));
+                if (!expanded) { nested.Children.Clear(); return; }
+
+                // If a page won the race with publication, the sent ID already had a
+                // row at the server's position. Only rebuild for that rare reorder.
+                if (addedIndex >= 0 && nested.Children.Count == replies.Count)
+                    nested.Children.Clear();
+                if (addedIndex >= 0 && addedIndex < nested.Children.Count)
+                    nested.Children.Insert(addedIndex, CommentLine(replies[addedIndex], ct, InsertReply));
+                for (int i = nested.Children.Count; i < replies.Count; i++)
+                    nested.Children.Add(CommentLine(replies[i], ct, InsertReply));
+                if (addedIndex >= 0 && nested.Children[addedIndex] is FrameworkElement row)
+                {
+                    if (row.IsLoaded) Reveal(row, null);
+                    else row.Loaded += Reveal;
+                }
+            }
+
+            void Reveal(object sender, RoutedEventArgs? args)
+            {
+                var row = (FrameworkElement)sender;
+                row.Loaded -= Reveal;
+                if (!ct.IsCancellationRequested && SideTabs.SelectedIndex == 0 && state.Expanded)
+                    row.StartBringIntoView();
             }
 
             async Task LoadReplies()
             {
-                if (current == null || ct.IsCancellationRequested || nextPage < 0) return;
+                if (current == null || ct.IsCancellationRequested || state.NextPage < 0 || loading) return;
+                loading = true;
                 toggle.IsEnabled = more.IsEnabled = false;
                 pendingReplyLoads++;
                 UpdateCommentProgress();
                 try
                 {
                     var start=Environment.TickCount64;
-                    int pageIndex=nextPage;
+                    int pageIndex = state.NextPage;
                     var batch = await ReadSidePage<Comment[]>("Replies",
-                        new { current.ID, commentID = c.ID, page = nextPage }, ct);
+                        new { current.ID, commentID = c.ID, page = pageIndex }, ct);
                     ct.ThrowIfCancellationRequested();
                     var received=Environment.TickCount64;
-                    int old = replies.Count;
-                    foreach (var r in batch)
-                    {
-                        if (replies.Any(x => x.ID == r.ID)) continue;
-                        r.ParentID = c.ID;
-                        replies.Add(r);
-                    }
-                    if (old == replies.Count) Toast("暂无更多回复");
-                    nextPage = old == replies.Count || replies.Count >= c.Replies ? -1 : nextPage + 1;
-                    expanded = replies.Count > 0;
-                    RefreshReplies();
-                    DiagnosticsLog.Log($"replies.added play={playbackId} page={pageIndex} added={replies.Count-old} wait_ms={received-start} insert_ms={Environment.TickCount64-received}");
+                    int added = state.MergePage(batch);
+                    if (added == 0 && state.NextPage < 0) Toast("暂无更多回复");
+                    refresh?.Invoke(-1);
+                    DiagnosticsLog.Log($"replies.added play={playbackId} page={pageIndex} added={added} wait_ms={received-start} insert_ms={Environment.TickCount64-received}");
                 }
                 finally
                 {
+                    loading = false;
                     if (discussion?.Token == ct)
                     {
                         pendingReplyLoads--;
@@ -409,10 +477,11 @@ public sealed partial class MainWindow
             toggle.Click += (_, _) =>
             {
                 if (replies.Count == 0) Run(LoadReplies);
-                else { expanded = !expanded; RefreshReplies(); }
+                else { state.Expanded = !state.Expanded; RefreshReplies(); }
             };
             more.Click += (_, _) => Run(LoadReplies);
-            RefreshReplies();
+            refresh = RefreshReplies;
+            RefreshReplies(inserted);
         }
         slot.Loaded += (_, _) => Materialize();
         if(eager) Materialize();
@@ -420,12 +489,12 @@ public sealed partial class MainWindow
         // Release rich text and images only if the row is still off the visual tree.
         slot.Unloaded += (_, _) => slot.DispatcherQueue.TryEnqueue(() =>
         {
-            if (!slot.IsLoaded) slot.Content = null;
+            if (!slot.IsLoaded) { refresh = null; slot.Content = null; }
         });
         return slot;
     }
 
-    Grid CommentLine(Comment c, CancellationToken ct,Video? preview=null,FirstComments? images=null)
+    Grid CommentLine(Comment c, CancellationToken ct, Action<Comment, Comment> insertReply, Video? preview=null, FirstComments? images=null)
     {
         bool reply = c.ParentID.Length != 0;
         var grid = new Grid { ColumnSpacing = 8 };
@@ -516,7 +585,7 @@ public sealed partial class MainWindow
             if (sending) return;
             Bullet.IsChecked = false;
             ComposerMode();
-            replying = c;
+            replying = (c, insertReply);
             ReplyAuthor.Text = $"@{c.Author}";
             DiscussionHint(ReplyTo, $"取消回复 @{c.Author}");
             ReplyTo.Visibility = Visibility.Visible;
@@ -996,7 +1065,8 @@ public sealed partial class MainWindow
             }
             else
             {
-                var target = replying;
+                var reply = replying;
+                var target = reply?.Target;
                 var replyID = target == null ? "" : target.ParentID.Length > 0 ? target.ParentID : target.ID;
                 var replyToReplyID = target?.ParentID.Length > 0 ? target.ID : "";
                 var sent = await Api.Call<Comment>("PublishComment",
@@ -1004,13 +1074,15 @@ public sealed partial class MainWindow
                 ct.ThrowIfCancellationRequested();
                 if (sent != null)
                 {
-                    sent.ParentID = replyID;
-                    if (target != null) { sent.ReplyTo = target.Author; sent.ReplyToID = target.AuthorID; }
-                    if(activeComments!=null)activeComments.CanReturn=false;
-                    commentIds.Add(sent.ID);
-                    PrependComment(Thread, sent, ct);
+                    if (activeComments != null) activeComments.CanReturn = false;
+                    if (reply is { } destination)
+                        destination.Insert(destination.Target, sent);
+                    else if (commentIds.Add(sent.ID))
+                    {
+                        PrependComment(Thread, sent, ct);
+                        if (Thread.Footer is TextBlock) Thread.Footer = null;
+                    }
                     DiscussText.Text = Card.Count(++v.Comments);
-                    if (Thread.Footer is TextBlock) Thread.Footer = null;
                 }
             }
             Input.Text = "";
