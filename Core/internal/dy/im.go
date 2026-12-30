@@ -273,9 +273,7 @@ func (c *Client) Chats() ([]Chat, error) {
 					return nil, err
 				}
 				if i, ok := byID[ch.ID]; ok {
-					if ch.Spark != nil && (chats[i].Spark == nil || ch.Spark.State == 1) {
-						chats[i].Spark = ch.Spark
-					}
+					chats[i].Spark = newerSpark(chats[i].Spark, ch.Spark)
 					if ch.Pinned {
 						chats[i].Pinned, chats[i].PinnedAt = true, ch.PinnedAt
 					}

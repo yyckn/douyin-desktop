@@ -45,6 +45,32 @@ func TestChatSparkCoreMetadata(t *testing.T) {
 	}
 }
 
+func TestSparkProgress(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	read := func(s string) *Spark { return chatSpark(map[string]string{"a:consecutive_chat_data": s}, now) }
+	active := read(`{"update_time_ms":1799999999000,"flame_infos":[{"days":1,"state":2,"text":"点亮中","start":1799999000,"end":1800002000}]}`)
+	if active == nil || !active.Progress || active.Days != 1 || active.State != 2 {
+		t.Fatalf("progress: %+v", active)
+	}
+	counted := read(`{"consecutive_count_info":{"consecutive_count":"4","expire_time":"1800000001000"}}`)
+	if counted == nil || counted.Days != 4 || counted.State != 4 {
+		t.Fatalf("count: %+v", counted)
+	}
+	if read(`{"consecutive_count_info":{"consecutive_count":4,"expire_time":1800000000}}`) != nil {
+		t.Fatal("expired counter")
+	}
+	if read(`{"consecutive_count_info":{"consecutive_count":4,"expire_time":1800000010},"flame_infos":[{"state":2,"start":1799999000,"end":1800000000}]}`) != nil {
+		t.Fatal("stale window")
+	}
+	lit := read(`{"update_time_ms":1799999998000,"flame_infos":[{"real_days":"12","state":1,"start":1799999000,"end":1800002000}]}`)
+	if lit == nil || lit.Days != 12 || newerSpark(lit, active) != active || newerSpark(active, lit) != active {
+		t.Fatal("newest snapshot must win regardless of order")
+	}
+	if newerSpark(counted, lit) != lit || newerSpark(lit, counted) != lit {
+		t.Fatal("counter must not replace newer status")
+	}
+}
+
 func TestChatSparkDates(t *testing.T) {
 	now := time.Unix(1800000000, 0)
 	for text, want := range map[string]int{"": 0, "9:1799999999:1800010000": 1, "9:1799913600:1800010000": 2, "9:1799913600:1800000000": 0, "0:1799913600:1800010000": 0} {

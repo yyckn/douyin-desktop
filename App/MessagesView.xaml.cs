@@ -362,6 +362,7 @@ public sealed partial class MessagesView : UserControl
 
     private void FilterInbox()
     {
+        foreach (var chat in _inbox) UpdateSparkBadge(chat);
         var q = Search.Text.Trim();
         var visible = _inbox.Where(c => q == "" || c.Contains(q))
             .OrderByDescending(c => c.Pinned).ThenByDescending(c => c.PinnedAt)

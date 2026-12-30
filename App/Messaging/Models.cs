@@ -43,7 +43,7 @@ public sealed class Person
     public BitmapImage? Photo => _photo ??= Presentation.Thumb(Avatar);
 }
 
-public sealed class Conversation
+public sealed class Conversation : System.ComponentModel.INotifyPropertyChanged
 {
     public string ID { get; set; } = "";
     public Person Peer { get; set; } = new();
@@ -63,12 +63,36 @@ public sealed class Conversation
     }
 
     public ChatSpark? Spark { get; set; }
-    public Visibility SparkVisible => Presentation.Show(!Group && Spark is { State: 1 or 2 or 3 });
-    public string SparkDays => Spark is { Days: > 0 } ? Spark.Days.ToString() : "";
-    public Microsoft.UI.Xaml.Media.SolidColorBrush SparkBrush => new(Spark?.State == 1
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    private (int State, int Days, bool Progress, bool Exchanged, bool Pending) _badge;
+
+    internal void UpdateSparkBadge(string day, bool pending)
+    {
+        var s = Spark?.Day == day ? Spark : null;
+        var next = (s?.State ?? 0, s?.Days ?? 0, s?.Progress == true, s?.ExchangedToday(this,day) == true, pending);
+        if (next == _badge) return;
+        _badge = next;
+        PropertyChanged?.Invoke(this, new(nameof(SparkVisible)));
+        PropertyChanged?.Invoke(this, new(nameof(SparkDays)));
+        PropertyChanged?.Invoke(this, new(nameof(SparkBrush)));
+        PropertyChanged?.Invoke(this, new(nameof(SparkLabel)));
+    }
+
+    public Visibility SparkVisible => Presentation.Show(!Group && (_badge.State > 0 || _badge.Pending));
+    public string SparkDays => _badge.Pending ? "?" : _badge.Days > 0 ? _badge.Days.ToString() : "";
+    public Microsoft.UI.Xaml.Media.SolidColorBrush SparkBrush => new(_badge.State == 1 || _badge.Exchanged
         ? Microsoft.UI.Colors.OrangeRed : Microsoft.UI.Colors.Gray);
-    public string SparkLabel => "火花" + (SparkDays.Length > 0 ? $" {SparkDays} 天" : "") +
-        (Spark?.State switch { 1 => " · 今日已点亮", 2 => " · 今日未点亮", 3 => " · 待重燃", _ => "" });
+    public string SparkLabel => "火花" + (_badge.Days > 0 ? $" {_badge.Days} 天" : "") +
+        (_badge.State switch
+        {
+            1 => " · 今日已点亮",
+            3 => " · 待重燃",
+            _ when _badge.Exchanged => " · 今日已互发消息" + (_badge.Progress ? "，点亮中" : "，等待抖音同步"),
+            4 => " · 仅有连续互动天数，今日状态待同步",
+            2 when _badge.Progress => " · 点亮中",
+            2 => " · 今日未点亮",
+            _ => " · 今日状态待同步，暂不自动发送"
+        });
 
     public bool Pinned { get; set; }
     public ulong PinnedAt { get; set; }

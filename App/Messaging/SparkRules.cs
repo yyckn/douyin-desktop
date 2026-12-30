@@ -10,6 +10,24 @@ public sealed class ChatSpark
     public int Days { get; init; }
     public int State { get; init; }
     public string Day { get; init; } = "";
+    public bool Progress { get; init; }
+
+    // A two-way exchange prevents a redundant send. It does not establish
+    // a streak by itself: only use it alongside today's server snapshot.
+    internal bool ExchangedToday(Conversation chat, string day)
+    {
+        if (Day != day || State is not (2 or 4) || chat.Msgs == null) return false;
+        bool mine = false, theirs = false;
+        foreach (var m in chat.Msgs)
+        {
+            if (m.Tip || m.Time == default || ChinaDay(m.Time) != day) continue;
+            if (m.Mine) mine = true;
+            else theirs = true;
+            if (mine && theirs) return true;
+        }
+        return false;
+    }
+
     // Recheck the wall clock after sleep or clock changes without polling the network.
     internal static TimeSpan NextDayCheck(DateTimeOffset now)
     {
@@ -52,7 +70,7 @@ internal sealed class SparkRules(string folder)
         _rules = next;
     }
 
-    internal enum Decision { Disabled, AlreadyAttempted, Unknown, Lit, Recovery, Manual, Due }
+    internal enum Decision { Disabled, AlreadyAttempted, Unknown, Lit, Recovery, Manual, Exchanged, CountOnly, Due }
 
     public Decision Evaluate(string key, Conversation chat, string day)
     {
@@ -61,6 +79,8 @@ internal sealed class SparkRules(string folder)
         if (chat.Spark is not { } spark || spark.Day != day) return Decision.Unknown;
         if (spark.State == 1) return Decision.Lit;
         if (spark.State == 3) return Decision.Recovery;
+        if (spark.ExchangedToday(chat, day)) return Decision.Exchanged;
+        if (spark.State == 4) return Decision.CountOnly;
         if (spark.State != 2) return Decision.Unknown;
         return chat.Msgs?.Any(m => m.Mine && !m.Tip && m.Time != default && ChatSpark.ChinaDay(m.Time) == day &&
             m.Text is "[续火花吧]" or "[续火花]" or "[表情] 续火花吧" or "[表情] 续火花" or "[表情] [续火花吧]" or "[表情] [续火花]") == true

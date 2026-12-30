@@ -26,11 +26,11 @@
         </DataTemplate>
         <DataTemplate x:Key="SparkTemplate" x:DataType="m:Conversation">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="2" Margin="5,0,0,0"
-                        Visibility="{x:Bind SparkVisible}" ToolTipService.ToolTip="{x:Bind SparkLabel}"
-                        AutomationProperties.Name="{x:Bind SparkLabel}">
+                        Visibility="{x:Bind SparkVisible, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind SparkLabel, Mode=OneWay}"
+                        AutomationProperties.Name="{x:Bind SparkLabel, Mode=OneWay}">
                 <Path Width="14" Height="16" Stretch="Uniform" VerticalAlignment="Center"
-                      Fill="{x:Bind SparkBrush}" Data="M8,0.5 C8.5,4 4,5 5,9 C3.5,8 3,7 3,5.5 C0,11 3,15.5 8,15.5 C13,15.5 16,11 13,5.5 C13,7 12,8 11,9 C12.5,5 10,2.5 8,0.5 Z M8,8.5 C8.5,10.5 10,11 10,12.5 C10,15 6,15 6,12.5 C6,11 7.5,10.5 8,8.5 Z"/>
-                <TextBlock Text="{x:Bind SparkDays}" Foreground="{x:Bind SparkBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                      Fill="{x:Bind SparkBrush, Mode=OneWay}" Data="M8,0.5 C8.5,4 4,5 5,9 C3.5,8 3,7 3,5.5 C0,11 3,15.5 8,15.5 C13,15.5 16,11 13,5.5 C13,7 12,8 11,9 C12.5,5 10,2.5 8,0.5 Z M8,8.5 C8.5,10.5 10,11 10,12.5 C10,15 6,15 6,12.5 C6,11 7.5,10.5 8,8.5 Z"/>
+                <TextBlock Text="{x:Bind SparkDays, Mode=OneWay}" Foreground="{x:Bind SparkBrush, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </StackPanel>
         </DataTemplate>
         <DataTemplate x:Key="ConversationTemplate" x:DataType="m:Conversation">

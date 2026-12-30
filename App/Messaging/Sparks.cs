@@ -91,6 +91,7 @@ public sealed partial class MessagesView
                 SparkNotice?.Invoke("保存自动续火花设置失败，设置未更改。");
                 return;
             }
+            UpdateSparkBadge(chat);
             if (!item.IsChecked) { SparkNotice?.Invoke("已关闭自动续火花"); return; }
             SparkNotice?.Invoke("已开启自动续火花，每天最多一次，找不到表情时发送 [续火花吧] 原文。");
             var ct = _sparkAccount.Token;
@@ -113,12 +114,27 @@ public sealed partial class MessagesView
         menu.Items.Add(item);
     }
 
+    private void UpdateSparkBadge(Conversation chat)
+    {
+        var today = ChatSpark.ChinaDay(DateTimeOffset.UtcNow);
+        bool pending = false;
+        if (chat.Spark?.Day != today)
+        {
+            var key = SparkRules.Key(_owner,chat);
+            try { pending = key != "" && _sparkRules.Get(key).Enabled; }
+            catch (Exception ex) { DiagnosticsLog.Log($"spark.badge result={DiagnosticsLog.Outcome(ex)}"); }
+        }
+        chat.UpdateSparkBadge(today,pending);
+    }
+
     private string? SparkStatus(string key, Conversation chat, string day) =>
         _sparkRules.Evaluate(key, chat, day) switch
         {
             SparkRules.Decision.AlreadyAttempted => _sparkRules.Get(key).Confirmed
                 ? "今天已发送续火花消息，点亮状态以抖音为准。" : "今天已经尝试发送，不会重复发送。",
             SparkRules.Decision.Manual => "今天已发过续火花消息，不再自动发送。",
+            SparkRules.Decision.Exchanged => "今天双方已互发消息，不再自动发送。火花状态以抖音为准。",
+            SparkRules.Decision.CountOnly => "抖音仅返回了连续互动天数，今日火花状态待同步，暂不发送。",
             SparkRules.Decision.Lit => "今天已点亮火花，无需发送。",
             SparkRules.Decision.Recovery => "火花待重燃，本次不自动发送。",
             SparkRules.Decision.Unknown => "未获取到今天的火花状态，暂不发送。",
@@ -188,7 +204,8 @@ public sealed partial class MessagesView
                 counts[decision] = counts.GetValueOrDefault(decision) + 1;
                 if (decision == SparkRules.Decision.Due) due.Add((chat,key));
             }
-            DiagnosticsLog.Log($"spark.sync gray={_inbox.Count(c => c.Spark?.State == 2)} enabled={counts.Values.Sum()} " +
+            DiagnosticsLog.Log($"spark.sync lit={_inbox.Count(c => c.Spark?.State == 1)} progress={_inbox.Count(c => c.Spark?.Progress == true)} " +
+                $"gray={_inbox.Count(c => c.Spark is { State: 2, Progress: false })} enabled={counts.Values.Sum()} " +
                 string.Join(" ", counts.Select(pair => $"{pair.Key}={pair.Value}")));
             foreach (var (chat,key) in due)
             {
