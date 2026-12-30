@@ -105,9 +105,9 @@
       <ResourceDictionary>
        <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
-         <SolidColorBrush x:Key="ButtonBackground" Color="#CC101010"/>
-         <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#D9303030"/>
-         <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#E6080808"/>
+         <SolidColorBrush x:Key="ButtonBackground" Color="#80101010"/>
+         <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#8C303030"/>
+         <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#99080808"/>
         </ResourceDictionary>
        </ResourceDictionary.ThemeDictionaries>
       </ResourceDictionary>
