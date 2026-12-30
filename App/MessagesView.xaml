@@ -122,15 +122,12 @@
             <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/>
         </Grid.RowDefinitions>
         <Grid ColumnSpacing="8">
-            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock x:Name="Heading" Style="{ThemeResource TitleTextBlockStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             <ComboBox x:Name="NoticeFilter" Grid.Column="1" MinWidth="100" SelectionChanged="FilterNotices" AutomationProperties.Name="通知分类">
                 <ComboBoxItem>全部</ComboBoxItem><ComboBoxItem>评论</ComboBoxItem><ComboBoxItem>点赞</ComboBoxItem><ComboBoxItem>关注</ComboBoxItem>
             </ComboBox>
-            <Button x:Name="MarkRead" Grid.Column="2" ToolTipService.ToolTip="标为已读" AutomationProperties.Name="标为已读" Style="{StaticResource ToolButton}" Click="ReadNotices">
-                <FontIcon Glyph="&#xE8C3;" FontSize="16"/>
-            </Button>
-            <Button x:Name="Refresh" Grid.Column="3" ToolTipService.ToolTip="刷新" AutomationProperties.Name="刷新" Style="{StaticResource ToolButton}" Click="RefreshClick">
+            <Button x:Name="Refresh" Grid.Column="2" ToolTipService.ToolTip="刷新" AutomationProperties.Name="刷新" Style="{StaticResource ToolButton}" Click="RefreshClick">
                 <FontIcon Glyph="&#xE72C;" FontSize="16"/>
             </Button>
         </Grid>

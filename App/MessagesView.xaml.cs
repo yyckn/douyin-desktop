@@ -151,8 +151,7 @@ public sealed partial class MessagesView : UserControl
     {
         Activity.Visibility = Show(_busy || _sending);
         Refresh.IsEnabled = !_busy && !_sending && !_pinning;
-        MarkRead.IsEnabled = !_busy;
-        MarkRead.Visibility = NoticeFilter.Visibility = Show(_notifications && _signedIn);
+        NoticeFilter.Visibility = Show(_notifications && _signedIn);
         Sidebar.IsHitTestVisible = Composer.IsHitTestVisible = Chats.IsEnabled = Face.IsEnabled = Back.IsEnabled = !_sending;
         Draft.IsReadOnly = _sending;
         Send.Content = _sending ? "发送中…" : Attachment.Visibility == Visibility.Visible ? "发送附件" : "发送";
@@ -176,7 +175,7 @@ public sealed partial class MessagesView : UserControl
         if (verify && automatic) Navigate?.Invoke("requireVerification", "");
     }
 
-    private async Task RefreshPage(bool append = false, bool mark = false, bool poll = false)
+    private async Task RefreshPage(bool append = false, bool poll = false)
     {
         if (_busy || _sending || _pinning || _lifetime == null) return;
         var lifetime = Lifetime;
@@ -203,11 +202,11 @@ public sealed partial class MessagesView : UserControl
             if (_notifications)
             {
                 int page = append ? _page : 0;
-                var batch = await Api.Call<Notice[]>(mark ? "NoticesRead" : "Notices", new { page }, ct);
+                var batch = await Api.Call<Notice[]>(append ? "Notices" : "NoticesRead", new { page }, ct);
                 if (ct.IsCancellationRequested) return;
-                if (mark) NoticesSeen?.Invoke();
                 if (!append)
                 {
+                    NoticesSeen?.Invoke();
                     _notices.Clear();
                     _visible.Clear();
                 }
@@ -441,7 +440,6 @@ public sealed partial class MessagesView : UserControl
     private void SearchChanged(object sender, TextChangedEventArgs e) { if (_lifetime != null && !_notifications && _signedIn) FilterInbox(); }
     private void Login(object sender, RoutedEventArgs e) => Navigate?.Invoke("login", "");
     private void RefreshClick(object sender, RoutedEventArgs e) => _ = RefreshPage();
-    private void ReadNotices(object sender, RoutedEventArgs e) => _ = RefreshPage(mark: true);
     private void PeerClick(object sender, RoutedEventArgs e) => GoToUser(_current?.Peer);
     private void OpenSender(object sender, RoutedEventArgs e)
     {
