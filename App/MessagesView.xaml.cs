@@ -73,6 +73,7 @@ public sealed partial class MessagesView : UserControl
     public MessagesView()
     {
         InitializeComponent();
+        _stampTimer.Tick += (_, _) => RefreshThreadStamps(Thread.ItemsSource as List<ChatMessage>);
         Draft.TextCompositionStarted += (_, _) => _composing = true;
         Draft.TextCompositionEnded += (_, _) => _composing = false;
         Draft.LostFocus += (_, _) => _composing = false;
@@ -397,6 +398,22 @@ public sealed partial class MessagesView : UserControl
         chat.Unread = 0;
     }
 
+    private readonly DispatcherTimer _stampTimer = new();
+
+    private void RefreshThreadStamps(List<ChatMessage>? messages)
+    {
+        _stampTimer.Stop();
+        if (messages is not { Count: > 0 }) return;
+        _stampTimer.Interval = ChatMessage.UpdateStamps(messages, DateTimeOffset.Now) + TimeSpan.FromMilliseconds(50);
+        _stampTimer.Start();
+    }
+
+    private void BindThread(List<ChatMessage>? messages)
+    {
+        RefreshThreadStamps(messages);
+        Thread.ItemsSource = messages;
+    }
+
     private void SetCurrent(Conversation? chat)
     {
         if (_current is { } old)
@@ -413,7 +430,7 @@ public sealed partial class MessagesView : UserControl
         if (chat?.Msgs is { } messages)
             foreach (var message in messages)
                 message.Portrait = message.Mine ? _me : chat.Group ? message.Sender : chat.Peer;
-        Thread.ItemsSource = chat?.Msgs;
+        BindThread(chat?.Msgs);
         Draft.Text = chat == null ? "" : _drafts.GetValueOrDefault(chat.ID, "");
         Draft.SelectionStart = Draft.Text.Length;
         UpdateAttachment();

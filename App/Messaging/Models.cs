@@ -15,11 +15,18 @@ internal static class Presentation
 
     public enum TimestampStyle { Notice, Contact, Message }
 
-    public static string When(DateTimeOffset at, TimestampStyle style = TimestampStyle.Notice)
+    public static string When(DateTimeOffset at, TimestampStyle style = TimestampStyle.Notice, DateTimeOffset? now = null)
     {
         if (at == default) return "";
+        var clock = now ?? DateTimeOffset.Now;
+        if (style == TimestampStyle.Message)
+        {
+            var age = clock - at;
+            if (age < TimeSpan.FromMinutes(1)) return "刚刚";
+            if (age < TimeSpan.FromHours(1)) return $"{(int)age.TotalMinutes}分钟前";
+        }
         var local = at.LocalDateTime;
-        var today = DateTime.Today;
+        var today = clock.LocalDateTime.Date;
         int days = (today - local.Date).Days;
         string time = local.ToString("HH:mm");
         return days switch
@@ -138,7 +145,7 @@ public sealed class ChatSticker
     public string[]? URLs { get; set; }
 }
 
-public sealed class ChatMessage
+public sealed class ChatMessage : System.ComponentModel.INotifyPropertyChanged
 {
     public bool Mine { get; set; }
     public bool Tip { get; set; }
@@ -151,7 +158,38 @@ public sealed class ChatMessage
 
     public string Summary => Text != "" ? Text : Share.IsCard ? Share.Label : Sticker != null ? "[表情]"
         : Picture != null ? Picture.Video ? "[视频]" : "[图片]" : "[消息]";
-    public string Stamp => Presentation.When(Time, Presentation.TimestampStyle.Message);
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    public string Stamp { get; private set; } = "";
+    public Visibility StampVisible => Presentation.Show(Stamp.Length != 0);
+
+    // Always compare adjacent messages, not the last visible timestamp.
+    internal static TimeSpan UpdateStamps(IEnumerable<ChatMessage> messages, DateTimeOffset now)
+    {
+        var minute = TimeSpan.FromMinutes(1);
+        var next = now.LocalDateTime.Date.AddDays(1) - now.LocalDateTime;
+        if (next > minute) next = minute;
+        DateTimeOffset previous = default;
+        foreach (var message in messages)
+        {
+            var at = message.Time;
+            bool show = at != default && (previous == default || at - previous >= minute);
+            if (at != default) previous = at;
+            var label = show ? Presentation.When(at, Presentation.TimestampStyle.Message, now) : "";
+            if (message.Stamp != label)
+            {
+                bool visibilityChanged = (message.Stamp.Length == 0) != (label.Length == 0);
+                message.Stamp = label;
+                message.PropertyChanged?.Invoke(message, new(nameof(Stamp)));
+                if (visibilityChanged) message.PropertyChanged?.Invoke(message, new(nameof(StampVisible)));
+            }
+            var age = now - at;
+            if (!show || age < TimeSpan.Zero || age >= TimeSpan.FromHours(1)) continue;
+            var untilChange = minute - TimeSpan.FromTicks(age.Ticks % minute.Ticks);
+            if (untilChange < next) next = untilChange;
+        }
+        return next;
+    }
+
     public Person Portrait { get => field ?? Sender; internal set; }
     public bool CanOpenProfile => !Tip && (Mine || Portrait.ID.Length > 0);
     public int PortraitColumn => Mine ? 2 : 0;

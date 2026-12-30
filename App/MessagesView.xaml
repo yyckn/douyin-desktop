@@ -58,22 +58,23 @@
             </Grid>
         </DataTemplate>
         <DataTemplate x:Key="ThreadTemplate" x:DataType="m:ChatMessage">
-            <Grid Padding="0,4" ColumnDefinitions="Auto,*,Auto" SizeChanged="MessageRowSized">
-                <TextBlock Grid.ColumnSpan="3" Visibility="{x:Bind Note}" Style="{StaticResource Muted}" TextWrapping="Wrap"
+            <Grid Padding="0,4" RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*,Auto" SizeChanged="MessageRowSized">
+                <TextBlock Grid.ColumnSpan="3" HorizontalAlignment="Center" Margin="0,6,0,10"
+                           Style="{StaticResource Muted}" Text="{x:Bind Stamp, Mode=OneWay}"
+                           Visibility="{x:Bind StampVisible, Mode=OneWay}"/>
+                <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Visibility="{x:Bind Note}" Style="{StaticResource Muted}" TextWrapping="Wrap"
                            HorizontalAlignment="Center" Text="{x:Bind Text}"/>
-                <Button Grid.Column="{x:Bind PortraitColumn}" VerticalAlignment="Top" Visibility="{x:Bind Bubble}"
+                <Button Grid.Row="1" Grid.Column="{x:Bind PortraitColumn}" VerticalAlignment="Top" Visibility="{x:Bind Bubble}"
                         Style="{StaticResource InlineButton}" Padding="0" BorderThickness="0" CornerRadius="17"
                         Click="OpenSender" IsEnabled="{x:Bind CanOpenProfile}" AutomationProperties.Name="打开用户主页">
                     <PersonPicture Width="34" Height="34" DisplayName="{x:Bind Portrait.Label}" ProfilePicture="{x:Bind Portrait.Photo}"/>
                 </Button>
-                <StackPanel Grid.Column="1" Margin="8,0" HorizontalAlignment="{x:Bind Side}" Visibility="{x:Bind Bubble}" Spacing="3" MaxWidth="500">
-                    <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="{x:Bind Side}">
-                        <Button Visibility="{x:Bind From}" Click="OpenSender" Style="{StaticResource InlineButton}" Margin="0,0,6,0">
-                            <TextBlock Text="{x:Bind Sender.Name}" MaxWidth="140" TextTrimming="CharacterEllipsis"
-                                       FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
-                        </Button>
-                        <TextBlock Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource Muted}" Text="{x:Bind Stamp}" TextWrapping="NoWrap"/>
-                    </Grid>
+                <StackPanel Grid.Row="1" Grid.Column="1" Margin="8,0" HorizontalAlignment="{x:Bind Side}" Visibility="{x:Bind Bubble}" Spacing="3" MaxWidth="500">
+                    <Button Visibility="{x:Bind From}" Click="OpenSender" Style="{StaticResource InlineButton}"
+                            Padding="0" MinHeight="0" BorderThickness="0">
+                        <TextBlock Text="{x:Bind Sender.Name}" MaxWidth="140" TextTrimming="CharacterEllipsis"
+                                   FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                    </Button>
                     <Button x:Name="ShareCard" Click="OpenShare" IsEnabled="{x:Bind Share.CanPlay}" HorizontalAlignment="{x:Bind Side}" HorizontalContentAlignment="Stretch"
                             Padding="7" CornerRadius="9" MaxWidth="300" Visibility="{x:Bind Shared}">
                         <Grid ColumnSpacing="10">

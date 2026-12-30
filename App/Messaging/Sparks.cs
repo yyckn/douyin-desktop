@@ -241,7 +241,7 @@ public sealed partial class MessagesView
                 {
                     sent.Portrait = _me;
                     Thread.ItemsSource = null;
-                    Thread.ItemsSource = current.Msgs;
+                    BindThread(current.Msgs);
                     Thread.ScrollIntoView(sent);
                 }
                 FilterInbox();
