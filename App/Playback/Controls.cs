@@ -397,7 +397,7 @@ public sealed partial class PlayerView
 
     private void ChromeTick(long now)
     {
-        if (now > chromeUntil && !hovering && !dragging && !editingSearch && (!paused || hasOverlay) &&
+        if (now > chromeUntil && !hovering && !dragging && !editingSearch && (!paused || hasOverlay || miniMode) &&
             !failed && !hidingChrome && Chrome.Visibility == Visibility.Visible)
         {
             AnimateChrome(false);
