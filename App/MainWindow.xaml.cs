@@ -338,6 +338,8 @@ public sealed partial class MainWindow : Window
         Api.Switch(prefs.Active);
         account = new(BrowserHost,AccountOverlay);
         Api.Browser = account.Invoke;
+        AppWindow.Changed += (_,_) => UpdateBrowserWindowState();
+        VisibilityChanged += (_,_) => UpdateBrowserWindowState();
         ApplyUiFont();
         Root.RequestedTheme = (ElementTheme)Math.Clamp(prefs.Theme, 0, 2);
         Root.ActualThemeChanged += (_,_) => ApplyCaptionTheme();
@@ -425,6 +427,19 @@ public sealed partial class MainWindow : Window
             Api.Close();
             DiagnosticsLog.Close();
         };
+    }
+
+    bool browserMinimized;
+    void UpdateBrowserWindowState()
+    {
+        if (closing) return;
+        bool minimized=AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+        if (browserMinimized==minimized) return;
+        browserMinimized=minimized;
+        account.SetMinimized(minimized);
+        if (minimized) StopRoster();
+        else if (discussion!=null && current?.Live is {} room && SideTabs.SelectedIndex==1)
+            StartRoster(room);
     }
 
     static Visibility Show(bool on) => on ? Visibility.Visible : Visibility.Collapsed;

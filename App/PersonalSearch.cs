@@ -34,6 +34,20 @@ public sealed partial class MainWindow
 
     async Task<Card[]> SearchPage(Route route,CancellationToken ct)
     {
+        // Keep the page cursor for the next batch, but not a hot renderer
+        // while the user is browsing previously returned cards.
+        ct.ThrowIfCancellationRequested();
+        if (searchView?.CoreWebView2 is {} active) BackgroundWeb.SetLowMemory(active,false);
+        try { return await ReadSearchPage(route,ct); }
+        finally
+        {
+            if (!ct.IsCancellationRequested && searchView?.CoreWebView2 is {} idle)
+                BackgroundWeb.SetLowMemory(idle,true);
+        }
+    }
+
+    async Task<Card[]> ReadSearchPage(Route route,CancellationToken ct)
+    {
         var tab=SearchTab(route);
         var first=searchView==null;
         var view=searchView;
@@ -50,6 +64,7 @@ public sealed partial class MainWindow
             ct.ThrowIfCancellationRequested();
             var core=view.CoreWebView2;
             core.IsMuted=true;
+            BackgroundWeb.FilterHiddenMedia(core,env,static ()=>true,skipCovers:false);
             core.NewWindowRequested+=(_,e)=>e.Handled=true;
             core.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
             core.NavigationStarting+=(_,e)=>{

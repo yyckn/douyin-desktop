@@ -167,12 +167,9 @@ public sealed partial class MainWindow
         motion.Begin();
     }
 
-    bool hasExpandableReplies;
     void EndThread(bool animate=false)
     {
         StopRoster();
-        hasExpandableReplies=false;
-        account.SetRepliesActive(false);
         var from = Aside.ActualWidth;
         smilePopup?.Hide();
         discussion?.Cancel();
@@ -293,11 +290,6 @@ public sealed partial class MainWindow
             var received=Environment.TickCount64;
             ct.ThrowIfCancellationRequested();
             commentPage++;
-            if (!hasExpandableReplies && list.Any(c=>c.Replies>0))
-            {
-                hasExpandableReplies=true;
-                if (SideTabs.SelectedIndex==0) account.SetRepliesActive(true);
-            }
             int added = 0;
             foreach (var c in list)
             {

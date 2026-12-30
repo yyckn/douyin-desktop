@@ -20,7 +20,7 @@ public sealed partial class MainWindow
 
     void StartRoster(Live room)
     {
-        if (rosterLifetime != null && rosterRoom == room.WebRID) return;
+        if (browserMinimized || (rosterLifetime != null && rosterRoom == room.WebRID)) return;
         StopRoster();
         if (discussion == null || room.WebRID.Length is 0 or > 24 || !room.WebRID.All(char.IsAsciiDigit)) return;
         rosterRoom = room.WebRID;

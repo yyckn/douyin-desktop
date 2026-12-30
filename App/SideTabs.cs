@@ -77,7 +77,6 @@ public sealed partial class MainWindow
         }
         tab=SetPanelContent(ActivePage,v,tab);
         if (tab!=1 || v.Live==null) StopRoster();
-        account.SetRepliesActive(tab==0 && v.Live==null && hasExpandableReplies);
         UpdateCommentProgress();
         if (v.Live!=null)
         {

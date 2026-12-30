@@ -15,9 +15,8 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
     private WebView2? view;
     private readonly SemaphoreSlim gate = new(1, 1);
     private CancellationTokenSource? idle;
-    private bool visible, retired, repliesActive, preparingReplies;
-    private long retryPreparationAt;
-    private bool recentlyUsedForReplies;
+    private bool visible, retired, minimized;
+    private bool lowMemory;
     private int generation;
     private string loaded = "";
 
@@ -50,7 +49,11 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
     private async Task<CoreWebView2> Ensure()
     {
         idle?.Cancel();
-        if (view?.CoreWebView2 is { } existing) return existing;
+        if (view?.CoreWebView2 is { } existing)
+        {
+            if (lowMemory && BackgroundWeb.SetLowMemory(existing,false)) lowMemory=false;
+            return existing;
+        }
         Directory.CreateDirectory(userDataFolder);
         var env = await CoreWebView2Environment.CreateWithOptionsAsync(null, userDataFolder, null);
         if (retired) throw new OperationCanceledException();
@@ -70,6 +73,8 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
             throw;
         }
         var web = control.CoreWebView2;
+        // A visible login, verification or page requiring layout must remain intact.
+        BackgroundWeb.FilterHiddenMedia(web,env,()=>!visible && Overlay.Visibility==Visibility.Collapsed);
         web.Settings.AreDevToolsEnabled = false;
         web.Settings.AreDefaultContextMenusEnabled = false;
         web.IsMuted = true;
@@ -409,60 +414,51 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         ScheduleClose();
     }
 
-    // Prepare the existing official page, never the reply lists. All navigation
-    // shares the account gate with login, verification and browser callbacks.
-    public void SetRepliesActive(bool active)
+    public void SetMinimized(bool value)
     {
-        if (retired || repliesActive==active) return;
-        repliesActive=active;
-        if (!active) { ScheduleClose(); return; }
-        recentlyUsedForReplies=true;
-        idle?.Cancel();
-        if (preparingReplies || visible || loaded!="" || Environment.TickCount64<retryPreparationAt) return;
-        preparingReplies=true;
-        _=PrepareReplies();
+        minimized=value;
+        if (value && !visible && view!=null && gate.CurrentCount!=0) ScheduleClose();
     }
 
-    private async Task PrepareReplies()
-    {
-        await Task.Yield();
-        await gate.WaitAsync();
-        try
-        {
-            if (!repliesActive || retired || visible || loaded!="") return;
-            var started=Environment.TickCount64;
-            var web=await Ensure();
-            if (retired || visible || !repliesActive) return;
-            await Load(web,LoginUrl);
-            DiagnosticsLog.Log($"browser.prepare_replies result=ok ms={Environment.TickCount64-started}");
-        }
-        catch (Exception ex)
-        {
-            retryPreparationAt=Environment.TickCount64+60000;
-            DiagnosticsLog.Log($"browser.prepare_replies result={DiagnosticsLog.Outcome(ex)}");
-        }
-        finally
-        {
-            preparingReplies=false;
-            gate.Release();
-            ScheduleClose();
-        }
-    }
-
+    // Only the account gate owns the web control. A new call invalidates both
+    // idle deadlines; never close the view under a pending page operation.
     private async void ScheduleClose()
     {
         idle?.Cancel();
-        if (visible || retired || repliesActive || view==null) return;
-        idle = new();
-        var token = idle.Token;
+        if (visible || retired || view==null) return;
+        using var timer = new CancellationTokenSource();
+        idle=timer;
+        var token=timer.Token;
         try
         {
-            await Task.Delay(recentlyUsedForReplies ? 90000 : 15000, token);
+            bool needsLayout=Overlay.Visibility==Visibility.Visible && Overlay.Opacity==0;
+            int closeAfter=needsLayout ? 15000 : minimized ? 2000 : 9000;
+            await Task.Delay(1000,token);
             await gate.WaitAsync(token);
-            try { if (!token.IsCancellationRequested && !visible && !repliesActive) Close(); }
+            try
+            {
+                if (token.IsCancellationRequested || visible || retired || view==null) return;
+                if (!needsLayout && !lowMemory && view.CoreWebView2 is {} web)
+                {
+                    lowMemory=BackgroundWeb.SetLowMemory(web,true);
+                    if (lowMemory) DiagnosticsLog.Log("browser.idle target=low");
+                }
+            }
+            finally { gate.Release(); }
+            await Task.Delay(closeAfter-1000,token);
+            await gate.WaitAsync(token);
+            try
+            {
+                if (token.IsCancellationRequested || visible || retired || view==null) return;
+                idle=null;
+                Close();
+                DiagnosticsLog.Log($"browser.idle closed_ms={closeAfter}");
+            }
             finally { gate.Release(); }
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when(timer.IsCancellationRequested) {}
+        catch (Exception ex) { DiagnosticsLog.Log($"browser.idle error={DiagnosticsLog.Outcome(ex)}"); }
+        finally { if (idle==timer) idle=null; }
     }
 
     public async Task Forget()
@@ -488,11 +484,14 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
     public void Close()
     {
         idle?.Cancel();
-        view?.Close();
-        host.Children.Clear();
+        if (view is {} control)
+        {
+            control.Close();
+            host.Children.Remove(control);
+        }
         if (!visible) Overlay.Visibility=Visibility.Collapsed;
         view = null;
-        recentlyUsedForReplies=false;
+        lowMemory=false;
         loaded = "";
     }
 }
