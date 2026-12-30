@@ -1,7 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
-using System.Text;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Windows.ApplicationModel.DataTransfer;
@@ -79,11 +78,7 @@ public sealed partial class MainWindow
         };
         panel.BrowserRequested += () =>
         {
-            afterClose = () => Run(async () =>
-            {
-                if (!await Windows.System.Launcher.LaunchUriAsync(new Uri(link)))
-                    Toast("无法打开默认浏览器，请检查系统设置");
-            });
+            afterClose = () => Run(() => OpenBrowser(new Uri(link)));
             popup.Hide();
         };
         panel.CopyRequested += caption =>
@@ -269,7 +264,7 @@ public sealed partial class MainWindow
         void Format(string part)
         {
             int last = 0;
-            foreach (Match match in Regex.Matches(part, @"https?://(?:(?:www|live|v)\.)?douyin\.com/[^\s，。！？；]+|[#@][\p{L}\p{M}\p{N}_]+"))
+            foreach (Match match in Regex.Matches(part, @"[#@][\p{L}\p{M}\p{N}_]+"))
             {
                 Plain(part[last..match.Index]);
                 string target = match.Value;
@@ -278,16 +273,13 @@ public sealed partial class MainWindow
             }
             Plain(part[last..]);
         }
-        var bytes = Encoding.UTF8.GetBytes(v.Desc.TrimEnd());
-        int cursor = 0;
-        foreach (var mention in v.Mentions.OrderBy(m => m.Start))
+        var mentions=v.Mentions.OrderBy(m=>m.Start).Select(m=>new CommentLink(m.Start,m.End,1,m.SecUID));
+        foreach(var part in WebAddresses.Split(v.Desc.TrimEnd(),mentions))
         {
-            if (mention.Start < cursor || mention.End > bytes.Length || mention.End <= mention.Start) continue;
-            Format(Encoding.UTF8.GetString(bytes, cursor, mention.Start - cursor));
-            Link(Encoding.UTF8.GetString(bytes, mention.Start, mention.End - mention.Start), () => GoUser(mention.SecUID));
-            cursor = mention.End;
+            if(part.Address is {} uri) AddWebLink(inlines,part.Text,uri);
+            else if(part.Extra is {} mention) Link(part.Text,()=>GoUser(mention.Target));
+            else Format(part.Text);
         }
-        Format(Encoding.UTF8.GetString(bytes, cursor, bytes.Length - cursor));
     }
 
     async Task ShowProfile(Profile u)
@@ -300,11 +292,9 @@ public sealed partial class MainWindow
             Text = $"{Card.Count(u.Following)} 关注    {Card.Count(u.Followers)} 粉丝    {Card.Count(u.Liked)} 获赞",
             TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
         });
-        profileBody.Children.Add(new TextBlock
-        {
-            Text = u.Signature.Length > 0 ? u.Signature : "暂无个人简介",
-            TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true
-        });
+        var bio=new TextBlock { TextWrapping=TextWrapping.Wrap, IsTextSelectionEnabled=true };
+        WriteWebText(bio.Inlines,u.Signature.Length>0 ? u.Signature : "暂无个人简介");
+        profileBody.Children.Add(bio);
         bool own = page.Method == "MyPosts" || u.ID == self?.ID;
         var dialog = new ContentDialog
         {

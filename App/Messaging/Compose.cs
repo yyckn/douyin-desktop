@@ -220,7 +220,7 @@ public sealed partial class MessagesView
         }
     }
 
-    internal Action<Paragraph,string,double>? FormatText { get; init; }
+    internal Action<Paragraph,string,double,bool>? FormatText { get; init; }
     internal Func<Task<DyEmoji[]>>? SmileCatalog { get; init; }
     internal Func<string,BitmapImage?>? SmileImage { get; init; }
 
@@ -230,6 +230,7 @@ public sealed partial class MessagesView
         block.Blocks.Clear();
         var value = args.NewValue switch
         {
+            Notice notice => notice.Text,
             Conversation chat => chat.Summary,
             ChatMessage m when block.Tag as string == "share" && m.Share.IsCard => m.Share.Label,
             ChatMessage m when block.Tag == null && m.Body == Visibility.Visible => m.Summary,
@@ -238,7 +239,7 @@ public sealed partial class MessagesView
         if (value.Length == 0) return;
         var paragraph = new Paragraph();
         block.Blocks.Add(paragraph);
-        if (FormatText != null) FormatText(paragraph, value, args.NewValue is Conversation ? 15 : 19);
+        if (FormatText != null) FormatText(paragraph, value, args.NewValue is Conversation ? 15 : 19, block.IsHitTestVisible);
         else paragraph.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text=value });
     }
 

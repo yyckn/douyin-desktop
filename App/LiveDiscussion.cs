@@ -73,14 +73,16 @@ public sealed partial class MainWindow
                 var paragraph=new Paragraph();
                 rich.Blocks.Add(paragraph);
                 AddLiveSender(paragraph.Inlines,msg.User);
-                AppendSmiles(paragraph,text,part=>paragraph.Inlines.Add(new TextRun { Text=part }));
+                FormatMessage(paragraph,text,19);
                 lines.Children.Add(rich);
             }
             else
             {
                 var block=new TextBlock { TextWrapping=TextWrapping.Wrap, IsTextSelectionEnabled=true };
                 AddLiveSender(block.Inlines,msg.User);
-                block.Inlines.Add(new TextRun { Text=text });
+                foreach(var part in WebAddresses.Split(text))
+                    if(part.Address is {} uri) AddWebLink(block.Inlines,part.Text,uri);
+                    else block.Inlines.Add(new TextRun { Text=part.Text });
                 lines.Children.Add(block);
             }
             added++;

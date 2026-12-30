@@ -47,6 +47,11 @@
       <RichTextBlock x:FieldModifier="public" x:Name="Description" MaxLines="4" LineHeight="21" LineStackingStrategy="BlockLineHeight"
                      TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
      </ScrollViewer>
+     <Grid x:Name="DeclarationRow" x:FieldModifier="public" Visibility="Collapsed" ColumnDefinitions="Auto,*" ColumnSpacing="6" Margin="0,2,0,0">
+      <FontIcon Glyph="&#xE946;" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+      <TextBlock x:Name="DeclarationText" x:FieldModifier="public" Grid.Column="1" FontSize="13" TextWrapping="Wrap"
+                 Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+     </Grid>
      <Border x:Name="GiftBar" x:FieldModifier="public" Visibility="Collapsed" Margin="0,6,0,0"
              HorizontalAlignment="Stretch" Background="#DA151515" CornerRadius="10" Padding="4,4,4,1" RequestedTheme="Dark">
       <Grid ColumnDefinitions="*,Auto">

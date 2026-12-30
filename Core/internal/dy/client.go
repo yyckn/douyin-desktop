@@ -119,7 +119,8 @@ func (c *Client) markGeneralVerify() {
 // Video is one entry of a feed: a playable video, a live room (Live), or a
 // 图文 post (Album), which has pictures and maybe music in place of PlayURL.
 type Video struct {
-	ID, Desc, Author string
+	ID, Desc, Author  string
+	AuthorDeclaration string
 	Public           bool   // explicit public visibility for the personal works filter
 	AuthorID         string // sec_uid, which Posts takes
 	AuthorUID        string // the numeric ID, which Watched takes
@@ -1363,6 +1364,7 @@ type aweme struct {
 		Volume int `json:"volume"` // 100 on 图文 posts, -1 on videos
 	} `json:"image_album_music_info"`
 	Desc        string
+	RiskInfos   json.RawMessage `json:"risk_infos"`
 	Created     int64 `json:"create_time"`
 	Digged      int   `json:"user_digged"`
 	Saved       int   `json:"collect_stat"`
@@ -1425,6 +1427,28 @@ type aweme struct {
 			FollowStatus int    `json:"follow_status"`
 		} `json:"co_creators"`
 	} `json:"cooperation_info"`
+}
+
+// The same risk_infos field also carries platform warnings. Only show
+// declarations explicitly attributed to the author, verbatim.
+func authorDeclaration(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var info struct {
+		Warn            *bool
+		Content, Notice string
+	}
+	if json.Unmarshal(raw, &info) != nil || info.Warn != nil && !*info.Warn {
+		return ""
+	}
+	for _, text := range []string{info.Content, info.Notice} {
+		text = strings.TrimSpace(text)
+		if strings.HasPrefix(text, "作者声明") || strings.HasPrefix(text, "创作者声明") {
+			return text
+		}
+	}
+	return ""
 }
 
 // coCreators are a's 共创 with an account to open, each once, the author
@@ -1544,6 +1568,7 @@ func videos(list []aweme) []Video {
 			Avatar: a.Author.Avatar.first(), Created: time.Unix(a.Created, 0),
 			Liked: a.Digged == 1, Saved: a.Saved == 1, Recommended: a.Recommended == 2, Pinned: a.Top == 1, CommentSearch: a.commentSearchPrompt(),
 			Mentions: a.mentions(), Chapters: a.chapters(), Thumbs: media.BigThumbFrames(a.Video.Thumbs), CoCreators: a.coCreators()}
+		v.AuthorDeclaration = authorDeclaration(a.RiskInfos)
 		v.RecommendCount = a.Stats.RecommendCount
 		if album := a.album(); album != nil {
 			first := album.Photos[0]

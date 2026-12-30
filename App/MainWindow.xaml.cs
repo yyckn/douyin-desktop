@@ -57,8 +57,9 @@ public sealed partial class MainWindow : Window
         AddStat("关注",u.Following,"Following");
         AddStat("粉丝",u.Followers,"Followers");
         AddStat("获赞",u.Liked,"Likes");
-        ProfileBio.Text = u.Signature?.Trim() ?? "";
-        ProfileBio.Visibility = Show(ProfileBio.Text.Length > 0);
+        string signature=u.Signature?.Trim() ?? "";
+        WriteWebText(ProfileBio.Inlines,signature);
+        ProfileBio.Visibility = Show(signature.Length > 0);
     }
 
     void CopyProfileHandle(object sender,RoutedEventArgs e)

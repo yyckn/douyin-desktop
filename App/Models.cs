@@ -5,6 +5,7 @@ public sealed partial class Video
 {
     public string ID { get; set; } = "";
     public string Desc { get; set; } = "";
+    public string AuthorDeclaration { get; set; } = "";
     public string Author { get; set; } = "";
     public string AuthorID { get; set; } = "";
     public string AuthorUID { get; set; } = "";

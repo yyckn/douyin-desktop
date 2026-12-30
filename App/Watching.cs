@@ -653,8 +653,13 @@ public sealed partial class MainWindow
 
     void MergeCreators(Video video,Video? source)
     {
-        if (source==null || source.ID!=video.ID || source.AuthorID!=video.AuthorID ||
-            source.CoCreators.Length==0 || video.CoCreators.Length!=0 || current!=video) return;
+        if (source==null || source.ID!=video.ID || source.AuthorID!=video.AuthorID || current!=video) return;
+        if(video.AuthorDeclaration.Length==0 && source.AuthorDeclaration.Length!=0)
+        {
+            video.AuthorDeclaration=source.AuthorDeclaration;
+            RenderDeclaration(ActivePage,video);
+        }
+        if(source.CoCreators.Length==0 || video.CoCreators.Length!=0) return;
         video.CoCreators=source.CoCreators;
         RenderSocialCaption(ActivePage,video);
     }
@@ -735,6 +740,13 @@ public sealed partial class MainWindow
         view.FinishCreators();
     }
 
+    static void RenderDeclaration(SwipePreview view,Video v)
+    {
+        var text=v.Local || v.Live!=null ? "" : v.AuthorDeclaration;
+        view.DeclarationText.Text=text;
+        view.DeclarationRow.Visibility=Show(text.Length>0);
+    }
+
     void RenderInfo(SwipePreview view, Video v)
     {
         RenderSocialCaption(view,v);
@@ -751,6 +763,7 @@ public sealed partial class MainWindow
         view.CaptionMix.Visibility=Show(v.Mix.ID.Length>0 && !live);
         view.CaptionMixText.Text="查看合集：" + v.Mix.Name;
         FormatCaption(view.Description,v);
+        RenderDeclaration(view,v);
         view.UpdateCaptionLimit();
         view.Like.Visibility=view.Save.Visibility=Show(!live && !v.Local);
         view.Share.Visibility=Show(!v.Local);

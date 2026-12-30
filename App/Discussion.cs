@@ -6,7 +6,6 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
-using System.Text;
 using System.Text.RegularExpressions;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics.Imaging;
@@ -18,7 +17,6 @@ using TextRun = Microsoft.UI.Xaml.Documents.Run;
 
 namespace MyDouyin;
 
-public sealed record CommentLink(int Start, int End, int Kind, string Target);
 public sealed partial class Comment
 {
     public CommentLink[] Links { get; set => field = value ?? []; } = [];
@@ -603,27 +601,19 @@ public sealed partial class MainWindow
             if (start < value.Length) paragraph.Inlines.Add(new TextRun { Text = value[start..] });
         }
 
-        // The Go client supplies UTF-8 byte offsets, including text before supplementary characters.
-        var raw = Encoding.UTF8.GetBytes(c.Text);
-        int cursor = 0;
-        void Plain(int end)
+        foreach(var part in WebAddresses.Split(c.Text,c.Links))
         {
-            var part = Encoding.UTF8.GetString(raw, cursor, end - cursor);
-            AppendSmiles(paragraph, part, AddText);
-        }
-        foreach (var link in c.Links)
-        {
-            if (link.Start < cursor || link.End > raw.Length || link.Start >= link.End) continue;
-            Plain(link.Start);
-            cursor = link.End;
-            string label = Encoding.UTF8.GetString(raw, link.Start, link.End - link.Start);
-            if (link.Kind is not (1 or 2 or 4) || link.Kind == 2 && (!Uri.TryCreate(link.Target, UriKind.Absolute, out var uri) ||
-                uri.Scheme is not ("https" or "http") ||
-                !(uri.Host == "douyin.com" || uri.Host.EndsWith(".douyin.com", StringComparison.OrdinalIgnoreCase))))
+            if(part.Address is {} uri)
             {
-                paragraph.Inlines.Add(new TextRun { Text = label });
+                AddWebLink(paragraph.Inlines,part.Text,uri);
                 continue;
             }
+            if(part.Extra is not {} link)
+            {
+                AppendSmiles(paragraph,part.Text,AddText);
+                continue;
+            }
+            string label=part.Text;
             var item = AccentLink(bold: false);
             item.Inlines.Add(new TextRun { Text = label });
             item.Click += (_, _) =>
@@ -644,7 +634,6 @@ public sealed partial class MainWindow
                 paragraph.Inlines.Add(new InlineUIContainer { Child=icon });
             }
         }
-        Plain(raw.Length);
         return text;
     }
 
@@ -848,12 +837,22 @@ public sealed partial class MainWindow
         return emojis ?? [];
     }
 
-    void FormatMessage(Paragraph paragraph, string value, double size)
+    void FormatMessage(Paragraph paragraph, string value, double size, bool interactive=true)
     {
         void Text(string part) => paragraph.Inlines.Add(new TextRun { Text=part });
-        if (!value.Contains('[') || !value.Contains(']')) { Text(value); return; }
-        _ = MessageSmiles();
-        AppendSmiles(paragraph, value, Text, size);
+        bool smiles=value.Contains('[') && value.Contains(']');
+        if (smiles) _ = MessageSmiles();
+        if (!interactive)
+        {
+            if (smiles) AppendSmiles(paragraph,value,Text,size); else Text(value);
+            return;
+        }
+        foreach(var part in WebAddresses.Split(value))
+        {
+            if(part.Address is {} uri) AddWebLink(paragraph.Inlines,part.Text,uri);
+            else if(smiles) AppendSmiles(paragraph,part.Text,Text,size);
+            else Text(part.Text);
+        }
     }
 
     void AppendSmiles(Paragraph paragraph, string part, Action<string> addText, double size=19)

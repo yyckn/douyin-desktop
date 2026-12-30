@@ -106,7 +106,7 @@
                     <Button Click="OpenPerson" Style="{StaticResource InlineButton}" Padding="0" MinHeight="0" BorderThickness="0">
                         <TextBlock TextWrapping="Wrap" TextAlignment="Left" Foreground="{ThemeResource TextFillColorSecondaryBrush}"><Run Text="{x:Bind User.Label}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/><Run Text="&#xA0;&#xA0;"/><Run Text="{x:Bind Caption}"/></TextBlock>
                     </Button>
-                    <TextBlock Visibility="{x:Bind Body}" Text="{x:Bind Text}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                    <RichTextBlock Visibility="{x:Bind Body}" DataContextChanged="MessageTextChanged" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                     <Button Visibility="{x:Bind HasOthers}" Click="ShowLikers" Content="查看其他点赞用户" Padding="0" BorderThickness="0" MinHeight="0" Style="{StaticResource InlineButton}"/>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
