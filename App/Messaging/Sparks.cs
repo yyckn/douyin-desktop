@@ -73,7 +73,7 @@ public sealed partial class MessagesView
         var item = new ToggleMenuFlyoutItem
         {
             Text="自动续火花", IsChecked=rule.Enabled,
-            Icon=new PathIcon { Data=(Microsoft.UI.Xaml.Media.Geometry)Resources["SparkFlame"] }
+            Icon=(PathIcon)((DataTemplate)Resources["SparkMenuIcon"]).LoadContent()
         };
         string today = ChatSpark.ChinaDay(DateTimeOffset.UtcNow);
         ToolTipService.SetToolTip(item, SparkStatus(key,chat,today) ??
