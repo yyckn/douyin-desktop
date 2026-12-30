@@ -34,6 +34,7 @@ public sealed partial class PlayerView : UserControl
     public bool DanmakuEnabled { get; private set; }
     internal bool LoudnessBalance { get; set; } = true;
     public bool IsPlaying => current != null && !paused && !failed;
+    internal bool CanPreload => watchTime>=.35 && !failed && (Album || ready && bufferingSince==0);
     public double PositionSeconds => position;
     internal double DurationSeconds => duration;
 
@@ -769,7 +770,9 @@ public sealed partial class PlayerView : UserControl
         }
         if (!dragging) Progress();
         if (!Album && !ready) return;
+        bool warming=CanPreload;
         watchTime += delta;
+        if (!warming && CanPreload) Command?.Invoke("warmNext");
         if (!recordedLocally && watchTime>=1)
         {
             recordedLocally=true;

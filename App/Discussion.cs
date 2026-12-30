@@ -175,6 +175,7 @@ public sealed partial class MainWindow
         discussion?.Cancel();
         discussion?.Dispose();
         discussion = null;
+        upcoming?.CancelComments();
         pendingReplyLoads = 0;
         UpdateCommentProgress();
         if (Aside.Visibility == Visibility.Collapsed) return;
@@ -284,9 +285,12 @@ public sealed partial class MainWindow
         {
             var start=Environment.TickCount64;
             DiagnosticsLog.Log($"comments.begin play={playbackId} page={commentPage}");
-            var pending=ReadSidePage<Comment[]>("Comments", new { v.ID, page = commentPage }, ct);
+            var pending=ReadSidePage<Comment[]>("Comments", new { v.ID, page = commentPage }, ct,
+                commentPage==0 ? playingWarmup?.Comments : null);
             if (commentPage == 0) _ = LoadSmiles(CancellationToken.None);
             var list=await pending;
+            if (!ct.IsCancellationRequested && commentPage==0 && playingWarmup!=null)
+                playingWarmup.Comments=null;
             var received=Environment.TickCount64;
             ct.ThrowIfCancellationRequested();
             commentPage++;
@@ -301,6 +305,7 @@ public sealed partial class MainWindow
             Thread.Footer = commentHasMore ? null :
                 new TextBlock { Text = Thread.Items.Count == 0 ? "还没有评论" : "已显示全部评论", Opacity = .68, Margin = new(6) };
             DiagnosticsLog.Log($"comments.added play={playbackId} page={commentPage-1} received={list.Length} added={added} wait_ms={received-start} insert_ms={Environment.TickCount64-received}");
+            WarmSideData();
             DispatcherQueue.TryEnqueue(EnsureCommentsFill);
         }
         catch
@@ -1175,8 +1180,14 @@ public sealed partial class MainWindow
         async Task<Danmaku[]> Load(long from)
         {
             if (bulletWindows.TryGetValue(from, out var cached)) return cached;
-            var list = await Api.Call<Danmaku[]>("Danmaku",
+            var warm=from==0 ? Usable(playingWarmup?.Bullets) : null;
+            var list = warm!=null ? await warm.WaitAsync(ct) : await Api.Call<Danmaku[]>("Danmaku",
                 new { video.ID, length = Length(), from, to = from + BulletInterval }, ct);
+            if (warm!=null && playingWarmup?.Bullets==warm)
+            {
+                playingWarmup.Bullets=null;
+                DiagnosticsLog.Log($"warm.use play={playbackId} method=Danmaku");
+            }
             ct.ThrowIfCancellationRequested();
             var sorted = list.OrderBy(x => x.At).ToArray();
             // Keep text for ordinary videos. Eviction on very long videos never

@@ -9,12 +9,12 @@ public sealed partial class MainWindow
 {
     WebView2? searchView;
     bool resettingFind;
-    static string SearchTab(Route route) => route.LocalHistory || route.SecUID!="" ? "" : route.Method switch
+    string SearchTab(Route route) => (!signedIn && route.Method=="History") || route.SecUID!="" ? "" : route.Method switch
     {
         "MyPosts"=>"post", "Liked"=>"like", "Collected"=>"favorite_collection", "History"=>"record", _=>""
     };
-    static bool PersonalQuery(Route route)=>SearchTab(route)!="" && route.Keyword.Length>0;
-    static string SearchHint(Route route)=>SearchTab(route) switch
+    bool PersonalQuery(Route route)=>SearchTab(route)!="" && route.Keyword.Length>0;
+    string SearchHint(Route route)=>SearchTab(route) switch
     {
         "post"=>"搜索你发布的作品", "like"=>"搜索你赞过的作品",
         "favorite_collection"=>"搜索你收藏的作品", "record"=>"搜索你观看的作品",
@@ -38,7 +38,14 @@ public sealed partial class MainWindow
         // while the user is browsing previously returned cards.
         ct.ThrowIfCancellationRequested();
         if (searchView?.CoreWebView2 is {} active) BackgroundWeb.SetLowMemory(active,false);
-        try { return await ReadSearchPage(route,ct); }
+        try
+        {
+            var rows=await ReadSearchPage(route,ct);
+            if(route.Method!="History" || pageNo!=0)return rows;
+            var matches=historySearchCards.Where(c=>string.Join(" ",c.Title,c.Subtitle,c.Key)
+                .Contains(route.Keyword,StringComparison.OrdinalIgnoreCase));
+            return rows.Concat(matches).ToArray();
+        }
         finally
         {
             if (!ct.IsCancellationRequested && searchView?.CoreWebView2 is {} idle)

@@ -1,6 +1,7 @@
 using Microsoft.Graphics.Canvas;
 using Microsoft.UI.Xaml.Controls;
 using System.Runtime.InteropServices;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics.DirectX;
 using Windows.Graphics.Imaging;
 using Windows.Media.Core;
@@ -83,17 +84,23 @@ internal sealed record FrameCapture(TimeSpan Position, Func<Task<FramePixels?>> 
 
 internal sealed record FramePixels(int Width, int Height, byte[] Bgra)
 {
-    internal async Task SavePng(StorageFile file)
+    internal async Task EncodePng(IRandomAccessStream encoded)
     {
-        using var encoded = new InMemoryRandomAccessStream();
         var png = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, encoded);
         png.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, (uint)Width, (uint)Height, 96, 96, Bgra);
         await png.FlushAsync();
         encoded.Seek(0);
+        if (encoded.Size == 0) throw new IOException("Empty frame");
+    }
+
+    internal async Task SavePng(StorageFile file)
+    {
+        using var encoded = new InMemoryRandomAccessStream();
+        await EncodePng(encoded);
         using var transaction = await file.OpenTransactedWriteAsync();
         var output = transaction.Stream;
         output.Size = 0;
-        if (encoded.Size == 0 || await RandomAccessStream.CopyAsync(encoded, output) != encoded.Size ||
+        if (await RandomAccessStream.CopyAsync(encoded, output) != encoded.Size ||
             !await output.FlushAsync()) throw new IOException("PNG write failed");
         await transaction.CommitAsync();
     }
@@ -117,29 +124,46 @@ public sealed partial class PlayerView
 
 public sealed partial class MainWindow
 {
-    void AddFrameAction(MenuFlyout menu)
+    void AddFrameActions(MenuFlyout menu)
     {
+        // One snapshot per menu, even if playback continues before the click.
         var frame = player?.CaptureFrame();
-        var item = new MenuFlyoutItem
+        void Add(string title, string glyph, bool copy)
         {
-            Text="保存当前视频画面", Icon=new FontIcon { Glyph="\uE722" }, IsEnabled=frame!=null
-        };
-        item.Click += (_,_) =>
-        {
-            if (frame is { } shot) Run(() => SaveFrame(shot));
-        };
+            var item = new MenuFlyoutItem
+            {
+                Text=title, Icon=new FontIcon { Glyph=glyph }, IsEnabled=frame!=null
+            };
+            item.Click += (_,_) =>
+            {
+                if (frame is { } shot) Run(() => ExportFrame(shot,copy));
+            };
+            menu.Items.Add(item);
+        }
+        Add("保存当前视频画面","\uE722",false);
+        Add("复制当前视频画面","\uE8C8",true);
         // Release the full-size frame after any pending menu click has run.
         menu.Closed += (_,_) => DispatcherQueue.TryEnqueue(() => frame = null);
-        menu.Items.Add(item);
     }
 
-    async Task SaveFrame(FrameCapture shot)
+    async Task ExportFrame(FrameCapture shot, bool copy)
     {
         try
         {
             if (await shot.Read() is not { } pixels)
             {
                 Toast("无法读取该帧，请重新打开菜单再试。");
+                return;
+            }
+            if (copy)
+            {
+                using var encoded = new InMemoryRandomAccessStream();
+                await Task.Run(() => pixels.EncodePng(encoded));
+                var data = new DataPackage();
+                data.SetBitmap(RandomAccessStreamReference.CreateFromStream(encoded));
+                Clipboard.SetContent(data);
+                Clipboard.Flush();
+                Toast("已复制当前视频画面");
                 return;
             }
             var picker = new FileSavePicker
@@ -155,8 +179,8 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            DiagnosticsLog.Log($"frame.save error={ex.GetType().Name}");
-            Toast("保存视频画面失败，请重试。");
+            DiagnosticsLog.Log($"frame.export copy={copy} error={ex.GetType().Name}");
+            Toast(copy ? "复制视频画面失败，请重试。" : "保存视频画面失败，请重试。");
         }
     }
 }

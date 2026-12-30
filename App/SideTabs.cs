@@ -77,6 +77,8 @@ public sealed partial class MainWindow
         }
         tab=SetPanelContent(ActivePage,v,tab);
         if (tab!=1 || v.Live==null) StopRoster();
+        if (tab!=0) upcoming?.CancelComments();
+        else if(commentPage>0) WarmSideData();
         UpdateCommentProgress();
         if (v.Live!=null)
         {

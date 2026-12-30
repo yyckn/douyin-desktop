@@ -42,7 +42,6 @@ public sealed class Card
 
 internal record Route(string Method, string Title, string Keyword = "", string ID = "", string SecUID = "", int Tab = 0, JsonElement? Parent = null, JsonElement? Sub = null)
 {
-    public bool LocalHistory => Method=="History" && Tab==1;
     public bool IsSearch => Method.StartsWith("Search", StringComparison.Ordinal);
     public bool IsInbox => Method is "Messages" or "Notices";
     public bool IsSpecial => IsInbox || Method == "Settings";

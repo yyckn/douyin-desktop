@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     }
     private readonly Dictionary<(Type,string,string),Task> sidePages = new();
 
-    private async Task<T> ReadSidePage<T>(string method, object? args = null, CancellationToken ct = default)
+    private async Task<T> ReadSidePage<T>(string method, object? args = null, CancellationToken ct = default, Task<T>? preload=null)
     {
         ct.ThrowIfCancellationRequested();
         var owner = videoToken.Token;
@@ -37,7 +37,12 @@ public sealed partial class MainWindow
         var cache=miss?"miss":request!.IsCompletedSuccessfully?"hit":"pending";
         if (miss)
         {
-            request = Api.Call<T>(method, args, owner, trace);
+            if (Usable(preload) is {} warmed)
+            {
+                request=warmed;
+                cache=warmed.IsCompletedSuccessfully ? "preloaded" : "preloading";
+            }
+            else request = Api.Call<T>(method, args, owner, trace);
             sidePages[key] = request;
         }
         var result="ok";

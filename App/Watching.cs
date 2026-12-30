@@ -144,7 +144,9 @@ public sealed partial class MainWindow
         if (entering) videoCommentsOpen = false;
         else if (current is { Live:null, Local:false }) videoCommentsOpen = discussion != null;
         bool reopen = resumePoint == null ? ShouldOpenThread(v) : resumePoint.Tab >= 0 && !mini;
+        var incoming=TakeUpcoming(v);
         StopWatching();
+        playingWarmup=incoming;
         livePreviewOnly=v.Live!=null && (guest ?? FeedLive(index));
         videoToken = new();
         var ct = videoToken.Token;
@@ -188,7 +190,7 @@ public sealed partial class MainWindow
         player.Focus(FocusState.Programmatic);
         var conversation = inner is { Tab:0 } ? inner : null;
         bool needsDetail=index>=0 && v.Live==null && v.PlayURL.Length==0 && v.Album==null &&
-            (conversation!=null || ((PersonalQuery(page) || page.LocalHistory) && inner==null));
+            (conversation!=null || ((PersonalQuery(page) || page.Method=="History") && inner==null));
         bool needsLive=v.Live is { WebRID.Length: > 0, HLS.Length: 0, H264HLS.Length: 0, Streams.Length: 0 };
         if(v.Live!=null && livePreviewOnly)
         {
@@ -215,7 +217,7 @@ public sealed partial class MainWindow
             {
                 try
                 {
-                    var pending=conversation!=null ? ConversationPreview(v.ID)?.Detail : null;
+                    var pending=Usable(playingWarmup?.Detail) ?? (conversation!=null ? Usable(ConversationPreview(v.ID)?.Detail) : null);
                     var detail=pending!=null ? await pending.WaitAsync(ct) : await Api.Call<Video>("Video",new {id=v.ID},ct,trace);
                     ct.ThrowIfCancellationRequested();
                     if(detail.ID!=v.ID) throw new ApiException("未能获取该作品的播放信息。");
@@ -310,6 +312,9 @@ public sealed partial class MainWindow
             while (prefs.Positions.Count>200) prefs.Positions.Remove(prefs.Positions.Keys.First());
         }
         videoToken.Cancel();
+        upcoming?.Dispose();
+        playingWarmup?.Dispose();
+        upcoming=playingWarmup=null;
         ResetGifts();
         audience=null;
         bulletWindows.Clear();
@@ -860,6 +865,7 @@ public sealed partial class MainWindow
             if (current is not { } v || authActive) return;
             switch(action)
             {
+                case "warmNext": PrepareFeed(); break;
                 case "orderChanged": UpdateNavigationButtons(); WarmNeighbors(); break;
                 case "prev": Run(()=>Step(-1)); break;
                 case "next": Run(()=>Step(1)); break;
@@ -877,7 +883,7 @@ public sealed partial class MainWindow
                     break;
                 case "close": EndThread(true); break;
                 case "picture": case "emoji": DiscussionAction(action); break;
-                case "danmaku": BeginBullets(); break;
+                case "danmaku": BeginBullets(); WarmSideData(); break;
                 case "compact": Present(AppWindowPresenterKind.CompactOverlay); break;
                 case "fullscreen": Present(AppWindowPresenterKind.FullScreen); break;
                 case "clean": case "restore":
@@ -966,9 +972,13 @@ public sealed partial class MainWindow
     }
     void AddDownloads(MenuFlyout menu, Video v, bool contextMenu=false)
     {
+        if (v.Album==null)
+        {
+            AddFrameActions(menu);
+            menu.Items.Add(new MenuFlyoutSeparator());
+        }
         AddVideoAction(menu,v,v.Album==null?"下载视频":contextMenu?"下载全部图片":"下载图片","download","\uE896");
-        if (v.Album==null) AddFrameAction(menu);
-        else if (contextMenu)
+        if (v.Album!=null && contextMenu)
         {
             int index=player?.VisiblePhotoIndex() ?? -1;
             var save=new MenuFlyoutItem

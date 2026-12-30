@@ -143,7 +143,7 @@ public sealed partial class MainWindow
     // A full author/collection page replaces the browse grid. Preserve the actual
     // parent cards so Back never issues a fresh recommendation request.
     sealed record Origin(Route Page, Card[] Cards, int Number, bool More, string Cursor,
-        PlaybackPoint Point, PlaybackPoint[] Parents, int Depth);
+        PlaybackPoint Point, PlaybackPoint[] Parents, int Depth, HistoryTimeline? Timeline=null);
     readonly Stack<Origin> origins = new();
     Origin? savedFeed;
 

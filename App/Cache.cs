@@ -76,12 +76,21 @@ public sealed partial class MainWindow
     void PrepareFeed()
     {
         var wanted = new List<string>(2);
-        if ((page.Method == "Feed" || inner != null) && selected >= 0 && current != null)
+        var next=PlanUpcoming();
+        if (selected >= 0 && current != null)
         {
             int step = player?.Reverse == true ? -1 : 1;
-            for (int i = selected + step; i >= 0 && i < PlaybackCount && Math.Abs(i-selected) <= 2; i += step)
-                if (VideoAt(i) is { Local:false, Live:null, Album:null, PlayURL.Length:>0 } v)
-                    wanted.Add(Resolution.Source(v,prefs.DefaultQuality));
+            int count=page.Method=="Feed" || inner!=null ? 2 : 1;
+            for (int n=1;n<=count;n++)
+            {
+                int i=selected+n*step;
+                if ((uint)i>=PlaybackCount) break;
+                var candidate=n==1 ? next : VideoAt(i);
+                if (candidate is not { Local:false, Live:null, Album:null, PlayURL.Length:>0 } v) continue;
+                string source=Resolution.Source(v,prefs.DefaultQuality);
+                if (inner is {Tab:0} && ConversationPreview(v.ID) is { Local:not null } shared && shared.Source==source) continue;
+                wanted.Add(source);
+            }
         }
         foreach (var url in clips.Keys.Except(wanted).ToArray())
         {
@@ -89,6 +98,7 @@ public sealed partial class MainWindow
             clips[url].Cancel.Dispose();
             clips.Remove(url);
         }
+        if (player?.CanPreload!=true || authActive || closing) return;
         for (int i = 0; i < wanted.Count; i++)
         {
             var url = wanted[i];
@@ -96,6 +106,7 @@ public sealed partial class MainWindow
             var clip = clips[url] = new();
             _ = WarmClipAsync(url,clip,i);
         }
+        WarmSideData();
     }
 
     async Task WarmClipAsync(string url, WarmClip clip, int index)
@@ -103,24 +114,40 @@ public sealed partial class MainWindow
         var token = clip.Cancel.Token;
         try
         {
-            // Avoid competing with first-frame buffering or a fast swipe.
-            await Task.Delay(450 + 850 * index,token);
-            for (int i=0; i<40 && player?.PositionSeconds < .2 && current?.Live==null; i++)
-                await Task.Delay(100,token);
+            // First frame and some actual playback have already been observed.
+            // Stagger the more distant neighbor so the next clip has priority.
+            if (index>0) await Task.Delay(900,token);
+            if (player?.CanPreload!=true || authActive) return;
             var local = await Api.Call<string>("PrefetchVideo",new { url },token);
             if (!token.IsCancellationRequested && Uri.TryCreate(local,UriKind.Absolute,out var uri)
-                && uri.IsLoopback && uri.Scheme=="http") clip.Local=local;
+                && uri.IsLoopback && uri.Scheme=="http")
+            {
+                clip.Local=local;
+                DiagnosticsLog.Log($"warm.video play={playbackId} rank={index+1} result=ok");
+            }
         }
-        catch (Exception) { /* Speculative requests must never interrupt playback. */ }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested)
+                DiagnosticsLog.Log($"warm.video play={playbackId} rank={index+1} result={DiagnosticsLog.Outcome(ex)}");
+        }
+        finally
+        {
+            if (clip.Local==null && clips.GetValueOrDefault(url)==clip)
+            {
+                clips.Remove(url);
+                clip.Cancel.Dispose();
+            }
+        }
     }
 
-    sealed record SavedList(Card[] Rows, int Page, bool More, long Expires, string Account);
+    sealed record SavedList(Card[] Rows, int Page, bool More, long Expires, string Account, HistoryTimeline? Timeline, string Cursor);
     readonly Dictionary<string,SavedList> personal = new();
     long listExpires;
     int listRevision, activeListRevision;
 
     // The account cache is keyed by section only. A keyword has its own paging cursor.
-    static bool Personal(Route p) => !p.LocalHistory && p.SecUID=="" && string.IsNullOrWhiteSpace(p.Keyword) && p.Method is
+    static bool Personal(Route p) => p.SecUID=="" && string.IsNullOrWhiteSpace(p.Keyword) && p.Method is
         "MyPosts" or "Liked" or "Collected" or "CollectedMixes" or "WatchLater" or "History" or "Following" or "Followers";
 
     void InvalidateLists()
@@ -137,6 +164,8 @@ public sealed partial class MainWindow
         if (!personal.Remove(target.Method,out var saved) || refresh ||
             saved.Account!=Api.Profile || saved.Expires<=Environment.TickCount64) return false;
         listExpires = saved.Expires;
+        timeline=saved.Timeline;
+        browseCursor=saved.Cursor;
         busy=true;
         foreach(var row in saved.Rows)
         {
@@ -157,6 +186,6 @@ public sealed partial class MainWindow
         // an incomplete list or a truncated snapshot with the wrong page number.
         if (!signedIn || !Personal(page) || busy || pageNo==0 || items.Count is 0 or > 120 ||
             activeListRevision!=listRevision || Environment.TickCount64>=listExpires) return;
-        personal[page.Method]=new(items.ToArray(),pageNo,hasMore,listExpires,Api.Profile);
+        personal[page.Method]=new(items.ToArray(),pageNo,hasMore,listExpires,Api.Profile,timeline,browseCursor);
     }
 }

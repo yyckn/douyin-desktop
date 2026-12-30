@@ -469,7 +469,7 @@ public sealed partial class MainWindow : Window
             signedIn=false;
             savedFeed=null;
             UpdateAccount();
-            if(page.Method=="History")Navigate(new("History","观看历史",Tab:1),false,true);
+            if(page.Method=="History")Navigate(new("History","观看历史"),false,true);
             PromptLoginOnce();
             return;
         }
@@ -537,7 +537,8 @@ public sealed partial class MainWindow : Window
         if(historyOwner.Task.IsCompleted)historyOwner=new(TaskCreationOptions.RunContinuationsAsynchronously);
         if(!signedIn)BindHistoryOwner("guest");
         recentHistory.Clear();
-        historyIds=[];
+        timeline=null;
+        historySearchCards=[];
         var revision = ++accountRevision;
         badgeLifetime?.Cancel();
         badgeLifetime = null;
@@ -608,7 +609,7 @@ public sealed partial class MainWindow : Window
     void Navigate(Route target, bool remember = true, bool refresh = false, Origin? restore = null)
     {
         if (closing || authActive) return;
-        if(target.Method=="History" && !signedIn)target=target with {Tab=1,Keyword=""};
+        if(target.Method=="History" && !signedIn)target=target with {Keyword=""};
         if (target.Method == "Feed" && refresh) savedFeed = null;
         else
         {
@@ -624,10 +625,10 @@ public sealed partial class MainWindow : Window
         {
             history.Push(page);
             if (current != null && target.Method is ("Posts" or "MixVideos"))
-                origins.Push(new(page, items.ToArray(), pageNo, hasMore, browseCursor, CapturePoint(), parents.ToArray(), history.Count));
+                origins.Push(new(page, items.ToArray(), pageNo, hasMore, browseCursor, CapturePoint(), parents.ToArray(), history.Count, timeline));
         }
         while (origins.TryPeek(out var stale) && stale.Depth > history.Count) origins.Pop();
-        browseCursor = restore?.Cursor ?? (target.Method is "Posts" or "MixVideos" ? Guid.NewGuid().ToString("N") : "");
+        browseCursor = restore?.Cursor ?? (target.Method is "Posts" or "MixVideos" or "History" ? Guid.NewGuid().ToString("N") : "");
         LeavePlayer();
         StopUpdateDemo();
         pageToken.Cancel();
@@ -636,6 +637,10 @@ public sealed partial class MainWindow : Window
         inbox?.Stop();
         editingKeys=false;
         bool settingsTransition=page.Method=="Settings" && target.Method=="Settings" && page.Tab!=target.Tab;
+        if(target.Method!="History" || !PersonalQuery(target)) historySearchCards=[];
+        else if(page.Method=="History" && page.Keyword=="") historySearchCards=items.ToArray();
+        timeline=restore?.Timeline;
+        ClearHistoryButton.Visibility=Show(target.Method=="History");
         page = target;
         historyDelay.Stop();
         resettingFind=true;
@@ -782,13 +787,7 @@ public sealed partial class MainWindow : Window
 
     async Task SetupFilters(Route p, CancellationToken ct, bool restored=false)
     {
-        if(p.Method=="History")
-        {
-            if(signedIn)Chip("云端",p with {Tab=0,Keyword=""},!p.LocalHistory);
-            Chip("本机",p with {Tab=1,Keyword=""},p.LocalHistory);
-            if(p.LocalHistory)Filters.Children.Add(ActionButton("清空本地历史",()=>Run(ClearLocalHistory)));
-        }
-        else if (p.Method == "Picks")
+        if (p.Method == "Picks")
         {
             tabs ??= await Api.Call<Category[]>("Tabs", null, ct);
             if (ct.IsCancellationRequested) return;
@@ -882,7 +881,7 @@ public sealed partial class MainWindow : Window
             {
                 "SearchUsers" or "Following" or "Followers" => (await Api.Call<Profile[]>(p.Method,query,ct)).Select(u=>new Card{User=u}).ToArray(),
                 "CollectedMixes" => (await Api.Call<Mix[]>(p.Method,query,ct)).Select(m=>new Card{Series=m}).ToArray(),
-                "History" when p.LocalHistory => await LocalHistoryPage(ct),
+                "History" => await HistoryPage(query,ct),
                 "Local" => await LocalFiles(p.Tab,ct),
                 "Downloads" => RecentDownloads(),
                 _ => (await Api.Call<Video[]>(method,query,ct)).Select(v=>new Card{Video=v}).ToArray()
@@ -898,8 +897,9 @@ public sealed partial class MainWindow : Window
                 items.Add(row);
             }
             pageNo++;
-            if(p.LocalHistory)Run(()=>FillHistoryCards(rows,ct));
-            hasMore = p.LocalHistory ? pageNo*20<historyIds.Length : rows.Length > 0 && p.Method is not ("Local" or "SearchUsers" or "FollowLive" or "Downloads");
+            bool mergedHistory=p.Method=="History" && !PersonalQuery(p);
+            if(mergedHistory)Run(()=>FillHistoryCards(rows,ct));
+            hasMore = mergedHistory ? timeline?.More==true : rows.Length > 0 && p.Method is not ("Local" or "SearchUsers" or "FollowLive" or "Downloads");
             if (current is not null && selected>=0)
             {
                 UpdateNavigationButtons();
@@ -908,8 +908,8 @@ public sealed partial class MainWindow : Window
             if(PersonalQuery(p)) MatchCount.Text=$"{items.Count} 项";
             if(items.Count==0 && PersonalQuery(p))
                 NoResults("没有找到相关作品","换个关键词，或清空搜索框返回列表。");
-            else if(items.Count==0 && p.LocalHistory)
-                NoResults("暂无本地历史","观看视频或图文满 1 秒后，记录会显示在这里。");
+            else if(items.Count==0 && mergedHistory)
+                NoResults("暂无观看历史","观看视频或图文满 1 秒后，记录会显示在这里。");
             else if (items.Count == 0)
                 NoResults(p.Method=="Local"?"还没有本地视频":"暂无内容", p.Method=="Local"?"选择一个包含视频的文件夹，或切换分类。":"试试刷新或切换分类。");
             else if (before==0 && p.Method=="SearchUsers") UserResults.ScrollIntoView(items[0]);
@@ -1022,7 +1022,7 @@ public sealed partial class MainWindow : Window
             if(child is Button button && !ReferenceEquals(button,ProfileFind))
                 button.Visibility=Show(!compact);
         Refresh.Visibility=Show(!compact);
-        double reserved=compact ? 145 : isProfile ? 400 : 310;
+        double reserved=(compact ? 145 : isProfile ? 400 : 310) + (page.Method=="History" ? 42 : 0);
         LocalFind.Width=Math.Clamp(PageHeader.ActualWidth-reserved,145,380);
         MatchCount.Visibility=Show(LocalFind.Width>(SearchTab(page)==""?225:290));
     }
