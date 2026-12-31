@@ -55,8 +55,6 @@ public sealed partial class MainWindow
         DropCommentLeads();
         activeComments?.Dispose();
         activeComments=null;
-        replyVerificationUntil=0;
-        replyVerificationVideo=null;
         foreach (var key in sidePages.Keys.Where(k=>k.Item2 is "Comments" or "Replies").ToArray())
             sidePages.Remove(key);
         if (discussion==null || current is not {Live:null}) return;
@@ -101,7 +99,7 @@ public sealed partial class MainWindow
         commentDirection=(index<selected ? -1 : 1)*(player?.Reverse==true ? -1 : 1);
     }
 
-    bool MayPrimeComments => !closing && !authActive && !browserMinimized && pendingReplyLoads==0 && discussion!=null && SideTabs.SelectedIndex==0 &&
+    bool MayPrimeComments => !closing && !authActive && !waitingForCommentPanel && !browserMinimized && pendingReplyLoads==0 && discussion!=null && SideTabs.SelectedIndex==0 &&
         (signedIn || commentPage>0) && Thread.Footer is not Button &&
         selected>=0 && current!=null && player?.OpeningBuffered==true &&
         Environment.TickCount64>=Math.Max(deferWarmupUntil,nextBackgroundVerification);

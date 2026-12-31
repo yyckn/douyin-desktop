@@ -53,6 +53,8 @@ type Client struct {
 	// replyPageUntil is the deadline for resuming a blocked read on
 	// the official page after interactive verification.
 	replyPageUntil atomic.Int64
+	// Reader affinity only. Never treated as verification of other operations.
+	warmRepliesUntil atomic.Int64
 	// generalVerifyUntil holds a UnixNano deadline after /general/search/single/
 	// returned ErrVerify so SearchGeneralElseVideos goes straight to /search/item/
 	// instead of repeatedly poking the more strictly rate-limited general endpoint.
@@ -98,6 +100,7 @@ func (c *Client) onPage() bool { return c.now().UnixNano() < c.replyPageUntil.Lo
 // ResetReplyPage lets the next Replies call try the direct Go client again.
 func (c *Client) ResetReplyPage() {
 	c.replyPageUntil.Store(0)
+	c.warmRepliesUntil.Store(0)
 	c.generalVerifyUntil.Store(0)
 }
 

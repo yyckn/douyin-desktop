@@ -334,3 +334,57 @@ func TestGuestCommentManualResume(t *testing.T) {
 		t.Fatal(err, trace)
 	}
 }
+
+func TestReplyReaderTracksSuccessNotChallenges(t *testing.T) {
+	c, calls := fakeDouyin(func(r *http.Request) string {
+		switch r.URL.Query().Get("comment_id") {
+		case "empty":
+			return ""
+		case "denied":
+			return `{"status_code":2154}`
+		}
+		return `{"comments":[{"cid":"direct"}]}`
+	})
+	now := time.Now()
+	c.nowFunc = func() time.Time { return now }
+	c.login.Store(&login{signedIn: true})
+	w := &fakeWeb{replies: []string{
+		reply(`{"comments":[{"cid":"page"}]}`),
+		reply(`{"comments":[{"cid":"page"}]}`),
+		`{"http":200,"verify":true}`,
+		reply(`{"comments":[{"cid":"page"}]}`),
+	}}
+	c.SetWeb(w)
+	check := func(id, want string) {
+		t.Helper()
+		tr := &CommentTiming{}
+		rows, err := c.CommentPages("video", id, "")(TraceComments(t.Context(), tr))
+		if want == "blocked" {
+			if !errors.Is(err, ErrVerify) || tr.Direct+tr.Page != 1 {
+				t.Fatal(err, tr)
+			}
+		} else if err != nil || len(rows) != 1 || rows[0].ID != want {
+			t.Fatal(id, rows, err)
+		}
+	}
+	check("first", "direct")
+	check("denied", "blocked")
+	check("second", "direct")
+	check("empty", "page")
+	now = now.Add(c.cooldown() - time.Second)
+	check("third", "page")
+	check("", "direct")
+	now = now.Add(2 * time.Second)
+	check("fourth", "blocked")
+	if c.onPage() {
+		t.Fatal("reader choice is not verification")
+	}
+	now = now.Add(c.cooldown())
+	check("cold", "direct")
+	check("empty", "page")
+	c.ResetReplyPage()
+	check("reset", "direct")
+	if len(*calls) != 8 || len(w.scripts) != 4 {
+		t.Fatalf("direct %d page %d", len(*calls), len(w.scripts))
+	}
+}

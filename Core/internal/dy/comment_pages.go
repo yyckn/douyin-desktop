@@ -110,7 +110,11 @@ func (c *Client) CommentPages(videoID, parent, target string) func(context.Conte
 			// access; a fresh challenge still stops the read immediately.
 			useVerifiedPage := trace != nil && c.onPage() &&
 				(trace.Resume || (!guest && parent != "" && trace.ReplyPage))
-			page := c.web != nil && (preferPage || useVerifiedPage)
+				// As in RepliesAt, reuse a recently successful official reader
+			// across adjacent threads. A cold reader still starts directly.
+			accountReply := parent != "" && !guest && c.SignedIn()
+			warm := accountReply && c.now().UnixNano() < c.warmRepliesUntil.Load()
+			page := c.web != nil && (preferPage || useVerifiedPage || warm)
 			var b []byte
 			var err error
 			if !page {
@@ -173,6 +177,9 @@ func (c *Client) CommentPages(videoID, parent, target string) func(context.Conte
 			}
 			if err = ctx.Err(); err != nil {
 				return nil, err
+			}
+			if accountReply && page && len(out) != 0 {
+				c.warmRepliesUntil.Store(c.now().Add(c.cooldown()).UnixNano())
 			}
 			preferPage = page
 			done = r.HasMore == 0 || r.Cursor <= cursor

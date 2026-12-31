@@ -451,7 +451,7 @@ public sealed partial class MainWindow : Window
         if (closing) return;
         if (verify && automatic) RequireVerification(retryRead,source);
         else if (verify) DiagnosticsLog.Log($"verification.prompt mode=manual source={DiagnosticsLog.Name(source)}");
-        if (authActive) return;
+        if (authActive || (verify && waitingForCommentPanel)) return;
         Notice.Message = text;
         Notice.Severity = severity;
         Notice.ActionButton = verify ? ActionButton("去验证", () => ShowAccountOverlay(true,null,retryRead)) : null;

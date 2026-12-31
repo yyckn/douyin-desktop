@@ -40,6 +40,8 @@ internal sealed class ReplyThread(Comment root)
         return [..items];
     }
     public bool Expanded { get; set; }
+    public long VerificationUntil { get; set; }
+    public int VerificationRevision { get; set; }
 
     public int InsertSent(Comment target, Comment sent)
     {
@@ -58,9 +60,10 @@ internal sealed class ReplyThread(Comment root)
     public int MergePage(Comment[] batch)
     {
         int old = Items.Count;
+        var seen = Items.Select(r => r.ID).ToHashSet(StringComparer.Ordinal);
         foreach (var reply in batch)
         {
-            if (Items.Any(r => r.ID == reply.ID)) continue;
+            if (reply.ID.Length!=0 && !seen.Add(reply.ID)) continue;
             reply.ParentID = root.ID;
             Items.Add(reply);
         }
@@ -153,8 +156,6 @@ public sealed partial class MainWindow
     private ScrollViewer? commentScroll;
     private bool commentLoading, commentHasMore = true;
     private int pendingReplyLoads;
-    private long replyVerificationUntil;
-    private string? replyVerificationVideo;
     private bool hasReplyThreads;
 
     void UpdateReplyInterest()
@@ -166,7 +167,7 @@ public sealed partial class MainWindow
     private void UpdateCommentProgress()
     {
         CommentProgress.Visibility = Show(discussion != null && SideTabs.SelectedIndex == 0 &&
-            (commentLoading || pendingReplyLoads > 0));
+            (commentLoading || pendingReplyLoads > 0 || waitingForCommentPanel));
     }
 
     private void FinishPanelMotion()
@@ -225,6 +226,7 @@ public sealed partial class MainWindow
 
     void EndThread(bool animate=false,bool carryComments=false)
     {
+        CancelCommentPanelCheck();
         StopRoster();
         var from = Aside.ActualWidth;
         smilePopup?.Hide();
@@ -332,7 +334,7 @@ public sealed partial class MainWindow
 
     void LoadNextCommentPage()
     {
-        if (authActive || pendingReplyLoads!=0 || SideTabs.SelectedIndex!=0 ||
+        if (authActive || waitingForCommentPanel || pendingReplyLoads!=0 || SideTabs.SelectedIndex!=0 ||
             commentLoading || !commentHasMore || Thread.Footer is Button || discussion is not { } request ||
             current is not { Live:null } video) return;
         Run(()=>MoreComments(video,request.Token));
@@ -509,7 +511,7 @@ public sealed partial class MainWindow
             async Task ReadReplies(bool resumed)
             {
                 if (current == null || ct.IsCancellationRequested || SideTabs.SelectedIndex!=0 ||
-                    authActive || state.NextPage < 0 || loading) return;
+                    authActive || waitingForCommentPanel || state.NextPage < 0 || loading) return;
                 var pageIndex=state.NextPage;
                 void RetryRead()
                 {
@@ -521,15 +523,18 @@ public sealed partial class MainWindow
                 // Closing a challenge does not complete it. While it is pending,
                 // offer the existing verification action instead of issuing the
                 // same failed request for every click. Cached rows stay usable.
-                if (!resumed && current.ID==replyVerificationVideo && Environment.TickCount64<replyVerificationUntil)
+                if (!resumed && state.VerificationRevision==accountRevision &&
+                    Environment.TickCount64<state.VerificationUntil)
                 {
                     DiagnosticsLog.Log($"replies.paused play={playbackId} page={pageIndex}");
                     Toast("展开更多回复前，请先完成验证。",InfoBarSeverity.Warning,
                         verify:true,automatic:false,retryRead:RetryRead);
                     return;
                 }
+                state.VerificationUntil=0;
                 loading = true;
-                toggle.IsEnabled = more.IsEnabled = false;
+                toggle.IsEnabled = replies.Count>0;
+                more.IsEnabled = false;
                 pendingReplyLoads++;
                 account.ReadingComments();
                 UpdateCommentProgress();
@@ -537,26 +542,40 @@ public sealed partial class MainWindow
                 {
                     var start=Environment.TickCount64;
                     var trace=playbackId;
-                    var batch = await ReadSidePage<Comment[]>("Replies",
-                        new { current.ID, commentID = c.ID, page = pageIndex }, ct);
-                    ct.ThrowIfCancellationRequested();
-                    var received=Environment.TickCount64;
-                    int added = state.MergePage(batch);
-                    if (added == 0 && state.NextPage < 0) Toast("暂无更多回复");
+                    int added;
+                    long received;
+                    // Inline and posted replies can cover an entire page. Skip
+                    // an overlap without requiring another click, but stay bounded.
+                    for (int overlap=0;;overlap++)
+                    {
+                        pageIndex=state.NextPage;
+                        var batch = await ReadSidePage<Comment[]>("Replies",
+                            new { current.ID, commentID = c.ID, page = pageIndex }, ct);
+                        ct.ThrowIfCancellationRequested();
+                        received=Environment.TickCount64;
+                        bool collapsed=replies.Count>0 && !state.Expanded;
+                        added=state.MergePage(batch);
+                        // Keep the arriving data, but respect a collapse during I/O.
+                        if (collapsed) { state.Expanded=false; break; }
+                        if (added!=0 || state.NextPage<0 || overlap>=2 || SideTabs.SelectedIndex!=0 ||
+                            authActive || waitingForCommentPanel) break;
+                    }
+                    if (added == 0 && state.NextPage < 0 && replies.Count==0) Toast("暂无更多回复");
                     refresh?.Invoke(-1);
                     DiagnosticsLog.Log($"replies.added play={trace} page={pageIndex} added={added} wait_ms={received-start} insert_ms={Environment.TickCount64-received}");
                 }
                 catch (ApiException ex) when (ex.Verify)
                 {
-                    if (ct.IsCancellationRequested || SideTabs.SelectedIndex!=0) return;
+                    if (ct.IsCancellationRequested || SideTabs.SelectedIndex!=0 || (replies.Count>0 && !state.Expanded)) return;
                     deferWarmupUntil=Environment.TickCount64+300_000;
-                    replyVerificationVideo=current?.ID;
-                    replyVerificationUntil=deferWarmupUntil;
+                    state.VerificationRevision=accountRevision;
+                    state.VerificationUntil=deferWarmupUntil;
                     if (resumed)
                     {
                         Toast("验证后仍未能加载回复，请稍后再点展开。", InfoBarSeverity.Warning);
                         return;
                     }
+                    if (JoinCommentVerification(state,RetryRead)) return;
                     Toast("展开回复需要完成验证。",InfoBarSeverity.Warning,verify:true,automatic:signedIn,retryRead:RetryRead);
                 }
                 finally
@@ -567,7 +586,7 @@ public sealed partial class MainWindow
                         pendingReplyLoads--;
                         UpdateCommentProgress();
                         toggle.IsEnabled = more.IsEnabled = true;
-                        if (pendingReplyLoads==0 && !authActive && SideTabs.SelectedIndex==0)
+                        if (pendingReplyLoads==0 && !authActive && !waitingForCommentPanel && SideTabs.SelectedIndex==0)
                         {
                             DispatcherQueue.TryEnqueue(EnsureCommentsFill);
                             PrimeComments();

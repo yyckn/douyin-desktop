@@ -105,7 +105,7 @@ public sealed partial class MainWindow
         }
         tab=SetPanelContent(ActivePage,v,tab);
         if (tab!=1 || v.Live==null) StopRoster();
-        if (tab!=0) DropCommentLeads();
+        if (tab!=0) { CancelCommentPanelCheck(); DropCommentLeads(); }
         UpdateReplyInterest();
         UpdateCommentProgress();
         if (v.Live!=null)

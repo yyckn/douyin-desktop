@@ -421,14 +421,28 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
     // disappearing prompts, login state and timeouts are not indicators of success.
     private const string VerificationStatus = """
         (() => {
-          const visible = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible'
-              && !el.closest('[hidden],[aria-hidden="true"]') && getComputedStyle(el).opacity !== '0';
-          const panel = '[id*="captcha" i],[class*="captcha" i],[id*="verify" i],[class*="verify" i]';
+          const visible = el => {
+            const r = el.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.right <= 0 ||
+                r.top >= innerHeight || r.left >= innerWidth ||
+                el.closest('[hidden],[aria-hidden="true"]')) return false;
+            return el.checkVisibility ? el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})
+                : getComputedStyle(el).visibility === 'visible' && getComputedStyle(el).opacity !== '0';
+          };
+          // Exclude profile verification badges and empty SDK mount points.
+          const panel = '#captcha_container, .captcha_verify_container, .vc-captcha-verify-container, ' +
+              '#secsdk-captcha-drag-wrapper, #vc_captcha_wrapper, #uc-second-verify, .second-verify-mask, ' +
+              '[class*="second_verify_mask"], [class*="face_auth_mask"], .vc-second-valid-container, ' +
+              'iframe[src*="/verifycenter/"], [role="dialog"][class*="verify" i], [role="dialog"][class*="captcha" i]';
           const success = /^(?:安全|身份|人机|扫码)?验证(?:已)?(?:成功|通过)[！!。]?$/;
           let shown = false;
           for (const box of document.querySelectorAll(panel)) {
             if (!visible(box)) continue;
-            shown = true;
+            const r = box.getBoundingClientRect();
+            const content = box.matches('iframe') ||
+                [...box.querySelectorAll('iframe,canvas,img,svg,input,button,[role="slider"]')].some(visible) ||
+                /滑动|滑块|拖动|按顺序|点击下图|扫码|验证码|人脸验证|安全验证/.test(box.innerText || '');
+            if (r.width >= 100 && r.height >= 32 && content) shown = true;
             for (const status of box.querySelectorAll('[role="status"],[role="alert"],[class*="success" i],span,p'))
               if (visible(status) && success.test(status.innerText?.trim())) return "passed";
             if (success.test(box.innerText?.trim())) return "passed";
@@ -437,7 +451,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         })()
         """;
 
-    public async Task<bool> Show(bool verify, Action ready)
+    public async Task<bool> Show(bool verify, Action ready, bool waitForPanel=false)
     {
         var attempt = ++generation;
         visible = true;
@@ -446,6 +460,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         {
             if (!visible || generation != attempt || retired) return false;
             var web = await Ensure();
+            if (!visible || generation != attempt || retired) return false;
             if (!verify || loaded == "") await Load(web, LoginUrl, force: !verify);
         }
         finally { gate.Release(); }
@@ -466,9 +481,15 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
                     return false;
                 }
             }
-            var request = Callback();
-            ready();
-            bool seenPanel=false, callbackRead=false;
+            // A page-originated read may already have displayed the real
+            // prompt. Do not relaunch it or navigate away from that prompt.
+            bool existing = waitForPanel && view?.CoreWebView2 is { } opened && Official(opened.Source) &&
+                await opened.ExecuteScriptAsync(VerificationStatus)=="\"shown\"";
+            token.ThrowIfCancellationRequested();
+            var request = existing ? Task.FromResult(false) : Callback();
+            if (existing || !waitForPanel) ready();
+            long panelDeadline=Environment.TickCount64+6000;
+            bool seenPanel=existing, callbackRead=false;
             long until = Environment.TickCount64 + 180_000;
             while (visible && attempt==generation && !retired && Environment.TickCount64<until)
             {
@@ -487,13 +508,20 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
                 {
                     var status = await web.ExecuteScriptAsync(VerificationStatus);
                     token.ThrowIfCancellationRequested();
-                    if (status=="\"shown\"") seenPanel=true;
+                    if (!visible || attempt!=generation || retired || !Official(web.Source)) return false;
+                    if (!seenPanel && status=="\"shown\"")
+                    {
+                        seenPanel=true;
+                        if (waitForPanel) ready();
+                    }
                     if (seenPanel && status=="\"passed\"" && Official(web.Source) && visible && attempt==generation)
                     {
                         DiagnosticsLog.Log("verification.completed source=visibleStatus");
                         return true;
                     }
                 }
+                if (waitForPanel && !seenPanel && Environment.TickCount64>=panelDeadline)
+                    return false;
                 var delay = Task.Delay(350,token);
                 if (callbackRead) await delay;
                 else await Task.WhenAny(request,delay);
