@@ -44,6 +44,27 @@ public sealed partial class MainWindow
     FirstComments? activeComments, backComments;
     int commentDirection=1;
 
+    bool commentOwnerSignedIn;
+
+    // Do not reuse guest rows, inline replies or cursors after signing in.
+    // On expiry close the old thread; never retry it as a different viewer.
+    void UpdateCommentScope()
+    {
+        if (commentOwnerSignedIn==signedIn) return;
+        commentOwnerSignedIn=signedIn;
+        DropCommentLeads();
+        activeComments?.Dispose();
+        activeComments=null;
+        replyVerificationUntil=0;
+        replyVerificationVideo=null;
+        foreach (var key in sidePages.Keys.Where(k=>k.Item2 is "Comments" or "Replies").ToArray())
+            sidePages.Remove(key);
+        if (discussion==null || current is not {Live:null}) return;
+        int tab=Math.Max(0,SideTabs.SelectedIndex);
+        EndThread();
+        if (signedIn) ShowThread(tab:tab);
+    }
+
     void DropCommentLeads()
     {
         backComments?.Dispose();
@@ -81,6 +102,7 @@ public sealed partial class MainWindow
     }
 
     bool MayPrimeComments => !closing && !authActive && !browserMinimized && pendingReplyLoads==0 && discussion!=null && SideTabs.SelectedIndex==0 &&
+        (signedIn || commentPage>0) && Thread.Footer is not Button &&
         selected>=0 && current!=null && player?.OpeningBuffered==true &&
         Environment.TickCount64>=Math.Max(deferWarmupUntil,nextBackgroundVerification);
 

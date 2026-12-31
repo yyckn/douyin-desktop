@@ -37,7 +37,9 @@ public sealed partial class MainWindow
         var cache=miss?"miss":request!.IsCompletedSuccessfully?"hit":"pending";
         if (miss)
         {
-            if (Usable(preload) is {} warmed)
+            // Observe speculative failures once as well. Dropping a completed
+            // failure here silently repeated the request on every swipe.
+            if (preload is { IsCanceled:false } warmed)
             {
                 request=warmed;
                 cache=warmed.IsCompletedSuccessfully ? "preloaded" : "preloading";

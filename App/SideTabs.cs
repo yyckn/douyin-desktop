@@ -63,8 +63,9 @@ public sealed partial class MainWindow
         view.Picture.Visibility=Show(!live);
         view.Input.PlaceholderText=live?"和主播聊一聊":"写下你的评论";
         if(view.SideTabs.SelectedIndex!=tab)view.SideTabs.SelectedIndex=tab;
-        bool readOnly=live && (guest || !signedIn);
-        view.LiveReadOnly.Content=guest ? "点击进入直播间即可发送评论" : "登录后才能发言";
+        bool readOnly=!signedIn || (live && guest);
+        view.LiveReadOnly.Content=!live ? "游客浏览 · 登录后可参与评论" :
+            guest ? "点击进入直播间即可发送评论" : "登录后才能发言";
         view.LiveReadOnly.Visibility=Show(readOnly && tab==0);
         view.Composer.Visibility=view.DraftRow.Visibility=Show(tab==0 && !readOnly);
         view.Thread.Visibility=Show(!live && tab==0);

@@ -17,8 +17,9 @@ const (
 
 var ErrCommentDeferred = errors.New("等待前台加载评论")
 
-// Only timings and the local RPC sequence, never content or account identifiers.
+// Report only timings, route and guest status, never content or account identifiers.
 type CommentTiming struct {
+	Guest                              bool
 	ReplyPage                          bool  `json:"-"`
 	Prefetch                           bool  `json:"-"`
 	Request                            int64 `json:"-"`
@@ -85,6 +86,7 @@ func (c *Client) CommentPages(videoID, parent, target string) func(context.Conte
 	cursor, done, preferPage := 0, false, false
 	return func(ctx context.Context) ([]Comment, error) {
 		trace := CommentTrace(ctx)
+		guest := trace != nil && trace.Guest
 		for !done {
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -103,11 +105,11 @@ func (c *Client) CommentPages(videoID, parent, target string) func(context.Conte
 				}
 			}
 
-			// After the user verifies replies, stay on the official page for
+			// After a signed-in user verifies replies, reuse the official page for
 			// adjacent threads too. This is a routing hint, never proof of
 			// access; a fresh challenge still stops the read immediately.
 			useVerifiedPage := trace != nil && c.onPage() &&
-				(trace.Resume || (parent != "" && trace.ReplyPage))
+				(trace.Resume || (!guest && parent != "" && trace.ReplyPage))
 			page := c.web != nil && (preferPage || useVerifiedPage)
 			var b []byte
 			var err error
@@ -122,7 +124,14 @@ func (c *Client) CommentPages(videoID, parent, target string) func(context.Conte
 				if err != nil {
 					return nil, heldBack(err, path, q)
 				}
-				page = len(bytes.TrimSpace(b)) == 0 && c.web != nil
+				// Public reads must not open the account browser on an empty
+				// response. Only the explicitly verified page may be resumed.
+				if len(bytes.TrimSpace(b)) == 0 {
+					if guest {
+						return nil, errors.New("游客暂时无法读取这页评论或回复，请稍后重试")
+					}
+					page = c.web != nil
+				}
 			}
 			if page {
 				if trace != nil && trace.Prefetch {

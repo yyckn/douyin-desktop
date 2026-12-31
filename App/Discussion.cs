@@ -159,7 +159,7 @@ public sealed partial class MainWindow
 
     void UpdateReplyInterest()
     {
-        account.SetReplyInterest(hasReplyThreads && !closing && discussion!=null &&
+        account.SetReplyInterest(signedIn && hasReplyThreads && !closing && discussion!=null &&
             current is {Live:null} && SideTabs.SelectedIndex==0);
     }
 
@@ -349,28 +349,19 @@ public sealed partial class MainWindow
             var start=Environment.TickCount64;
             DiagnosticsLog.Log($"comments.begin play={playbackId} page={commentPage}");
             var preload=commentPage==0 && activeComments?.ID==v.ID ? activeComments.Rows : null;
-            // A speculative challenge has no active dialog. Wait for a deliberate
-            // retry instead of submitting the same request automatically on swipe.
-            if (preload?.Exception?.InnerException is ApiException {Deferred:true,Verify:true})
-            {
-                activeComments?.Dispose();
-                activeComments=null;
-                Thread.Footer=CommentPager(v,ct,retry:true);
-                return;
-            }
             var pending=ReadSidePage<Comment[]>("Comments", new { v.ID, page = commentPage }, ct,preload);
             if (!pending.IsCompleted) UpdateCommentProgress();
             if (commentPage == 0) _ = LoadSmiles(CancellationToken.None);
             Comment[] list;
             try { list=await pending; }
-            catch (ApiException ex) when (ex.Deferred && !ct.IsCancellationRequested)
+            catch (ApiException ex) when (preload?.IsFaulted==true && !ct.IsCancellationRequested)
             {
-                // An in-flight preload may have become the visible video. Only an
-                // empty result may be completed here; never retry a challenge.
-                if (ex.Verify || authActive || SideTabs.SelectedIndex!=0)
+                // Observe a failed preload once. Only a deferred, empty account
+                // read may be completed automatically when the pane is visible.
+                activeComments?.Dispose();
+                activeComments=null;
+                if (!ex.Deferred || ex.Verify || ex.NeedLogin || !signedIn || authActive || SideTabs.SelectedIndex!=0)
                 {
-                    activeComments?.Dispose();
-                    activeComments=null;
                     Thread.Footer=CommentPager(v,ct,retry:true);
                     return;
                 }
@@ -414,7 +405,7 @@ public sealed partial class MainWindow
             Thread.Footer=verify;
             if (SideTabs.SelectedIndex==0)
                 Toast("加载评论需要完成验证。",InfoBarSeverity.Warning,verify:true,
-                    automatic:!resumed && !inheritedComments && commentPage==0 && Thread.Items.Count==0,retryRead:RetryRead);
+                    automatic:signedIn && !resumed && !inheritedComments && commentPage==0 && Thread.Items.Count==0,retryRead:RetryRead);
         }
         catch
         {
@@ -566,7 +557,7 @@ public sealed partial class MainWindow
                         Toast("验证后仍未能加载回复，请稍后再点展开。", InfoBarSeverity.Warning);
                         return;
                     }
-                    Toast("展开回复需要完成验证。",InfoBarSeverity.Warning,verify:true,retryRead:RetryRead);
+                    Toast("展开回复需要完成验证。",InfoBarSeverity.Warning,verify:true,automatic:signedIn,retryRead:RetryRead);
                 }
                 finally
                 {
@@ -667,7 +658,7 @@ public sealed partial class MainWindow
                 HorizontalAlignment = HorizontalAlignment.Left
             };
             img.Tapped += (_, _) => Run(() => ViewCommentImage(c.Pics, index));
-            if (pic.Sticker && pic.StickerID != "")
+            if (signedIn && pic.Sticker && pic.StickerID != "")
             {
                 var context = new MenuFlyout();
                 var save = new MenuFlyoutItem { Text = "收藏表情", Icon = new SymbolIcon(Symbol.Favorite) };
@@ -696,6 +687,20 @@ public sealed partial class MainWindow
             Text = $"{date} {c.Place}".Trim(), FontSize = 11, Opacity = .68,
             TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
         });
+        if (!signedIn)
+        {
+            if (c.Likes > 0)
+            {
+                var count = new StackPanel { Orientation=Orientation.Horizontal, Spacing=5, VerticalAlignment=VerticalAlignment.Center };
+                count.Children.Add(new FontIcon { Glyph="\uEB51", FontSize=15 });
+                count.Children.Add(new TextBlock { Text=Card.Count(c.Likes), FontSize=12 });
+                AutomationProperties.SetName(count, $"{c.Likes} 个赞");
+                Grid.SetColumn(count,2);
+                row.Children.Add(count);
+            }
+            body.Children.Add(row);
+            return grid;
+        }
         var respond = DiscussionActionButton("\uE97A", $"回复 @{c.Author}", caption: "回复");
         Grid.SetColumn(respond, 1);
         respond.Click += (_, _) =>
@@ -901,7 +906,7 @@ public sealed partial class MainWindow
         Input.Focus(FocusState.Programmatic);
     }
 
-    bool AcceptPicture(DataPackageView data) => discussion != null && current?.Live == null
+    bool AcceptPicture(DataPackageView data) => signedIn && discussion != null && current?.Live == null
         && Bullet.IsChecked != true && (data.Contains(StandardDataFormats.StorageItems) || data.Contains(StandardDataFormats.Bitmap));
 
     void DragPicture(object sender, DragEventArgs args)

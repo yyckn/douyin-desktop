@@ -1,9 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"douyin/internal/dy"
 )
@@ -85,4 +91,67 @@ func TestVerifiedReplyWindowIsScoped(t *testing.T) {
 	p.afterVerification()
 	check(comments, false, true)
 	check(first, false, false)
+}
+
+// Exercise the worker's actual guest selection, including the RPC write guard.
+// Both HTTP schemes are handled in memory; no browser or real profile is used.
+func TestGuestCommentWorker(t *testing.T) {
+	var out bytes.Buffer
+	tr := &http.Transport{}
+	body := `{"comments":[{"cid":"a","reply_comment_total":1,"reply_comment":[{"cid":"b"}]}]}`
+	reads := 0
+	fake := roundTrip(func(req *http.Request) (*http.Response, error) {
+		data := "{}"
+		if req.Method == http.MethodGet {
+			reads++
+			data = body
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(data))}, nil
+	})
+	for _, scheme := range []string{"https", "http"} {
+		tr.RegisterProtocol(scheme, fake)
+	}
+	c, err := dy.NewAt(t.TempDir(), tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newServer(c, &out)
+	call := func(method string) response {
+		t.Helper()
+		out.Reset()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		s.handle(ctx, cancel, envelope{ID: 1, Method: method, Args: args{ID: "video", CommentID: "a"}})
+		var r response
+		if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.ID != 1 {
+			t.Fatal("unexpected browser callback or missing result", err)
+		}
+		return r
+	}
+	r := call("comments")
+	if r.Error != "" || r.Comments == nil || !r.Comments.Guest || r.Comments.Direct != 1 ||
+		r.Comments.Page != 0 || !bytes.Contains(out.Bytes(), []byte("IncludedReplies")) {
+		t.Fatal("guest did not get direct comments with included replies", r.Error)
+	}
+	body = `{"comments":[{"cid":"b"}]}`
+	r = call("replies")
+	if r.Error != "" || r.Comments == nil || !r.Comments.Guest || r.Comments.Direct != 1 || r.Comments.Page != 0 {
+		t.Fatal("guest did not get direct replies", r.Error)
+	}
+	body = ""
+	if r = call("replies"); r.Error == "" || r.Verify || r.Deferred || r.Comments == nil || r.Comments.Page != 0 {
+		t.Fatal("empty body was retried")
+	}
+	body = `{"status_code":2154}`
+	if r = call("replies"); !r.Verify || r.Comments == nil || r.Comments.Page != 0 {
+		t.Fatal("challenge not propagated")
+	}
+	for _, method := range []string{"publishcomment", "setcommentliked", "collectcommentsticker"} {
+		if !call(method).NeedLogin {
+			t.Fatal("guest write allowed", method)
+		}
+	}
+	if reads != 4 {
+		t.Fatalf("unexpected read count: %d", reads)
+	}
 }

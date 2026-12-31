@@ -258,3 +258,79 @@ func TestRenewedReplyChallengeStops(t *testing.T) {
 		t.Fatal("did not stop for verification")
 	}
 }
+
+// A guest reads through the current signed-out client. Even a previous
+// verification in a different thread must not start a background browser.
+func TestGuestCommentPages(t *testing.T) {
+	for _, parent := range []string{"", "root"} {
+		c, requests := fakeDouyin(func(r *http.Request) string {
+			if r.Method != http.MethodGet || r.Header.Get("Cookie") != "" {
+				t.Fatal("not a public read")
+			}
+			if (parent == "" && r.URL.Path != commentsPath) || (parent != "" && r.URL.Path != repliesPath) {
+				t.Fatal("incorrect route")
+			}
+			switch r.URL.Query().Get("cursor") {
+			case "0":
+				return `{"comments":[{"cid":"a"}],"has_more":1,"cursor":20}`
+			case "20":
+				return `{"comments":[{"cid":"b"}]}`
+			default:
+				t.Fatal("lost pager")
+				return ""
+			}
+		})
+		w := &fakeWeb{}
+		c.SetWeb(w)
+		c.KeepReplyPage()
+		read := c.CommentPages("video", parent, "")
+		for _, want := range []string{"a", "b"} {
+			timing := &CommentTiming{Guest: true, ReplyPage: true}
+			rows, err := read(TraceComments(t.Context(), timing))
+			if err != nil || len(rows) != 1 || rows[0].ID != want || timing.Direct != 1 || timing.Page != 0 {
+				t.Fatal(err, rows, timing)
+			}
+		}
+		if len(*requests) != 2 || len(w.scripts) != 0 {
+			t.Fatal("unexpected requests")
+		}
+	}
+}
+
+func TestGuestCommentStopsWithoutBrowser(t *testing.T) {
+	for _, parent := range []string{"", "root"} {
+		for _, tc := range []struct {
+			body string
+			want error
+		}{
+			{"  ", nil},
+			{`{"status_code":8}`, ErrNeedLogin},
+			{`{"status_code":2154}`, ErrVerify},
+			{`{"verify_data":{"required":true}}`, ErrVerify},
+		} {
+			for _, prefetch := range []bool{false, true} {
+				c, requests := fakeDouyin(func(*http.Request) string { return tc.body })
+				w := &fakeWeb{}
+				c.SetWeb(w)
+				timing := &CommentTiming{Guest: true, Prefetch: prefetch}
+				_, err := c.CommentPages("video", parent, "")(TraceComments(t.Context(), timing))
+				if err == nil || errors.Is(err, ErrCommentDeferred) || (tc.want != nil && !errors.Is(err, tc.want)) ||
+					len(*requests) != 1 || len(w.scripts) != 0 || timing.Page != 0 {
+					t.Fatal(err, timing)
+				}
+			}
+		}
+	}
+}
+
+func TestGuestCommentManualResume(t *testing.T) {
+	c, requests := fakeDouyin(func(*http.Request) string { t.Fatal("unrequested direct retry"); return "" })
+	w := &fakeWeb{replies: []string{reply(`{"comments":[{"cid":"ok"}]}`)}}
+	c.SetWeb(w)
+	c.KeepReplyPage()
+	trace := &CommentTiming{Guest: true, Resume: true}
+	rows, err := c.CommentPages("video", "root", "")(TraceComments(t.Context(), trace))
+	if err != nil || len(rows) != 1 || rows[0].ID != "ok" || len(*requests) != 0 || len(w.scripts) != 1 || trace.Page != 1 {
+		t.Fatal(err, trace)
+	}
+}

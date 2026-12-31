@@ -82,7 +82,8 @@ internal static class Api
                 if (msg.TryGetProperty("commentsTiming", out var timing))
                 {
                     long Ms(string key) => timing.TryGetProperty(key,out var n) && n.TryGetInt64(out var ms) ? ms : 0;
-                    DiagnosticsLog.Log($"comments.read req={id.GetInt64()} direct={Ms("Direct")} page={Ms("Page")} direct_ms={Ms("DirectMs")} gate_ms={Ms("GateMs")} page_total_ms={Ms("PageMs")} decode_ms={Ms("DecodeMs")}");
+                    bool guest = timing.TryGetProperty("Guest",out var role) && role.ValueKind==JsonValueKind.True;
+                    DiagnosticsLog.Log($"comments.read req={id.GetInt64()} guest={guest} direct={Ms("Direct")} page={Ms("Page")} direct_ms={Ms("DirectMs")} gate_ms={Ms("GateMs")} page_total_ms={Ms("PageMs")} decode_ms={Ms("DecodeMs")}");
                 }
                 if (msg.TryGetProperty("error", out var err) && err.GetString() is { Length: > 0 } detail)
                     promise.TrySetException(new ApiException(detail,

@@ -539,6 +539,7 @@ public sealed partial class MainWindow : Window
     int accountRevision;
     void UpdateAccount(Profile? knownUser=null)
     {
+        UpdateCommentScope();
         InvalidateLists();
         if(historyOwner.Task.IsCompleted)historyOwner=new(TaskCreationOptions.RunContinuationsAsynchronously);
         if(!signedIn)BindHistoryOwner("guest");

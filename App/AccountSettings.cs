@@ -273,10 +273,11 @@ public sealed partial class MainWindow
             bool online=await Api.Call<bool>("SyncCookies", new{verified=verifying});
             if (closing) return;
             if (!verifying && !online) { AccountHint.Text="尚未检测到登录，请在抖音页面完成登录后重试。"; return; }
-            if (signedIn != online) savedFeed = null;
+            bool viewerChanged=signedIn!=online;
+            if (viewerChanged) savedFeed = null;
             signedIn=online;
             UpdateAccount();
-            var retry=resumeVerifiedRead;
+            var retry=viewerChanged ? null : resumeVerifiedRead;
             replyVerificationUntil=0;
             syncingAccount=false;
             EndLogin();
@@ -293,7 +294,7 @@ public sealed partial class MainWindow
                 return;
             }
             if (current==null && (!verifying || !page.IsInbox)) Navigate(page,false);
-            else if (!verifying && discussion!=null && Input.Text.Length==0 && picturePath==null && pictureBytes==null) { EndThread(); ShowThread(); }
+            else if (!verifying && (!viewerChanged || current?.Live!=null) && discussion!=null && Input.Text.Length==0 && picturePath==null && pictureBytes==null) { EndThread(); ShowThread(); }
             Toast(verifying?"已更新验证状态，请重试刚才的操作。":"登录成功",InfoBarSeverity.Success);
         }
         catch(Exception e) { if (!closing) AccountHint.Text=e.Message; }

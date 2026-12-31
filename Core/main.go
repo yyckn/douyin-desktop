@@ -150,7 +150,12 @@ func (s *server) handle(ctx context.Context, cancel context.CancelFunc, m envelo
 	work := time.Now()
 	var timing *dy.CommentTiming
 	if m.Method == "comments" || m.Method == "replies" {
-		timing = &dy.CommentTiming{Request: m.ID, Prefetch: m.Method == "comments" && m.Args.Prefetch}
+		// Decide from the active profile under its read lock, never from an
+		// RPC flag or a failed account request. Both paths use the same client.
+		timing = &dy.CommentTiming{
+			Request: m.ID, Guest: !s.client.SignedIn(),
+			Prefetch: m.Method == "comments" && m.Args.Prefetch,
+		}
 		ctx = dy.TraceComments(ctx, timing)
 	}
 	v, err := s.dispatch(ctx, m.Method, m.Args)
@@ -344,14 +349,17 @@ func (s *server) syncCookies(verified bool) (bool, error) {
 	if !verified && !dy.LoggedIn(cs) {
 		return false, nil
 	}
-	if s.client.SignedIn() && !dy.LoggedIn(cs) {
+	wasSignedIn := s.client.SignedIn()
+	if wasSignedIn && !dy.LoggedIn(cs) {
 		return false, dy.ErrNeedLogin
 	}
 	if err = s.client.SaveCookies(cs); err != nil {
 		return false, err
 	}
-	s.resetState(verified)
-	if verified {
+	// Signing in during verification starts a different comment scope.
+	resume := verified && wasSignedIn == s.client.SignedIn()
+	s.resetState(resume)
+	if resume {
 		s.client.KeepReplyPage()
 	}
 	return s.client.SignedIn(), nil
