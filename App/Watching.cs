@@ -810,7 +810,7 @@ public sealed partial class MainWindow
         stepping = true;
         try
         {
-            if (delta != 0 && !authActive) await MoveToNeighbor(delta);
+            if (delta != 0 && !authActive) await MoveToNeighbor(delta, fromDrag);
         }
         finally
         {
@@ -826,12 +826,11 @@ public sealed partial class MainWindow
             }
         }
     }
-    async Task MoveToNeighbor(int delta)
+    async Task MoveToNeighbor(int direction, bool fromDrag)
     {
         long requestedAt = Environment.TickCount64;
         FinishPanelMotion();
-        var direction = delta;
-        if (player?.Reverse == true) delta = -delta;
+        var delta = player?.Reverse == true ? -direction : direction;
         var v=current;
         var token = videoToken.Token;
         if (selected<0 || selected+delta<0) { Toast("没有更多作品"); return; }
@@ -848,7 +847,8 @@ public sealed partial class MainWindow
             if (!Notice.IsOpen) Toast(inner == null && page.Method=="Feed" ? "暂时没有新作品，向下再试一次" : "已经是最后一条了");
             return;
         }
-        var preview = await SlideTo(next, direction, token);
+        // Animate in source order except when completing a direct drag.
+        var preview = await SlideTo(next, direction, fromDrag ? direction : delta, token);
         if (token.IsCancellationRequested || current!=v || authActive) return;
         OpenVideo(next,selected+delta,preview, inner == null ? 0 : Math.Max(0, SideTabs.SelectedIndex),
             swipeRequestedAt:requestedAt);

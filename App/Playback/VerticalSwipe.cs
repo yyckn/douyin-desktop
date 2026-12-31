@@ -139,11 +139,11 @@ public sealed partial class MainWindow
             var item = (uint)index < PlaybackCount ? VideoAt(index) : null;
             if (item == preview.Item) return;
             if (item == null) preview.Clear();
-            else PrepareSwipePage(preview, item, direction);
+            else PrepareSwipePage(preview, item, direction, direction);
         }
     }
 
-    private void PrepareSwipePage(SwipePreview preview, Video item, int direction)
+    private void PrepareSwipePage(SwipePreview preview, Video item, int direction, int motion)
     {
         var active=player!;
         var index=selected+(active.Reverse?-direction:direction);
@@ -151,7 +151,7 @@ public sealed partial class MainWindow
         var after=index+1<PlaybackCount || PlaybackMore;
         var showPanel=ShouldOpenThread(item);
         var cover=active.NeighborCover(item,direction);
-        var controls=preview.Prepare(item,cover,direction*Watch.ActualHeight);
+        var controls=preview.Prepare(item,cover,motion*Watch.ActualHeight);
         preview.VideoMica.CornerRadius=VideoMica.CornerRadius;
         SetPlaybackBackground(preview.Stage,ref preview.Blur,cover,preview.VideoMica);
         preview.Prev.IsEnabled=active.Reverse?after:before;
@@ -261,7 +261,7 @@ public sealed partial class MainWindow
         NextPage.Clear();
     }
 
-    private async Task<BitmapImage?> SlideTo(Video next, int direction, CancellationToken token)
+    private async Task<BitmapImage?> SlideTo(Video next, int direction, int motion, CancellationToken token)
     {
         commentDirection=direction;
         PrimeComments();
@@ -269,9 +269,9 @@ public sealed partial class MainWindow
             return player!.NeighborCover(next, direction);
         if (swipeVisual == null) StartStrip();
         var preview = direction > 0 ? NextPage : PreviousPage;
-        if (preview.Item != next) PrepareSwipePage(preview, next, direction);
+        if (preview.Item != next) PrepareSwipePage(preview, next, direction, motion);
         var cover = preview.Poster;
-        await SettleSwipe(-Math.Sign(direction) * (float)Watch.ActualHeight, token);
+        await SettleSwipe(-Math.Sign(motion) * (float)Watch.ActualHeight, token);
         return cover;
     }
 
