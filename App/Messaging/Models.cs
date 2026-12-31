@@ -200,9 +200,13 @@ public sealed class ChatMessage : System.ComponentModel.INotifyPropertyChanged
     public Visibility From => Presentation.Show(!Mine && Sender.Name != "");
     public Visibility RegularBubble => Presentation.Show(!Share.IsCard);
     public Visibility Shared => Presentation.Show(Share.IsCard);
-    public Visibility ImageVisible => Presentation.Show(Picture != null || Sticker != null);
-    public Visibility Body => Presentation.Show(!Share.IsCard && Picture == null && Sticker == null);
-    public string ImageLabel => Picture?.Video == true ? "视频封面" : Sticker != null ? "表情" : "图片";
+    private bool HasSticker => Picture == null && Sticker?.URLs is { Length: > 0 };
+    public Visibility StickerVisible => Presentation.Show(HasSticker);
+    public Visibility NonSticker => Presentation.Show(!HasSticker);
+    public BitmapImage? StickerThumb => HasSticker ? Presentation.Thumb(Sticker!.URLs![0], 240) : null;
+    public Visibility ImageVisible => Presentation.Show(Picture != null);
+    public Visibility Body => Presentation.Show(!Share.IsCard && Picture == null && !HasSticker);
+    public string ImageLabel => Picture?.Video == true ? "视频封面" : "图片";
 }
 
 public sealed class Notice

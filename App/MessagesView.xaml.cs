@@ -10,6 +10,7 @@ public sealed partial class MessagesView : UserControl
 {
     public event Action<string, string>? Navigate;
     internal event Action<SharedWork[], int>? PlayShare;
+    internal event Action<CommentPic>? PreviewSticker;
     internal event Action<Conversation?>? ConversationChanged;
     internal event Action<int>? ChatCount;
     internal event Action? NoticesSeen;
@@ -482,8 +483,11 @@ public sealed partial class MessagesView : UserControl
     private void MessageRowSized(object sender, SizeChangedEventArgs e)
     {
         // One avatar (34) and the two 8px message gutters share the row.
-        if (sender is Grid row && row.FindName("ShareCard") is Button card)
-            card.Width = Math.Clamp(e.NewSize.Width - 50, 0, 300);
+        if (sender is not Grid row) return;
+        var available = Math.Max(0, e.NewSize.Width - 50);
+        if (row.FindName("ShareCard") is Button card) card.Width = Math.Min(available, 300);
+        if (row.FindName("StickerButton") is Button sticker)
+            sticker.Width = sticker.Height = Math.Min(available, 220);
     }
 
     private void ChatContext(UIElement sender, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args)

@@ -92,7 +92,17 @@
                     <Grid HorizontalAlignment="{x:Bind Side}" Visibility="{x:Bind RegularBubble}">
                         <Border CornerRadius="10" Background="{ThemeResource ControlFillColorDefaultBrush}"/>
                         <Border CornerRadius="10" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.18" Visibility="{x:Bind MyAccent}"/>
-                        <StackPanel Spacing="4" Padding="12,9">
+                        <Button x:Name="StickerButton" Width="220" Height="220" MinWidth="0" MinHeight="0"
+                                Visibility="{x:Bind StickerVisible}" Click="OpenImage" AutomationProperties.Name="预览表情图片">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <ContentPresenter Content="{TemplateBinding Content}" Background="Transparent"
+                                                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                                </ControlTemplate>
+                            </Button.Template>
+                            <Image Source="{x:Bind StickerThumb}" Stretch="Uniform" Margin="10"/>
+                        </Button>
+                        <StackPanel Spacing="4" Padding="12,9" Visibility="{x:Bind NonSticker}">
                             <RichTextBlock DataContextChanged="MessageTextChanged" TextWrapping="Wrap" Visibility="{x:Bind Body}" IsTextSelectionEnabled="True"/>
                             <Button Click="OpenImage" Style="{StaticResource InlineButton}" Visibility="{x:Bind ImageVisible}" AutomationProperties.Name="查看图片">
                                 <StackPanel Spacing="3">

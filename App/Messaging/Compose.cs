@@ -342,7 +342,7 @@ public sealed partial class MessagesView
 
     private async Task<BitmapImage?> LoadPicture(ChatMessage m, bool full, CancellationToken ct)
     {
-        if (m.Picture is not { } p) return Thumb(m.Sticker?.URLs?.FirstOrDefault(), full ? 768 : 240);
+        if (m.Picture is not { } p) return null;
         var data = await Api.Call<byte[]>("DMPicture", new { id = p.ID, full }, ct);
         ct.ThrowIfCancellationRequested();
         using var stream = new InMemoryRandomAccessStream();
@@ -357,7 +357,7 @@ public sealed partial class MessagesView
     {
         if (sender is not Image image) return;
         image.Source = null;
-        if (args.NewValue is not ChatMessage m || (m.Picture == null && m.Sticker == null)) return;
+        if (args.NewValue is not ChatMessage { Picture: not null } m) return;
         var ct = Lifetime;
         try
         {
@@ -379,6 +379,14 @@ public sealed partial class MessagesView
         var ct = Lifetime;
         try
         {
+            if (m.Picture == null && m.Sticker?.URLs is { Length: > 0 } urls)
+            {
+                PreviewSticker?.Invoke(new CommentPic
+                {
+                    Origin = urls[0], Thumb = urls.FirstOrDefault(url => url != urls[0]) ?? urls[0], Sticker = true
+                });
+                return;
+            }
             var photo = await LoadPicture(m, true, ct);
             if (ct.IsCancellationRequested || photo == null || XamlRoot == null) return;
             var viewer = new ScrollViewer

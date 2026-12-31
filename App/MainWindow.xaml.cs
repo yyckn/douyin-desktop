@@ -237,6 +237,7 @@ public sealed partial class MainWindow : Window
         inbox = new() { SendKey = MessageSendKey, FormatText = FormatMessage, SmileCatalog = MessageSmiles, SmileImage = BulletSmile };
         inbox.Navigate += FromMessage;
         inbox.PlayShare += OpenConversationList;
+        inbox.PreviewSticker += pic => _ = ViewCommentImage([pic], 0);
         inbox.ConversationChanged += WarmConversation;
         inbox.ChatCount += n => SetBadge(ChatBadge,n);
         inbox.SparkNotice += message => Toast(message);
