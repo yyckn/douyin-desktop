@@ -163,6 +163,7 @@ public sealed partial class MainWindow
         if (player == null)
         {
             player = new PlayerView { DanmakuEmoji = BulletSmile };
+            player.SetShortcutHints(hints);
             player.Command += Command;
             player.StartSwipe = StartSwipe;
             player.DragSwipe += DragSwipe;
@@ -461,10 +462,14 @@ public sealed partial class MainWindow
         SizePlaybackTitle();
         var returnLabel=PlaybackBackLabel(ExitLiveFirst);
         ActivePage.ReturnLabel.Text=returnLabel;
-        ToolTipService.SetToolTip(TitleBack,ExitLiveFirst ? "退出直播间" : "返回");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(TitleBack,ExitLiveFirst ? "退出直播间" : "返回");
+        var backTitle=ExitLiveFirst ? "退出直播间" : "返回";
+        // Esc dismisses the open panel first in a normal, top-level player.
+        bool escapeReturns=current!=null && (discussion==null || parents.Count>0 || PlaybackTitle.Length>0);
+        ToolTipService.SetToolTip(TitleBack,escapeReturns ? hints.Text(backTitle,"exit") : backTitle);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(TitleBack,backTitle);
         player?.SetLiveMode(current?.Live!=null && livePreviewOnly,mini);
-        ToolTipService.SetToolTip(ReturnButton, returnLabel);
+        ToolTipService.SetToolTip(ReturnButton,ExitLiveFirst || PlaybackTitle.Length>0
+            ? returnLabel : hints.Text(returnLabel,"exit"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ReturnButton, returnLabel);
         if (player != null)
         {
@@ -712,7 +717,7 @@ public sealed partial class MainWindow
         view.RecommendText.Text=v.Recommended ? "已推荐" :
             v.RecommendCount is > 0 and var count ? $"共{Card.Count(count)}人推荐" : "推荐";
         string action=v.Recommended ? "取消推荐" : "推荐给朋友";
-        ToolTipService.SetToolTip(recommend,action);
+        ToolTipService.SetToolTip(recommend,hints.Text(action,"recommend"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(recommend,action);
         recommend.Style=(Style)Application.Current.Resources[v.Recommended ? "AccentButtonStyle" : "DefaultButtonStyle"];
 
@@ -778,7 +783,9 @@ public sealed partial class MainWindow
         view.Discuss.Visibility=Show(!v.Local);
         RenderLike(view,v);
         view.DiscussText.Text=live?"互动":Card.Count(v.Comments);
-        DiscussionHint(view.Discuss, live ? "互动" : "评论");
+        var discussionLabel = live ? "互动" : "评论";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(view.Discuss,discussionLabel);
+        ToolTipService.SetToolTip(view.Discuss,hints.Text(discussionLabel,"comments"));
         view.SaveText.Text=Card.Count(v.Collects);
         view.ShareText.Text=live?"分享":Card.Count(v.Shares);
         if (v.Saved) view.SaveIcon.Foreground=new SolidColorBrush(Windows.UI.Color.FromArgb(255,255,192,31));
@@ -978,7 +985,8 @@ public sealed partial class MainWindow
         var menu=new MenuFlyout();
         void Add(string title,string action,string glyph,bool enabled=true)
         {
-            var item=new MenuFlyoutItem {Text=title,Icon=new FontIcon{Glyph=glyph},IsEnabled=enabled};
+            var item=new MenuFlyoutItem {Text=title,Icon=new FontIcon{Glyph=glyph},IsEnabled=enabled,
+                KeyboardAcceleratorTextOverride=enabled ? hints.Key(action) : "" };
             item.Click+=(_,_)=>{ if(current==v) Command(action); };
             menu.Items.Add(item);
         }
@@ -993,7 +1001,8 @@ public sealed partial class MainWindow
     }
     void AddVideoAction(MenuFlyout menu, Video v, string title, string action, string icon)
     {
-        var item = new MenuFlyoutItem { Text=title, Icon=new FontIcon {Glyph=icon} };
+        var item = new MenuFlyoutItem { Text=title, Icon=new FontIcon {Glyph=icon},
+            KeyboardAcceleratorTextOverride=hints.Key(action) };
         item.Click+=(_,_)=>{ if(current==v) Command(action); };
         menu.Items.Add(item);
     }

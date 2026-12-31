@@ -45,6 +45,14 @@ public sealed partial class MainWindow
         if(live && tab!=1)tab=0;
         view.ChatTab.Header=live?"互动":"评论";
         view.PeopleTab.Header=live?"在线观众":"作者";
+        ToolTipService.SetToolTip(view.ChatTab,hints.Text(live ? "互动" : "评论","comments"));
+        ToolTipService.SetToolTip(view.PeopleTab,live ? "在线观众" : hints.Text("作者","author"));
+        ToolTipService.SetToolTip(view.CloseAside,tab switch
+        {
+            0 => hints.Text("关闭侧栏","comments"),
+            1 when !live => hints.Text("关闭侧栏","author"),
+            _ => "关闭侧栏"
+        });
         if(view.PeopleTab.IconSource is FontIconSource icon) icon.Glyph=live?"\uE716":"\uE77B";
         view.RelatedTab.Visibility=Show(!live);
         view.MixTab.Header="合集";

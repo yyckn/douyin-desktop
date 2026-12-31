@@ -146,7 +146,7 @@ public sealed partial class PlayerView
     internal void SetPresentation(bool windowFull, bool fullScreen, bool overlay, double topInset, bool mini)
     {
         MiniText.Text = mini ? "退出小窗" : "切换小窗";
-        ToolTipService.SetToolTip(Mini, MiniText.Text);
+        ToolTipService.SetToolTip(Mini, hints.Text(MiniText.Text,"compact"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Mini, MiniText.Text);
         var header = windowFull ? Math.Max(48, topInset) : 0;
         Comments.Margin = new(0, header, 0, 0);
@@ -207,8 +207,8 @@ public sealed partial class PlayerView
         var screenLabel = systemFull ? "退出全屏" : "全屏";
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Clean, windowLabel);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FullScreenButton, screenLabel);
-        ToolTipService.SetToolTip(Clean, windowLabel);
-        ToolTipService.SetToolTip(FullScreenButton, screenLabel);
+        ToolTipService.SetToolTip(Clean, hints.Text(windowLabel,"clean"));
+        ToolTipService.SetToolTip(FullScreenButton, hints.Text(screenLabel,"fullscreen"));
         CleanText.Text = windowLabel;
         FullScreenText.Text = screenLabel;
         Track.Visibility = Visible(!LiveNow);
@@ -273,7 +273,7 @@ public sealed partial class PlayerView
         GuestModeText.Visibility = ChaptersText.Visibility = BulletText.Visibility = LoopText.Visibility = RateIcon.Visibility =
             ModeText.Visibility = AudioText.Visibility = OptionsText.Visibility = MiniText.Visibility =
             CleanText.Visibility = FullScreenText.Visibility = DefinitionIcon.Visibility = labels;
-        ToolTipService.SetToolTip(Rate, $"播放速度 {RateText.Text}");
+        ToolTipService.SetToolTip(Rate, hints.Text($"播放速度 {RateText.Text}","rate"));
         SequenceIcon.Visibility = Visible(AutoNext);
         SequenceIcon.RenderTransformOrigin = new(.5, .5);
         if (SequenceIcon.RenderTransform is not ScaleTransform flip)
@@ -284,8 +284,8 @@ public sealed partial class PlayerView
         flip.ScaleY = Reverse ? -1 : 1;
         LoopIcon.Visibility = Visible(!AutoNext);
         BulletIcon.Opacity = DanmakuEnabled ? 1 : .6;
-        ToolTipService.SetToolTip(Loop, "播放顺序 · " + OrderLabel);
-        ToolTipService.SetToolTip(Bullets, "弹幕设置");
+        ToolTipService.SetToolTip(Loop, hints.Text("播放顺序 · " + OrderLabel,"auto"));
+        ToolTipService.SetToolTip(Bullets, hints.Text("弹幕设置","danmaku"));
         AudioButton.Opacity = listening ? 1 : .9;
         ToolTipService.SetToolTip(AudioButton, listening ? "退出听抖音" : "听抖音");
     }
@@ -599,7 +599,7 @@ public sealed partial class PlayerView
         if (Chapters.Visibility == Visibility.Collapsed && current?.Chapters.Length > 0)
             options.Add(Sub("章节", ChapterItems()));
         if (Rate.Visibility == Visibility.Collapsed && !LiveNow)
-            options.Add(Sub("播放速度", RateItems()));
+            options.Add(Sub(hints.Text("播放速度","rate"), RateItems()));
         if (Definition.Visibility == Visibility.Collapsed && definitions.Count > 1)
             options.Add(Sub($"清晰度 · {DefinitionText.Text}", QualityItems()));
         if (ModeButton.Visibility == Visibility.Collapsed)
@@ -607,7 +607,7 @@ public sealed partial class PlayerView
         if (AudioButton.Visibility == Visibility.Collapsed)
             options.Add(Entry("听抖音", () => Handle("audio"), listening));
         if (Loop.Visibility == Visibility.Collapsed && !LiveNow)
-            options.Add(Sub("播放顺序", OrderItems()));
+            options.Add(Sub(hints.Text("播放顺序","auto"), OrderItems()));
         if (LiveNow && !guestLive && GuestMode.Visibility == Visibility.Collapsed)
         {
             var guest=Entry("游客模式",()=>Dispatch("guestLive"));
@@ -615,11 +615,11 @@ public sealed partial class PlayerView
             options.Add(guest);
         }
         if (Bullets.Visibility == Visibility.Collapsed && current?.Local != true)
-            options.Add(Entry("弹幕设置", () => DispatcherQueue.TryEnqueue(()=>OpenBulletSettings(sender,e))));
+            options.Add(Entry(hints.Text("弹幕设置","danmaku"), () => DispatcherQueue.TryEnqueue(()=>OpenBulletSettings(sender,e))));
         if (TransportPrev.Visibility == Visibility.Collapsed && hasPrevious)
-            options.Add(Entry("上一条", () => Dispatch("prev")));
+            options.Add(Entry(hints.Text("上一条","prev"), () => Dispatch("prev")));
         if (TransportNext.Visibility == Visibility.Collapsed && hasNext)
-            options.Add(Entry("下一条", () => Dispatch("next")));
+            options.Add(Entry(hints.Text("下一条","next"), () => Dispatch("next")));
         if (Sound.Visibility == Visibility.Collapsed)
             options.Add(Sub("音量", new[] { Entry("静音", () => Handle("mute"), muted),
                 Entry("增加音量", () => Volume.Value = Math.Min(100,Volume.Value+10)),

@@ -16,8 +16,9 @@ public sealed partial class MainWindow
         new("normalRate","在当前速度和正常速度之间切换","S"),
         new("like","点赞","Z"), new("comments","评论","X"), new("save","收藏","C"),
         new("author","查看作者","F"), new("follow","关注","G"), new("later","稍后再看","L"),
-        new("auto","自动连播","K"), new("danmaku","弹幕","B"), new("clean","窗口全屏","J"),
-        new("fullscreen","全屏","F11"), new("exit","退出或返回","Escape"),
+        new("auto","自动连播","K"), new("danmaku","弹幕","B"),
+        new("compact","小窗模式","U"), new("clean","窗口全屏","Y"),
+        new("fullscreen","全屏","H"), new("exit","退出或返回","Escape"),
         new("recommend","推荐给朋友","P"), new("ignore","不感兴趣","Alt+R"),
         new("download","下载","V"), new("category","本地分类","E"), new("delete","移入回收站","Delete"),
         new("refresh","刷新列表","F5")
@@ -37,6 +38,52 @@ public sealed partial class MainWindow
            .Replace("Up","↑").Replace("Down","↓").Replace("Left","←").Replace("Right","→");
     static ShortcutEntry? Conflict(Dictionary<string,string> map, string id, string key) =>
         ShortcutBindings.FirstOrDefault(b=>b.Id!=id && map.GetValueOrDefault(b.Id,b.Default)==key);
+    // Build labels from the same bindings used by OnKey, including disabled actions.
+    internal sealed class PlaybackHints
+    {
+        readonly Dictionary<string,string> labels = [];
+        internal string Key(string action) => labels.GetValueOrDefault(action, "");
+        internal string Text(string label, string action) =>
+            Key(action) is { Length: > 0 } key ? $"{label}（{key}）" : label;
+
+        internal PlaybackHints(Dictionary<string,string> bindings)
+        {
+            foreach (var b in ShortcutBindings)
+                if (bindings.GetValueOrDefault(b.Id,b.Default) is { Length: > 0 } key)
+                    labels[b.Id] = DisplayKey(key);
+            var rate = new List<string>();
+            foreach (var (id, title) in new[] { ("slower","减慢"), ("faster","加快"), ("normalRate","切换") })
+                if (Key(id) is { Length: > 0 } key) rate.Add($"{title} {key}");
+            labels["rate"] = string.Join(" / ",rate);
+        }
+    }
+
+    PlaybackHints hints = new([]);
+    void RefreshShortcutHints()
+    {
+        // An existing custom U/Y/H binding takes precedence over a new default.
+        foreach (var b in ShortcutBindings)
+            if (b.Id is "compact" or "clean" or "fullscreen" &&
+                !prefs.Shortcuts.ContainsKey(b.Id) && Conflict(prefs.Shortcuts,b.Id,b.Default)!=null)
+                prefs.Shortcuts[b.Id]="";
+
+        hints = new(prefs.Shortcuts);
+        player?.SetShortcutHints(hints);
+        void Tip(FrameworkElement button,string title,string action) =>
+            ToolTipService.SetToolTip(button,hints.Text(title,action));
+        Tip(Prev,"上一条","prev");
+        Tip(Next,"下一条","next");
+        Tip(AvatarButton,"查看作者","author");
+        Tip(AuthorButton,"查看作者","author");
+        Tip(FollowPlus,"关注作者","follow");
+        Tip(Follow,"关注作者","follow");
+        Tip(ActivePage.SideFollow,"关注作者","follow");
+        Tip(Like,"点赞","like");
+        Tip(Save,"收藏","save");
+        Tip(DownloadButton,"下载","download");
+        ToolTipService.SetToolTip(Send,"发送（Enter）");
+    }
+
     bool editingKeys;
     void Shortcuts()
     {
@@ -57,7 +104,7 @@ public sealed partial class MainWindow
         string LineBreakHint() => MessageSendKey == "Enter" ? "Ctrl+Enter 或 Shift+Enter 换行" : "Enter 换行";
         SettingsRow("\uE724","发送私信",LineBreakHint(),sendKey,lineBreak);
         SettingsList.Children.Add(reset);
-        void SaveKeys(){prefs.Shortcuts=new(draft);prefs.Save();}
+        void SaveKeys(){prefs.Shortcuts=new(draft);RefreshShortcutHints();prefs.Save();}
         var buttons=new Dictionary<string,Button>();
         string? capture=null;
         void SelectKey(string? id)
@@ -192,6 +239,11 @@ public sealed partial class MainWindow
         if(action is "delete" or "category" && !current.Local) return;
         args.Handled=true;
         if(args.KeyStatus.WasKeyDown && action!="back") return;
+        if(action=="author" && current.Live==null && discussion!=null && SideTabs.SelectedIndex==1)
+        {
+            EndThread(true);
+            return;
+        }
         if(action=="forward") heldKey=args.Key;
         player.Shortcut(action);
     }
@@ -205,6 +257,22 @@ public sealed partial class MainWindow
 
 public sealed partial class PlayerView
 {
+    private MainWindow.PlaybackHints hints = new([]);
+    internal void SetShortcutHints(MainWindow.PlaybackHints bindings)
+    {
+        hints = bindings;
+        ToolTipService.SetToolTip(PlayButton,hints.Text("播放或暂停","toggle"));
+        ToolTipService.SetToolTip(TransportPrev,hints.Text("上一条","prev"));
+        ToolTipService.SetToolTip(TransportNext,hints.Text("下一条","next"));
+        foreach (var button in PhotoBar.Children.OfType<Button>())
+        {
+            if (button.Tag is "previousPhoto") ToolTipService.SetToolTip(button,hints.Text("上一张","back"));
+            if (button.Tag is "nextPhoto") ToolTipService.SetToolTip(button,hints.Text("下一张","forward"));
+        }
+        ToolTipService.SetToolTip(Mini,hints.Text(miniMode ? "退出小窗" : "切换小窗","compact"));
+        UpdateButtons();
+    }
+
     internal void Shortcut(string action)
     {
         if(action=="toggle")

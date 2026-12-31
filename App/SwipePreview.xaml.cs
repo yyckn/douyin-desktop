@@ -221,6 +221,7 @@ public sealed partial class MainWindow
     // that can start network requests, change tabs or act on the playing video.
     void ConnectActivePage()
     {
+        RefreshShortcutHints();
         Watch.SizeChanged+=WatchLayoutChanged;
         ReturnButton.Click+=Act;
         ReturnButton.SizeChanged+=(_,_)=>SizePlaybackTitle();
