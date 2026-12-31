@@ -182,7 +182,7 @@ public sealed partial class MainWindow
         player.LoudnessBalance=prefs.LoudnessBalance;
         player.DoubleTapAction=prefs.DoubleTapAction;
         player.SpeedShortcutStep=prefs.SpeedShortcutStep;
-        player.SetOrderContext(CanReverse);
+        player.SetOrderContext(CanReverse, entering && resumePoint == null ? false : resumePoint?.Reversed);
         TitleBack.IsEnabled = true;
         Watch.Visibility = Visibility.Visible;
         Browse.Visibility = Inbox.Visibility = SettingsPage.Visibility = Visibility.Collapsed;
@@ -888,7 +888,12 @@ public sealed partial class MainWindow
             {
                 case "warmComments": PrimeComments(); break;
                 case "warmNext": PrepareFeed(); break;
-                case "orderChanged": UpdateNavigationButtons(); WarmNeighbors(); break;
+                case "orderChanged":
+                    commentDirection = 1;
+                    refreshSideOrder?.Invoke();
+                    UpdateNavigationButtons();
+                    WarmNeighbors();
+                    break;
                 case "prev": Run(()=>Step(-1)); break;
                 case "next": Run(()=>Step(1)); break;
                 case "localWatched": Run(()=>RememberWatched(v)); break;

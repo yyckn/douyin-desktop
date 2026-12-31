@@ -19,12 +19,15 @@ public sealed partial class MainWindow
         if (current is { } v) GoUser(v.AuthorID);
     }
 
+    Action? refreshSideOrder;
+
     void ClearSideLists()
     {
+        refreshSideOrder = null;
         foreach (var list in new[] { SideWorks, SideMix, SideRelated })
         {
             list.Items.Clear();
-            list.Footer = null;
+            list.Header = list.Footer = null;
         }
         SideAvatar.ProfilePicture = null;
         SideStats.Text = SideName.Text = "";
@@ -116,7 +119,7 @@ public sealed partial class MainWindow
             return;
         }
         var list = tab == 1 ? SideWorks : tab == 2 && v.Mix.ID.Length > 0 ? SideMix : SideRelated;
-        if (list.Footer != null) return;
+        if (list.Footer != null || list.Header != null) return;
         var ct = discussion.Token;
         if (tab == 1)
         {
@@ -166,16 +169,24 @@ public sealed partial class MainWindow
         // Related pages stay anchored to the video that started the list.
         var source = inner?.Tab == tab && (tab == 3 || inner.Key == (works ? owner.AuthorID : owner.Mix.ID))
             ? inner : CurrentSideList(owner, tab);
-        var seenIds = new HashSet<string>();
+        int columns = works ? 3 : 1;
+        int shown = 0, pageIndex = 0;
+        bool reverse = MirrorsPlayback(source) && player?.Reverse == true;
         Grid? row = null;
-        int pageIndex = 0;
+
+        void SetPager(object? pager)
+        {
+            list.Header = list.Footer = null;
+            if (reverse) list.Header = pager;
+            else list.Footer = pager;
+        }
+
         void Append(Video video)
         {
-            if (video.ID.Length == 0 || !seenIds.Add(video.ID)) return;
-            if (row == null || row.Children.Count == (works ? 3 : 1))
+            if (row == null || row.Children.Count == columns)
             {
                 row = new Grid { ColumnSpacing=6 };
-                for (int i=0; i<(works?3:1); i++)
+                for (int i=0; i<columns; i++)
                     row.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
                 list.Items.Add(row);
             }
@@ -183,10 +194,55 @@ public sealed partial class MainWindow
             Grid.SetColumn(button,row.Children.Count);
             row.Children.Add(button);
         }
+        void Render()
+        {
+            if (ct.IsCancellationRequested) return;
+            var videos = source.Videos;
+            bool descending = MirrorsPlayback(source) && player?.Reverse == true;
+            bool flipped = reverse != descending;
+            if (!flipped && shown == videos.Count) return;
+
+            // Reverse the whole loaded sequence before grouping it into rows.
+            // A new server page goes at the front in reverse order, not after A.
+            int anchor = -1;
+            if (flipped || (shown == 0 && descending))
+                anchor = videos.FindIndex(v => v.ID == owner.ID);
+            else if (descending && list.ItemsPanelRoot is ItemsStackPanel { FirstVisibleIndex: >= 0 } panel)
+                anchor = shown - 1 - panel.FirstVisibleIndex * columns;
+
+            if (flipped)
+            {
+                reverse = descending;
+                SetPager(list.Header ?? list.Footer);
+            }
+            if (flipped || reverse)
+            {
+                list.Items.Clear();
+                row = null;
+                shown = 0;
+            }
+            for (int i=shown; i<videos.Count; i++)
+            {
+                var video = videos[reverse ? videos.Count - 1 - i : i];
+                if (works && video.ID==owner.ID) MergeCreators(owner,video);
+                Append(video);
+            }
+            shown = videos.Count;
+            if (anchor >= 0 && anchor < shown)
+            {
+                var target = list.Items[(reverse ? shown - 1 - anchor : anchor) / columns];
+                list.DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!ct.IsCancellationRequested && list.Items.Contains(target))
+                        list.ScrollIntoView(target, ScrollIntoViewAlignment.Leading);
+                });
+            }
+        }
+        if (MirrorsPlayback(source)) refreshSideOrder = Render;
         if (tab == 3 && source != inner)
         {
             source.Append(owner);
-            Append(owner);
+            if (source.Videos.Count == 1) Render();
         }
         Button Pager(string label)
         {
@@ -200,9 +256,9 @@ public sealed partial class MainWindow
             ScrollViewer? viewer = null;
             void CheckEnd()
             {
-                if (ct.IsCancellationRequested || !ReferenceEquals(list.Footer, end) || !end.IsLoaded ||
+                if (ct.IsCancellationRequested || !ReferenceEquals(reverse ? list.Header : list.Footer, end) || !end.IsLoaded ||
                     viewer is not { ViewportHeight: > 1 } || list.ActualHeight <= 0) return;
-                if (viewer.ScrollableHeight - viewer.VerticalOffset <= 160)
+                if ((reverse ? viewer.VerticalOffset : viewer.ScrollableHeight - viewer.VerticalOffset) <= 160)
                     Run(More);
             }
             void Scrolled(object? sender, ScrollViewerViewChangedEventArgs e) => CheckEnd();
@@ -227,26 +283,22 @@ public sealed partial class MainWindow
         async Task More()
         {
             ct.ThrowIfCancellationRequested();
-            list.Footer = new ProgressRing { IsActive=true, Width=24, Height=24 };
+            SetPager(new ProgressRing { IsActive=true, Width=24, Height=24 });
             try
             {
-                if (source.Videos.Count == seenIds.Count && source.More)
+                if (source.Videos.Count == shown && source.More)
                 {
                     // A click can promote this list to the player while its next page loads.
                     var lifetime = inner == source || pageIndex > 0 ? pageToken.Token : videoToken.Token;
                     await source.Load(lifetime).WaitAsync(ct);
                 }
                 ct.ThrowIfCancellationRequested();
-                foreach (var video in source.Videos.Skip(seenIds.Count))
-                {
-                    if (works && video.ID==owner.ID) MergeCreators(owner,video);
-                    Append(video);
-                }
+                Render();
                 if (inner == source) { UpdateNavigationButtons(); WarmNeighbors(); }
                 pageIndex++;
-                list.Footer = source.More ? (works ? AuthorPageEnd() : Pager("加载更多")) :
+                SetPager(source.More ? (works ? AuthorPageEnd() : Pager("加载更多")) :
                     new TextBlock { Text=works?"暂时没有更多作品":list==SideMix?"暂无更多合集作品":"暂时没有更多推荐", Opacity=.65, Margin=new(0,10,0,10),
-                                    HorizontalAlignment=HorizontalAlignment.Center };
+                                    HorizontalAlignment=HorizontalAlignment.Center });
             }
             catch
             {
@@ -255,9 +307,10 @@ public sealed partial class MainWindow
                 {
                     foreach (var item in items)
                         if (item.Video is { Live:null } known && known.AuthorID == owner.AuthorID)
-                            { source.Append(known); Append(known); }
+                            source.Append(known);
+                    Render();
                 }
-                list.Footer = Pager(works ? "重新加载作者作品" : list==SideMix ? "重新加载合集" : "重新加载推荐");
+                SetPager(Pager(works ? "重新加载作者作品" : list==SideMix ? "重新加载合集" : "重新加载推荐"));
                 throw;
             }
         }

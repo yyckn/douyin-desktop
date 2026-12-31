@@ -45,10 +45,10 @@ public sealed partial class PlayerView
         yield return Entry("顺序播放", () => SetOrder(true, false), AutoNext && !Reverse);
         if (canReverse) yield return Entry("倒序播放", () => SetOrder(true, true), Reverse);
     }
-    internal void SetOrderContext(bool enabled)
+    internal void SetOrderContext(bool enabled, bool? restored)
     {
         canReverse = enabled;
-        if (!enabled) reverse = false;
+        reverse = enabled && (restored ?? reverse);
     }
     internal void SetNavigation(bool previous, bool next)
     {

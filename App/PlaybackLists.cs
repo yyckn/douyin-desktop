@@ -61,7 +61,7 @@ public sealed partial class MainWindow
         OpenVideo(videos[index], index, preview:clicked.Photo, openComments:clicked.Comment.Length>0);
     }
 
-    sealed record PlaybackPoint(VideoList? List, Video Video, int Index, int Tab, double Position);
+    sealed record PlaybackPoint(VideoList? List, Video Video, int Index, int Tab, double Position, bool Reversed);
     readonly Stack<PlaybackPoint> parents = new();
     VideoList? inner;
     int PlaybackCount => inner?.Videos.Count ?? items.Count;
@@ -84,13 +84,23 @@ public sealed partial class MainWindow
     }
 
     PlaybackPoint CapturePoint() => new(inner, current!, selected, discussion == null ? -1 : SideTabs.SelectedIndex,
-        player?.PositionSeconds ?? 0);
+        player?.PositionSeconds ?? 0, player?.Reverse == true);
+
+    // Keep source indices stable for paging, Back and resuming the current frame.
+    // Only the sidebar representing this queue follows its playback order.
+    bool MirrorsPlayback(VideoList list) => inner != null ? inner == list :
+        list.Tab == 1 && (page.Method is "Posts" or "MyPosts") ||
+        list.Tab == 2 && page.Method == "MixVideos";
 
     void EnterList(VideoList list, Video video)
     {
         int index = list.Videos.FindIndex(v => v.ID == video.ID);
         if (index < 0 || current == null) return;
-        if (inner != list) parents.Push(CapturePoint());
+        if (inner != list)
+        {
+            parents.Push(CapturePoint());
+            if (!MirrorsPlayback(list)) player?.SetOrderContext(true, false);
+        }
         inner = list;
         OpenVideo(video, index, sideTab:list.Tab);
     }
@@ -136,6 +146,7 @@ public sealed partial class MainWindow
     {
         await list.Load(pageToken.Token);
         if (inner != list || current == null) return;
+        refreshSideOrder?.Invoke();
         UpdateNavigationButtons();
         WarmNeighbors();
     }
