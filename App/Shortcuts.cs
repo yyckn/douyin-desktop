@@ -68,6 +68,26 @@ public sealed partial class MainWindow
             foreach(var b in ShortcutBindings)
                 buttons[b.Id].Content=id==b.Id ? "请按键…" : DisplayKey(KeyOf(b));
         }
+        void AddSpeedStep()
+        {
+            const string stepLabel="按下“增加或减慢视频倍速”快捷键的操作";
+            var step=new ComboBox { MinWidth=232 };
+            step.Items.Add(new ComboBoxItem { Content="在倍速菜单内的选项之间切换", Tag=0d });
+            step.Items.Add(new ComboBoxItem { Content="增加或减小0.1倍速度", Tag=0.1 });
+            step.Items.Add(new ComboBoxItem { Content="增加或减小0.05倍速度", Tag=0.05 });
+            step.Items.Add(new ComboBoxItem { Content="增加或减小0.01倍速度", Tag=0.01 });
+            step.SelectedItem=step.Items.OfType<ComboBoxItem>().FirstOrDefault(item=>item.Tag is double value && value==prefs.SpeedShortcutStep) ?? step.Items[0];
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(step,stepLabel);
+            step.DropDownOpened+=(_,_)=>SelectKey(null);
+            step.SelectionChanged+=(_,_)=>{
+                if(step.SelectedItem is not ComboBoxItem { Tag:double value }) return;
+                prefs.SpeedShortcutStep=value;
+                if(player!=null) player.SpeedShortcutStep=value;
+                prefs.Save();
+            };
+            SettingsRow("\uE8AB",stepLabel,"",step,parent:rows);
+        }
+
         foreach (var b in ShortcutBindings)
         {
             var row=new Grid{ColumnSpacing=12,Padding=new(16,12,16,12),MinHeight=64};
@@ -87,6 +107,7 @@ public sealed partial class MainWindow
             rows.Children.Add(new Border{Child=row,CornerRadius=new(6),BorderThickness=new(1),
                 BorderBrush=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
                 Background=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"]});
+            if (b.Id=="faster") AddSpeedStep();
             button.Click+=(_,_)=>SelectKey(capture==b.Id ? null : b.Id);
             toggle.Toggled+=(_,_)=>{
                 if(syncing)return;
