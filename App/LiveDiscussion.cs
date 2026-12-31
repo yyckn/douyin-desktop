@@ -71,6 +71,7 @@ public sealed partial class MainWindow
             {
                 var rich=new RichTextBlock { TextWrapping=TextWrapping.Wrap, IsTextSelectionEnabled=true };
                 var paragraph=new Paragraph();
+                EnableCopy(rich);
                 rich.Blocks.Add(paragraph);
                 AddLiveSender(paragraph.Inlines,msg.User);
                 FormatMessage(paragraph,text,19);
@@ -79,6 +80,7 @@ public sealed partial class MainWindow
             else
             {
                 var block=new TextBlock { TextWrapping=TextWrapping.Wrap, IsTextSelectionEnabled=true };
+                EnableCopy(block);
                 AddLiveSender(block.Inlines,msg.User);
                 foreach(var part in WebAddresses.Split(text))
                     if(part.Address is {} uri) AddWebLink(block.Inlines,part.Text,uri);

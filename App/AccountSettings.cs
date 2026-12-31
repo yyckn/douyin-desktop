@@ -624,7 +624,9 @@ public sealed partial class MainWindow
         aboutActions.Children.Add(ActionButton("开源许可",()=>Run(async ()=>
         {
             var txt = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"NOTICE"));
-            await new ContentDialog{XamlRoot=Root.XamlRoot,Title="开源许可",Content=new ScrollViewer{MaxHeight=460,Content=new TextBlock{Text=txt,TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true}},CloseButtonText="关闭"}.ShowAsync();
+            var license = new TextBlock { Text=txt, TextWrapping=TextWrapping.Wrap, IsTextSelectionEnabled=true };
+            EnableCopy(license);
+            await new ContentDialog{XamlRoot=Root.XamlRoot,Title="开源许可",Content=new ScrollViewer{MaxHeight=460,Content=license},CloseButtonText="关闭"}.ShowAsync();
         })));
         var version=new TextBlock{IsDoubleTapEnabled=false,HorizontalAlignment=HorizontalAlignment.Left};
         long lastTap=0;

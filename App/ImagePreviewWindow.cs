@@ -5,7 +5,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
@@ -336,20 +335,15 @@ internal sealed class ImagePreviewWindow : Window
         {
             using var input = await StreamFromBytes(data);
             var decoder = await BitmapDecoder.CreateAsync(input);
-            using var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
-            using var stream = new InMemoryRandomAccessStream();
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-            encoder.SetSoftwareBitmap(bitmap);
-            await encoder.FlushAsync();
+            var pixels = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight,
+                new BitmapTransform(), ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
             if (bytes != data) return;
-            stream.Seek(0);
-            var package = new DataPackage();
-            package.SetBitmap(RandomAccessStreamReference.CreateFromStream(stream));
-            Clipboard.SetContent(package);
-            Clipboard.Flush();
+            await ClipboardWriter.CopyBitmapAsync(WinRT.Interop.WindowNative.GetWindowHandle(this),
+                (int)decoder.OrientedPixelWidth, (int)decoder.OrientedPixelHeight, pixels.DetachPixelData(),
+                preserveAlpha: true, stillCurrent: () => bytes == data);
             Notify("已复制");
         }
-        catch (Exception) { if (data == bytes) Notify("复制失败"); }
+        catch (Exception ex) { if (data == bytes) Notify(MainWindow.CopyError(ex, "image")); }
     }
 
     private static async Task<InMemoryRandomAccessStream> StreamFromBytes(byte[] data)

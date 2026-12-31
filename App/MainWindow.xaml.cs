@@ -62,13 +62,10 @@ public sealed partial class MainWindow : Window
         ProfileBio.Visibility = Show(signature.Length > 0);
     }
 
-    void CopyProfileHandle(object sender,RoutedEventArgs e)
+    async void CopyProfileHandle(object sender,RoutedEventArgs e)
     {
         if (profile?.Handle is not { Length: >0 } handle) return;
-        var data=new Windows.ApplicationModel.DataTransfer.DataPackage();
-        data.SetText(handle);
-        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
-        Toast("已复制抖音号");
+        if (await TryCopyText(handle, "handle")) Toast("已复制抖音号");
     }
 
     async Task ShowProfileList(Profile user,string method,string label,long count)
@@ -303,6 +300,7 @@ public sealed partial class MainWindow : Window
         if(!HistoryStore.Options.Contains(prefs.HistoryRetention))prefs.HistoryRetention="30天";
         useMpvAtStartup=prefs.UseMpv;
         InitializeComponent();
+        EnableCopy(ProfileBio);
         SettingsSelector.SelectedItem=InterfaceSection;
         SettingsSelector.SelectionChanged+=SettingsSectionChanged;
         SettingsParentLink.Click+=(_,_)=>GoBack();

@@ -1,7 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Windows.ApplicationModel.DataTransfer;
 
 namespace MyDouyin;
 
@@ -95,6 +94,7 @@ public sealed partial class MainWindow
                     line.ColumnDefinitions.Add(new() { Width=new(2,GridUnitType.Star) });
                     line.Children.Add(new TextBlock { Text=row.Label,Opacity=.78,TextWrapping=TextWrapping.Wrap });
                     var value=new TextBlock { Text=row.Value,TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true };
+                    EnableCopy(value);
                     Grid.SetColumn(value,1);
                     line.Children.Add(value);
                     values.Add((section.Key,row.Label),value);
@@ -104,19 +104,14 @@ public sealed partial class MainWindow
             dialog.IsPrimaryButtonEnabled=true;
         }
 
-        dialog.PrimaryButtonClick+=(_,e)=>
+        dialog.PrimaryButtonClick+=async (_,e)=>
         {
             e.Cancel=true;
-            try
-            {
-                var copy=new DataPackage();
-                copy.SetText(string.Join(Environment.NewLine+Environment.NewLine,values.GroupBy(kv=>kv.Key.Group)
-                    .Select(group=>group.Key+Environment.NewLine+string.Join(Environment.NewLine,
-                        group.Select(kv=>kv.Key.Label+"  "+kv.Value.Text)))));
-                Clipboard.SetContent(copy);
+            var text=string.Join(Environment.NewLine+Environment.NewLine,values.GroupBy(kv=>kv.Key.Group)
+                .Select(group=>group.Key+Environment.NewLine+string.Join(Environment.NewLine,
+                    group.Select(kv=>kv.Key.Label+"  "+kv.Value.Text))));
+            if (await TryCopyText(text, "videoInfo", message => dialog.PrimaryButtonText=message))
                 dialog.PrimaryButtonText="已复制";
-            }
-            catch { dialog.PrimaryButtonText="复制失败，重试"; }
         };
         videoInfoOpen=true;
         Root.SizeChanged+=ResizeInfo;

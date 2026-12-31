@@ -3,7 +3,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
-using Windows.ApplicationModel.DataTransfer;
 
 namespace MyDouyin;
 
@@ -81,18 +80,11 @@ public sealed partial class MainWindow
             afterClose = () => Run(() => OpenBrowser(new Uri(link)));
             popup.Hide();
         };
-        panel.CopyRequested += caption =>
+        panel.CopyRequested += async caption =>
         {
-            try
-            {
-                var package = new DataPackage();
-                package.SetText(caption ? ShareCaption(v, link) : link);
-                Clipboard.SetContent(package);
-                Clipboard.Flush();
-                popup.Hide();
-                Toast(caption ? "已复制分享文案" : "已复制链接");
-            }
-            catch (Exception e) { Error(e); }
+            if (!await TryCopyText(caption ? ShareCaption(v, link) : link, caption ? "caption" : "link")) return;
+            popup.Hide();
+            Toast(caption ? "已复制分享文案" : "已复制链接");
         };
         async Task LoadContacts()
         {
@@ -293,6 +285,7 @@ public sealed partial class MainWindow
             TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
         });
         var bio=new TextBlock { TextWrapping=TextWrapping.Wrap, IsTextSelectionEnabled=true };
+        EnableCopy(bio);
         WriteWebText(bio.Inlines,u.Signature.Length>0 ? u.Signature : "暂无个人简介");
         profileBody.Children.Add(bio);
         bool own = page.Method == "MyPosts" || u.ID == self?.ID;

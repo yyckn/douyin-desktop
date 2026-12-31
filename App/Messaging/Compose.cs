@@ -230,6 +230,7 @@ public sealed partial class MessagesView
     private void MessageTextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
     {
         var block = (RichTextBlock)sender;
+        if (block.IsTextSelectionEnabled && block.ContextFlyout is not MenuFlyout) App.Main.EnableCopy(block);
         block.Blocks.Clear();
         var value = args.NewValue switch
         {
