@@ -439,15 +439,18 @@ public sealed partial class MainWindow : Window
         browserMinimized=minimized;
         account.SetMinimized(minimized);
         if (minimized) StopRoster();
+        else if (discussion!=null && current is {Live:null}) PrimeComments();
         else if (discussion!=null && current?.Live is {} room && SideTabs.SelectedIndex==1)
             StartRoster(room);
     }
 
     static Visibility Show(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
-    void Toast(string text, InfoBarSeverity severity = InfoBarSeverity.Informational, bool verify = false, bool automatic = true, Action? retryRead = null)
+    void Toast(string text, InfoBarSeverity severity = InfoBarSeverity.Informational, bool verify = false, bool automatic = true, Action? retryRead = null,
+        [System.Runtime.CompilerServices.CallerMemberName] string source = "")
     {
         if (closing) return;
-        if (verify && automatic) RequireVerification(retryRead);
+        if (verify && automatic) RequireVerification(retryRead,source);
+        else if (verify) DiagnosticsLog.Log($"verification.prompt mode=manual source={DiagnosticsLog.Name(source)}");
         if (authActive) return;
         Notice.Message = text;
         Notice.Severity = severity;

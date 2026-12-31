@@ -158,15 +158,16 @@ public sealed partial class MainWindow
     bool syncingAccount;
     long nextAutomaticVerification;
     Action? resumeVerifiedRead;
-    void RequireVerification(Action? retryRead=null)
+    void RequireVerification(Action? retryRead=null,
+        [System.Runtime.CompilerServices.CallerMemberName] string source="")
     {
         if (closing || authActive) return;
         if (Environment.TickCount64 < nextAutomaticVerification)
         {
-            DiagnosticsLog.Log("verification.prompt mode=cooldown");
+            DiagnosticsLog.Log($"verification.prompt mode=cooldown source={DiagnosticsLog.Name(source)}");
             return;
         }
-        DiagnosticsLog.Log("verification.prompt mode=auto");
+        DiagnosticsLog.Log($"verification.prompt mode=auto source={DiagnosticsLog.Name(source)}");
         ShowAccountOverlay(true,null,retryRead);
     }
 

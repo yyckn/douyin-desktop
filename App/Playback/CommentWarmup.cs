@@ -80,7 +80,7 @@ public sealed partial class MainWindow
         commentDirection=(index<selected ? -1 : 1)*(player?.Reverse==true ? -1 : 1);
     }
 
-    bool MayPrimeComments => !closing && !authActive && discussion!=null && SideTabs.SelectedIndex==0 &&
+    bool MayPrimeComments => !closing && !authActive && !browserMinimized && pendingReplyLoads==0 && discussion!=null && SideTabs.SelectedIndex==0 &&
         selected>=0 && current!=null && player?.OpeningBuffered==true &&
         Environment.TickCount64>=Math.Max(deferWarmupUntil,nextBackgroundVerification);
 
@@ -119,7 +119,7 @@ public sealed partial class MainWindow
         if(aheadComments.Remove(item.ID,out var stale))stale.Dispose();
         var entry=new FirstComments(item.ID);
         aheadComments.Add(item.ID,entry);
-        entry.Rows=Api.Call<Comment[]>("Comments",new {item.ID,page=0},entry.Lifetime.Token,playbackId);
+        entry.Rows=Api.Call<Comment[]>("Comments",new {item.ID,page=0,prefetch=true},entry.Lifetime.Token,playbackId);
         _=FinishCommentLead(entry,rank,playbackId);
         return entry;
     }

@@ -29,7 +29,7 @@ public sealed partial class MainWindow
         return match;
     }
 
-    bool CanWarmSide => !closing && !authActive && player?.CanPreload==true &&
+    bool CanWarmSide => !closing && !authActive && !browserMinimized && pendingReplyLoads==0 && player?.CanPreload==true &&
         Environment.TickCount64>=Math.Max(deferWarmupUntil,nextBackgroundVerification);
 
     Video? PlanUpcoming()

@@ -105,6 +105,7 @@ public sealed partial class MainWindow
         tab=SetPanelContent(ActivePage,v,tab);
         if (tab!=1 || v.Live==null) StopRoster();
         if (tab!=0) DropCommentLeads();
+        UpdateReplyInterest();
         UpdateCommentProgress();
         if (v.Live!=null)
         {
@@ -118,11 +119,12 @@ public sealed partial class MainWindow
         }
         if (tab == 0)
         {
-            if (Thread.Footer == null)
+            if (Thread.Footer == null && commentPage==0)
             {
                 SetCommentHeader(ActivePage,v);
                 Run(() => MoreComments(v, discussion.Token));
             }
+            else DispatcherQueue.TryEnqueue(EnsureCommentsFill);
             PrimeComments();
             return;
         }

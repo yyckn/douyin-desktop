@@ -14,30 +14,65 @@ type pageKey struct {
 	Tab                                                       int
 }
 type cursor struct {
-	mu    sync.Mutex
-	used  time.Time
-	index int
-	read  func() (any, error)
+	mu      sync.Mutex
+	used    time.Time
+	index   int
+	blocked bool
+	read    func(context.Context) (any, error)
 }
 type pageCache struct {
 	mu      sync.Mutex
 	cursors map[pageKey]*cursor
+	resume  map[pageKey]int
 }
 
 func (p *pageCache) clear() {
 	p.mu.Lock()
 	p.cursors = nil
+	p.resume = nil
 	p.mu.Unlock()
+}
+
+// Called with the worker profile exclusively locked. Retain only public
+// pagination positions, not results. A login, logout or switch clears all.
+func (p *pageCache) afterVerification() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.resume = make(map[pageKey]int)
+	for k, cur := range p.cursors {
+		if k.Method != "comments" && k.Method != "replies" {
+			delete(p.cursors, k)
+			continue
+		}
+		if cur.blocked {
+			p.resume[k] = cur.index
+		}
+	}
 }
 
 // Keep only the cursor, never past pages of media URLs. A refreshed query
 // gets an independent cursor even if its previous request is still in flight.
 func (p *pageCache) take(ctx context.Context, k pageKey, n int, read func() (any, error)) (any, error) {
+	var f func(context.Context) (any, error)
+	if read != nil {
+		f = func(context.Context) (any, error) { return read() }
+	}
+	return p.takeContext(ctx, k, n, f)
+}
+
+// A cursor outlives a single RPC. Give each page its own cancellation and trace.
+func (p *pageCache) takeContext(ctx context.Context, k pageKey, n int, read func(context.Context) (any, error)) (any, error) {
 	p.mu.Lock()
 	if p.cursors == nil {
 		p.cursors = make(map[pageKey]*cursor)
 	}
 	cur := p.cursors[k]
+	if index, ok := p.resume[k]; ok {
+		delete(p.resume, k)
+		if trace := dy.CommentTrace(ctx); trace != nil && n == index {
+			trace.Resume = true
+		}
+	}
 	if n == 0 {
 		if len(p.cursors) >= 64 {
 			var oldest pageKey
@@ -49,6 +84,7 @@ func (p *pageCache) take(ctx context.Context, k pageKey, n int, read func() (any
 				}
 			}
 			delete(p.cursors, oldest)
+			delete(p.resume, oldest)
 		}
 		cur = &cursor{read: read}
 		p.cursors[k] = cur
@@ -68,7 +104,8 @@ func (p *pageCache) take(ctx context.Context, k pageKey, n int, read func() (any
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	value, err := cur.read()
+	value, err := cur.read(ctx)
+	cur.blocked = errors.Is(err, dy.ErrVerify)
 	if err == nil {
 		cur.index++
 	}
@@ -104,10 +141,22 @@ func (s *server) page(ctx context.Context, method string, a args) (any, error) {
 		f = next(c.SearchGeneralElseVideos(a.Keyword))
 	case "searchlive":
 		f = next(c.SearchLive(a.Keyword))
-	case "comments":
-		f = next(c.CommentsAt(a.ID, a.Target))
-	case "replies":
-		f = next(c.RepliesAt(a.ID, a.CommentID, a.Target))
+	case "comments", "replies":
+		if a.Page < 0 || (method == "replies" && a.CommentID == "") {
+			return nil, errors.New("无效的评论请求")
+		}
+		parent := ""
+		if method == "replies" {
+			parent = a.CommentID
+		}
+		read := c.CommentPages(a.ID, parent, a.Target)
+		return s.pages.takeContext(ctx, k, 0, func(page context.Context) (any, error) {
+			items, err := read(page)
+			if items == nil {
+				items = []dy.Comment{}
+			}
+			return items, err
+		})
 	case "posts", "myposts", "liked", "following", "followers", "livereplays":
 		var profile dy.User
 		var err error

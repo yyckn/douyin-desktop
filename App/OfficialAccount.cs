@@ -17,6 +17,19 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
     private CancellationTokenSource? idle;
     private bool visible, retired, minimized;
     private bool lowMemory;
+    private bool readingReplies;
+    private long lastCommentPage, lastScrollRenewal;
+    private bool RecentCommentPage => lastCommentPage!=0 && Environment.TickCount64-lastCommentPage<120_000;
+    private bool KeepCommentPage => readingReplies && !minimized && RecentCommentPage && !UnderMemoryPressure();
+
+    private int IdleDelay(bool needsLayout) => minimized || UnderMemoryPressure() ? 2000 :
+        readingReplies && RecentCommentPage ? 45000 : needsLayout ? 15000 : 9000;
+
+    private static bool UnderMemoryPressure()
+    {
+        var info=GC.GetGCMemoryInfo();
+        return info.HighMemoryLoadThresholdBytes>0 && info.MemoryLoadBytes>=info.HighMemoryLoadThresholdBytes;
+    }
     private int generation;
     private string loaded = "";
 
@@ -34,7 +47,13 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
                     if (retired) throw new OperationCanceledException();
                     var wait=Environment.TickCount64-queued;
                     if (wait>=100) DiagnosticsLog.Log($"browser.queue method={DiagnosticsLog.Name(method)} ms={wait}");
-                    t.TrySetResult(await Execute(method, args));
+                    long request=method=="Eval" && args.TryGetProperty("commentRequest",out var r) ? r.GetInt64() : 0;
+                    if (request!=0)
+                    {
+                        if (!Api.IsPending(request)) throw new OperationCanceledException();
+                        lastCommentPage=Environment.TickCount64;
+                    }
+                    t.TrySetResult(await Execute(method, args, request, wait));
                 }
                 finally { gate.Release(); ScheduleClose(); }
             }
@@ -166,10 +185,12 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
             return sdk.frontierSign({"X-MS-STUB":"STUB_VALUE"})?.["X-Bogus"] || "";
         })()
         """;
-    private async Task<object?> Execute(string method, JsonElement args)
+    private async Task<object?> Execute(string method, JsonElement args, long request, long wait)
     {
         if (method=="LiveSDK") return await LiveSDK(args.GetProperty("stub").GetString()!);
+        long beginning=Environment.TickCount64;
         var web = await Ensure();
+        long ready=Environment.TickCount64;
         switch (method)
         {
             case "Load":
@@ -192,11 +213,13 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
                 }).ToArray();
             case "Eval":
                 var cold=loaded=="";
+                if (request!=0 && !Api.IsPending(request)) throw new OperationCanceledException();
                 if (cold) await Load(web, LoginUrl);
+                if (request!=0 && !Api.IsPending(request)) throw new OperationCanceledException();
                 if (!Official(web.Source)) throw new ApiException("请重新登录抖音。");
                 var started=Environment.TickCount64;
                 try { return await Evaluate(web, args.GetProperty("js").GetString()!, verificationWait?.Token ?? default); }
-                finally { DiagnosticsLog.Log($"browser.eval cold={cold} script_ms={Environment.TickCount64-started}"); }
+                finally { DiagnosticsLog.Log($"browser.eval cold={cold} script_ms={Environment.TickCount64-started} req={request} queue_ms={wait} setup_ms={ready-beginning} load_ms={started-ready}"); }
             default: throw new ApiException("不支持的账户操作");
         }
     }
@@ -492,10 +515,27 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         ScheduleClose();
     }
 
+    // Don't launch a browser speculatively for each video: a normal comment
+    // read needs none. Only extend the lease of a recently used comment page.
+    public void SetReplyInterest(bool active)
+    {
+        if (readingReplies==active) return;
+        readingReplies=active;
+        if (!visible && view!=null && gate.CurrentCount!=0 && RecentCommentPage) ScheduleClose();
+    }
+
+    public void ReadingComments()
+    {
+        if (!readingReplies || minimized || visible || view==null || gate.CurrentCount==0 ||
+            lastCommentPage==0 || Environment.TickCount64-lastScrollRenewal<5000) return;
+        lastScrollRenewal=Environment.TickCount64;
+        if (KeepCommentPage) ScheduleClose();
+    }
+
     public void SetMinimized(bool value)
     {
         minimized=value;
-        if (value && !visible && view!=null && gate.CurrentCount!=0) ScheduleClose();
+        if (!visible && view!=null && gate.CurrentCount!=0) ScheduleClose();
     }
 
     // Only the account gate owns the web control. A new call invalidates both
@@ -510,7 +550,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         try
         {
             bool needsLayout=Overlay.Visibility==Visibility.Visible && Overlay.Opacity==0;
-            int closeAfter=needsLayout ? 15000 : minimized ? 2000 : 9000;
+            int closeAfter=IdleDelay(needsLayout);
             await Task.Delay(1000,token);
             await gate.WaitAsync(token);
             try
@@ -523,7 +563,14 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
                 }
             }
             finally { gate.Release(); }
-            await Task.Delay(closeAfter-1000,token);
+            // Recheck pressure without keeping the page alive indefinitely.
+            if (closeAfter==45000)
+            {
+                await Task.Delay(8000,token);
+                if (KeepCommentPage) await Task.Delay(closeAfter-9000,token);
+                else closeAfter=9000;
+            }
+            else await Task.Delay(closeAfter-1000,token);
             await gate.WaitAsync(token);
             try
             {
@@ -570,6 +617,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         }
         if (!visible) Overlay.Visibility=Visibility.Collapsed;
         view = null;
+        lastCommentPage=0;
         lowMemory=false;
         loaded = "";
     }

@@ -28,13 +28,15 @@ type envelope struct {
 }
 
 type response struct {
-	QueueMs   int64  `json:"queueMs"`
-	WorkMs    int64  `json:"workMs"`
-	ID        int64  `json:"id"`
-	Result    any    `json:"result"`
-	Error     string `json:"error"`
-	Verify    bool   `json:"verify"`
-	NeedLogin bool   `json:"needLogin,omitempty"`
+	Deferred  bool              `json:"deferred,omitempty"`
+	Comments  *dy.CommentTiming `json:"commentsTiming,omitempty"`
+	QueueMs   int64             `json:"queueMs"`
+	WorkMs    int64             `json:"workMs"`
+	ID        int64             `json:"id"`
+	Result    any               `json:"result"`
+	Error     string            `json:"error"`
+	Verify    bool              `json:"verify"`
+	NeedLogin bool              `json:"needLogin,omitempty"`
 }
 
 type server struct {
@@ -146,6 +148,11 @@ func (s *server) handle(ctx context.Context, cancel context.CancelFunc, m envelo
 		return
 	}
 	work := time.Now()
+	var timing *dy.CommentTiming
+	if m.Method == "comments" || m.Method == "replies" {
+		timing = &dy.CommentTiming{Request: m.ID, Prefetch: m.Method == "comments" && m.Args.Prefetch}
+		ctx = dy.TraceComments(ctx, timing)
+	}
 	v, err := s.dispatch(ctx, m.Method, m.Args)
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return
@@ -158,12 +165,18 @@ func (s *server) handle(ctx context.Context, cancel context.CancelFunc, m envelo
 			s.videos.add(value)
 		}
 	}
-	r := response{ID: m.ID, Result: v, QueueMs: work.Sub(started).Milliseconds(), WorkMs: time.Since(work).Milliseconds()}
+	r := response{ID: m.ID, Result: v, Comments: timing, QueueMs: work.Sub(started).Milliseconds(), WorkMs: time.Since(work).Milliseconds()}
 	if err != nil {
 		r.Result = nil
 		r.Error = publicError(err)
 		r.NeedLogin = errors.Is(err, dy.ErrNeedLogin)
-		r.Verify = s.rememberChallenge(err)
+		if timing != nil && timing.Prefetch {
+			// Speculative reads must not displace a pending user challenge.
+			r.Verify = errors.Is(err, dy.ErrVerify) || errors.Is(err, dy.ErrVerifyPassport)
+			r.Deferred = errors.Is(err, dy.ErrCommentDeferred) || r.Verify
+		} else {
+			r.Verify = s.rememberChallenge(err)
+		}
 	}
 	s.send(r)
 }
@@ -223,6 +236,9 @@ func (s *server) Load(ctx context.Context, address string, layout bool) error {
 }
 
 func (s *server) Eval(ctx context.Context, script string) ([]byte, error) {
+	if t := dy.CommentTrace(ctx); t != nil {
+		return s.invoke(ctx, "Eval", map[string]any{"js": script, "commentRequest": t.Request})
+	}
 	return s.invoke(ctx, "Eval", map[string]string{"js": script})
 }
 
@@ -295,13 +311,19 @@ func verificationPassed(raw []byte) bool {
 	return json.Unmarshal(raw, &status) == nil && status.State == "passed"
 }
 
-func (s *server) reset() {
+func (s *server) reset() { s.resetState(false) }
+
+func (s *server) resetState(verified bool) {
 	s.proxy.clearBuffers()
 	s.proxy.mu.Lock()
 	s.proxy.prefixes = nil
 	s.proxy.mu.Unlock()
 	s.inbox.clear()
-	s.pages.clear()
+	if verified {
+		s.pages.afterVerification()
+	} else {
+		s.pages.clear()
+	}
 	s.videos.clear()
 	s.live.reset()
 	s.stopGuest()
@@ -328,7 +350,7 @@ func (s *server) syncCookies(verified bool) (bool, error) {
 	if err = s.client.SaveCookies(cs); err != nil {
 		return false, err
 	}
-	s.reset()
+	s.resetState(verified)
 	if verified {
 		s.client.KeepReplyPage()
 	}

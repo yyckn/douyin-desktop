@@ -50,9 +50,8 @@ type Client struct {
 	imSeq        atomic.Int32 // the IM requests' sequence
 	imRefreshFor string       // session whose next manual send needs fresh identity, under writeGate
 	refresh      atomic.Int32 // the feed's page, which two lists of it share
-	// replyPageUntil holds a UnixNano deadline while Replies routes through
-	// pageGet, and reads Douyin holds back for verification go to the page:
-	// after the page passed it, or answered replies the client could not.
+	// replyPageUntil is the deadline for resuming a blocked read on
+	// the official page after interactive verification.
 	replyPageUntil atomic.Int64
 	// generalVerifyUntil holds a UnixNano deadline after /general/search/single/
 	// returned ErrVerify so SearchGeneralElseVideos goes straight to /search/item/
@@ -82,9 +81,8 @@ func (c *Client) cooldown() time.Duration {
 	return replyPageCooldown
 }
 
-// KeepReplyPage routes Replies through pageGet for the cooldown window, and
-// reads held back for verification to the page, e.g. after completing page
-// verification: Douyin keeps holding back the client's then, not the page's.
+// KeepReplyPage marks the post-verification window. Only the interrupted
+// comment page resumes on the official page; unrelated threads stay independent.
 func (c *Client) KeepReplyPage() {
 	c.replyPageUntil.Store(c.now().Add(c.cooldown()).UnixNano())
 	c.generalVerifyUntil.Store(0)
@@ -2646,14 +2644,15 @@ type Comment struct {
 	ID, Author, Text, Place string // Place is the region Douyin shows, as 广东
 	AuthorID                string // the commenter's sec_uid, for opening their profile
 
-	Avatar         string // the author's picture
-	ReplyTo        string // in a reply to a reply, whom it answers
-	ReplyToID      string // the answered user's sec_uid, when Douyin includes it
-	Likes, Replies int
-	Time           time.Time
-	Liked          bool         // the user logged in has liked it
-	Pics           []CommentPic // pictures it carries, its images then its sticker; Text has its [表情] (Emojis)
-	Links          []CommentLink
+	Avatar          string // the author's picture
+	ReplyTo         string // in a reply to a reply, whom it answers
+	ReplyToID       string // the answered user's sec_uid, when Douyin includes it
+	Likes, Replies  int
+	Time            time.Time
+	Liked           bool         // the user logged in has liked it
+	Pics            []CommentPic // pictures it carries, its images then its sticker; Text has its [表情] (Emojis)
+	Links           []CommentLink
+	IncludedReplies []Comment `json:",omitempty"`
 }
 
 // comment is a comment as the lists give it.
@@ -2666,14 +2665,15 @@ type comment struct {
 		SecUID   string `json:"sec_uid"`
 		Avatar   addr   `json:"avatar_thumb"`
 	}
-	Likes         int    `json:"digg_count"`
-	Replies       int    `json:"reply_comment_total"`
-	Time          int64  `json:"create_time"`
-	Place         string `json:"ip_label"`
-	ReplyTo       string `json:"reply_to_username"`
-	ReplyToSecUID string `json:"reply_to_user_sec_id"`
-	Digged        int    `json:"user_digged"`
-	Images        []struct {
+	Likes           int             `json:"digg_count"`
+	Replies         int             `json:"reply_comment_total"`
+	IncludedReplies json.RawMessage `json:"reply_comment"`
+	Time            int64           `json:"create_time"`
+	Place           string          `json:"ip_label"`
+	ReplyTo         string          `json:"reply_to_username"`
+	ReplyToSecUID   string          `json:"reply_to_user_sec_id"`
+	Digged          int             `json:"user_digged"`
+	Images          []struct {
 		Medium addr `json:"medium_url"`
 		Thumb  addr `json:"thumb_url"`
 		Origin addr `json:"origin_url"`
@@ -2763,76 +2763,23 @@ func (c *Client) Comments(videoID string) Pager[Comment] {
 // CommentsAt requests a specific comment on the first page. The server may
 // omit it, for example after deletion. Later pages use the usual cursor.
 func (c *Client) CommentsAt(videoID, target string) Pager[Comment] {
-	const path = "/aweme/v1/web/comment/list/"
-	cursor := 0
-	return pager(func() (_ []Comment, _ bool, err error) {
-		var r struct {
-			status
-			List    []comment `json:"comments"`
-			Cursor  int       `json:"cursor"`
-			HasMore int       `json:"has_more"`
-		}
-		id := ""
-		if cursor == 0 {
-			id = target
-		}
-		q := fmt.Sprintf("aweme_id=%s&cursor=%d&count=20&item_type=0&insert_ids=%s&whale_cut_token=&cut_version=1&rcFT=", url.QueryEscape(videoID), cursor, url.QueryEscape(id))
-		defer func() { err = heldBack(err, path, q) }()
-		if err := c.getJSONOrPage(path, q, &r); err != nil {
-			return nil, false, err
-		}
-		out := make([]Comment, len(r.List))
-		for i, x := range r.List {
-			out[i] = x.comment()
-		}
-		more := r.HasMore != 0 && r.Cursor > cursor
-		cursor = r.Cursor
-		return out, more, nil
-	})
+	next := c.CommentPages(videoID, "", target)
+	return func() ([]Comment, error) { return next(context.Background()) }
 }
 
-// The official page handles reply requests and its own verification challenge.
 func (c *Client) Replies(videoID, commentID string) Pager[Comment] {
 	return c.RepliesAt(videoID, commentID, "")
 }
 
 // RepliesAt asks for target within commentID's thread on the first page.
 func (c *Client) RepliesAt(videoID, commentID, target string) Pager[Comment] {
-	const path = "/aweme/v1/web/comment/list/reply/"
-	cursor := 0
-	return pager(func() (_ []Comment, _ bool, err error) {
-		q := fmt.Sprintf("item_id=%s&comment_id=%s&cut_version=1&cursor=%d&count=20&item_type=0", url.QueryEscape(videoID), url.QueryEscape(commentID), cursor)
-		if cursor == 0 && target != "" {
-			q += "&insert_ids=" + url.QueryEscape(target)
+	next := c.CommentPages(videoID, commentID, target)
+	return func() ([]Comment, error) {
+		if commentID == "" {
+			return nil, errors.New("缺少评论编号")
 		}
-		defer func() { err = heldBack(err, path, q) }()
-		b, err := c.pageGet(path, q)
-		if err != nil {
-			return nil, false, err
-		}
-		if len(b) == 0 {
-			return nil, false, errors.New("抖音没给回复，可能要重新扫码登录")
-		}
-		var r struct {
-			status
-			List    []comment `json:"comments"`
-			Cursor  int       `json:"cursor"`
-			HasMore int       `json:"has_more"`
-		}
-		if err := json.Unmarshal(b, &r); err != nil {
-			return nil, false, fmt.Errorf("dy: %s: %w", path, err)
-		}
-		if r.Code != 0 {
-			return nil, false, fmt.Errorf("dy: %s: status %d", path, r.Code)
-		}
-		out := make([]Comment, len(r.List))
-		for i, x := range r.List {
-			out[i] = x.comment()
-		}
-		more := r.HasMore != 0 && r.Cursor > cursor
-		cursor = r.Cursor
-		return out, more, nil
-	})
+		return next(context.Background())
+	}
 }
 
 // Tab is a category of 精选, as its row of tabs names them.

@@ -21,13 +21,21 @@ public sealed partial class Comment
 {
     // Keep data (never controls) with the cached root when its row is recycled.
     internal ReplyThread? ThreadState { get; set; }
+    public Comment[]? IncludedReplies { get; set; }
     public CommentLink[] Links { get; set => field = value ?? []; } = [];
 }
 
 internal sealed class ReplyThread(Comment root)
 {
-    public List<Comment> Items { get; } = [];
-    public int NextPage { get; private set; }
+    public List<Comment> Items { get; } = Included(root);
+    public int NextPage { get; private set; } = root.IncludedReplies is {Length:>0} ? -1 : 0;
+
+    static List<Comment> Included(Comment root)
+    {
+        if (root.IncludedReplies is not {Length:>0} items) return [];
+        foreach (var child in items) child.ParentID=root.ID;
+        return [..items];
+    }
     public bool Expanded { get; set; }
 
     public int InsertSent(Comment target, Comment sent)
@@ -132,9 +140,9 @@ public sealed partial class MainWindow
     Button CommentPager(Video video, CancellationToken ct, bool retry = false)
     {
         var button = DiscussionActionButton(retry ? "\uE72C" : "\uE712", retry ? "重新加载评论" : "加载更多评论",
-            () => Run(() => MoreComments(video, ct)));
+            () => Run(() => MoreComments(video, ct)),retry ? "重新加载评论" : null);
         button.HorizontalAlignment = HorizontalAlignment.Center;
-        button.Width = 56;
+        if (!retry) button.Width = 56;
         return button;
     }
 
@@ -142,6 +150,13 @@ public sealed partial class MainWindow
     private ScrollViewer? commentScroll;
     private bool commentLoading, commentHasMore = true;
     private int pendingReplyLoads;
+    private bool hasReplyThreads;
+
+    void UpdateReplyInterest()
+    {
+        account.SetReplyInterest(hasReplyThreads && !closing && discussion!=null &&
+            current is {Live:null} && SideTabs.SelectedIndex==0);
+    }
 
     private void UpdateCommentProgress()
     {
@@ -212,6 +227,8 @@ public sealed partial class MainWindow
         discussion?.Dispose();
         discussion = null;
         if (!carryComments) DropCommentLeads();
+        hasReplyThreads=false;
+        account.SetReplyInterest(false);
         pendingReplyLoads = 0;
         UpdateCommentProgress();
         if (Aside.Visibility == Visibility.Collapsed) return;
@@ -292,6 +309,8 @@ public sealed partial class MainWindow
 
     void CommentsViewChanged(object? sender, ScrollViewerViewChangedEventArgs args)
     {
+        if (!ReferenceEquals(sender,commentScroll) || discussion==null || SideTabs.SelectedIndex!=0) return;
+        account.ReadingComments();
         if (commentScroll is { } viewer &&
             viewer.ScrollableHeight-viewer.VerticalOffset < Math.Max(100,viewer.ViewportHeight*.25))
             LoadNextCommentPage();
@@ -308,12 +327,13 @@ public sealed partial class MainWindow
 
     void LoadNextCommentPage()
     {
-        if (commentLoading || !commentHasMore || Thread.Footer is Button || discussion is not { } request ||
+        if (authActive || pendingReplyLoads!=0 || SideTabs.SelectedIndex!=0 ||
+            commentLoading || !commentHasMore || Thread.Footer is Button || discussion is not { } request ||
             current is not { Live:null } video) return;
         Run(()=>MoreComments(video,request.Token));
     }
 
-    async Task MoreComments(Video v, CancellationToken ct)
+    async Task MoreComments(Video v, CancellationToken ct, bool resumed=false)
     {
         if (commentLoading || !commentHasMore) return;
         ct.ThrowIfCancellationRequested();
@@ -323,11 +343,34 @@ public sealed partial class MainWindow
         {
             var start=Environment.TickCount64;
             DiagnosticsLog.Log($"comments.begin play={playbackId} page={commentPage}");
-            var pending=ReadSidePage<Comment[]>("Comments", new { v.ID, page = commentPage }, ct,
-                commentPage==0 && activeComments?.ID==v.ID ? activeComments.Rows : null);
+            var preload=commentPage==0 && activeComments?.ID==v.ID ? activeComments.Rows : null;
+            // A speculative challenge has no active dialog. Wait for a deliberate
+            // retry instead of submitting the same request automatically on swipe.
+            if (preload?.Exception?.InnerException is ApiException {Deferred:true,Verify:true})
+            {
+                activeComments?.Dispose();
+                activeComments=null;
+                Thread.Footer=CommentPager(v,ct,retry:true);
+                return;
+            }
+            var pending=ReadSidePage<Comment[]>("Comments", new { v.ID, page = commentPage }, ct,preload);
             if (!pending.IsCompleted) UpdateCommentProgress();
             if (commentPage == 0) _ = LoadSmiles(CancellationToken.None);
-            var list=await pending;
+            Comment[] list;
+            try { list=await pending; }
+            catch (ApiException ex) when (ex.Deferred && !ct.IsCancellationRequested)
+            {
+                // An in-flight preload may have become the visible video. Only an
+                // empty result may be completed here; never retry a challenge.
+                if (ex.Verify || authActive || SideTabs.SelectedIndex!=0)
+                {
+                    activeComments?.Dispose();
+                    activeComments=null;
+                    Thread.Footer=CommentPager(v,ct,retry:true);
+                    return;
+                }
+                list=await ReadSidePage<Comment[]>("Comments",new {v.ID,page=commentPage},ct);
+            }
             var received=Environment.TickCount64;
             ct.ThrowIfCancellationRequested();
             if (commentPage==0 && (activeComments==null || !activeComments.Rows.IsCompletedSuccessfully))
@@ -343,6 +386,8 @@ public sealed partial class MainWindow
                 Thread.Items.Add(CommentSlot(c, ct, images:commentPage==1 ? activeComments : null, eager:commentPage==1 && added<2));
                 added++;
             }
+            hasReplyThreads |= list.Any(c => c.Replies>0 && c.IncludedReplies==null);
+            UpdateReplyInterest();
             commentHasMore = added > 0 && list.Length > 0;
             Thread.Footer = commentHasMore ? null :
                 new TextBlock { Text = Thread.Items.Count == 0 ? "还没有评论" : "已显示全部评论", Opacity = .68, Margin = new(6) };
@@ -357,14 +402,14 @@ public sealed partial class MainWindow
             void RetryRead()
             {
                 if (!ct.IsCancellationRequested && current==v && SideTabs.SelectedIndex==0 && commentPage==blockedPage)
-                    Run(()=>MoreComments(v,ct));
+                    Run(()=>MoreComments(v,ct,resumed:true));
             }
             var verify=ActionButton("验证后加载评论",()=>ShowAccountOverlay(true,null,RetryRead));
             verify.HorizontalAlignment=HorizontalAlignment.Center;
             Thread.Footer=verify;
             if (SideTabs.SelectedIndex==0)
                 Toast("加载评论需要完成验证。",InfoBarSeverity.Warning,verify:true,
-                    automatic:!inheritedComments && commentPage==0 && Thread.Items.Count==0,retryRead:RetryRead);
+                    automatic:!resumed && !inheritedComments && commentPage==0 && Thread.Items.Count==0,retryRead:RetryRead);
         }
         catch
         {
@@ -461,17 +506,22 @@ public sealed partial class MainWindow
                     row.StartBringIntoView();
             }
 
-            async Task LoadReplies()
+            Task LoadReplies() => ReadReplies(false);
+
+            async Task ReadReplies(bool resumed)
             {
-                if (current == null || ct.IsCancellationRequested || state.NextPage < 0 || loading) return;
+                if (current == null || ct.IsCancellationRequested || SideTabs.SelectedIndex!=0 ||
+                    authActive || state.NextPage < 0 || loading) return;
                 loading = true;
                 toggle.IsEnabled = more.IsEnabled = false;
                 pendingReplyLoads++;
+                account.ReadingComments();
                 UpdateCommentProgress();
                 try
                 {
                     var start=Environment.TickCount64;
                     int pageIndex = state.NextPage;
+                    var trace=playbackId;
                     var batch = await ReadSidePage<Comment[]>("Replies",
                         new { current.ID, commentID = c.ID, page = pageIndex }, ct);
                     ct.ThrowIfCancellationRequested();
@@ -479,17 +529,23 @@ public sealed partial class MainWindow
                     int added = state.MergePage(batch);
                     if (added == 0 && state.NextPage < 0) Toast("暂无更多回复");
                     refresh?.Invoke(-1);
-                    DiagnosticsLog.Log($"replies.added play={playbackId} page={pageIndex} added={added} wait_ms={received-start} insert_ms={Environment.TickCount64-received}");
+                    DiagnosticsLog.Log($"replies.added play={trace} page={pageIndex} added={added} wait_ms={received-start} insert_ms={Environment.TickCount64-received}");
                 }
                 catch (ApiException ex) when (ex.Verify)
                 {
                     if (ct.IsCancellationRequested || SideTabs.SelectedIndex!=0) return;
                     deferWarmupUntil=Environment.TickCount64+300_000;
                     int blockedPage=state.NextPage;
+                    if (resumed)
+                    {
+                        Toast("验证后仍未能加载回复，请稍后再点展开。", InfoBarSeverity.Warning);
+                        return;
+                    }
                     Toast("展开回复需要完成验证。",InfoBarSeverity.Warning,verify:true,retryRead:()=>
                     {
-                        if (!ct.IsCancellationRequested && SideTabs.SelectedIndex==0 && state.NextPage==blockedPage)
-                            Run(LoadReplies);
+                        if (!ct.IsCancellationRequested && SideTabs.SelectedIndex==0 &&
+                            state.NextPage==blockedPage && (blockedPage==0 || state.Expanded))
+                            Run(()=>ReadReplies(true));
                     });
                 }
                 finally
@@ -500,6 +556,12 @@ public sealed partial class MainWindow
                         pendingReplyLoads--;
                         UpdateCommentProgress();
                         toggle.IsEnabled = more.IsEnabled = true;
+                        if (pendingReplyLoads==0 && !authActive && SideTabs.SelectedIndex==0)
+                        {
+                            DispatcherQueue.TryEnqueue(EnsureCommentsFill);
+                            PrimeComments();
+                            WarmSideData();
+                        }
                     }
                 }
             }

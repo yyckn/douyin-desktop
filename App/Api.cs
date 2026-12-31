@@ -5,10 +5,11 @@ using System.Text.Json;
 
 namespace MyDouyin;
 
-public sealed class ApiException(string message, bool verify = false, bool needLogin = false) : Exception(message)
+public sealed class ApiException(string message, bool verify = false, bool needLogin = false, bool deferred = false) : Exception(message)
 {
     public bool Verify { get; } = verify;
     public bool NeedLogin { get; } = needLogin;
+    public bool Deferred { get; } = deferred;
 }
 
 // One private, inherited pair of pipes. Only media uses an on-demand loopback endpoint.
@@ -18,6 +19,7 @@ internal static class Api
     private static readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> Pending = new();
     private static readonly SemaphoreSlim Writer = new(1, 1);
     private static readonly object Gate = new();
+    internal static bool IsPending(long request) => Pending.ContainsKey(request);
     private static long sequence;
     private static Process? process;
     private static bool closed;
@@ -77,10 +79,16 @@ internal static class Api
                 if (!msg.TryGetProperty("id", out var id) || !Pending.TryRemove(id.GetInt64(), out var promise)) continue;
                 if (msg.TryGetProperty("workMs",out var work))
                     DiagnosticsLog.Log($"core.done req={id.GetInt64()} queue_ms={msg.GetProperty("queueMs").GetInt64()} work_ms={work.GetInt64()}");
+                if (msg.TryGetProperty("commentsTiming", out var timing))
+                {
+                    long Ms(string key) => timing.TryGetProperty(key,out var n) && n.TryGetInt64(out var ms) ? ms : 0;
+                    DiagnosticsLog.Log($"comments.read req={id.GetInt64()} direct={Ms("Direct")} page={Ms("Page")} direct_ms={Ms("DirectMs")} gate_ms={Ms("GateMs")} page_total_ms={Ms("PageMs")} decode_ms={Ms("DecodeMs")}");
+                }
                 if (msg.TryGetProperty("error", out var err) && err.GetString() is { Length: > 0 } detail)
                     promise.TrySetException(new ApiException(detail,
                         msg.TryGetProperty("verify", out var v) && v.ValueKind == JsonValueKind.True,
-                        msg.TryGetProperty("needLogin", out var login) && login.ValueKind == JsonValueKind.True));
+                        msg.TryGetProperty("needLogin", out var login) && login.ValueKind == JsonValueKind.True,
+                        msg.TryGetProperty("deferred", out var deferred) && deferred.ValueKind == JsonValueKind.True));
                 else promise.TrySetResult(msg.TryGetProperty("result", out var data) ? data : default);
             }
         }

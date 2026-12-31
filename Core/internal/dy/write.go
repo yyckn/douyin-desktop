@@ -137,23 +137,66 @@ type pageGate struct {
 	cond        *sync.Cond
 	busy        bool
 	interactive int
+	replies     int
+	lastReply   bool
 }
 
 func (g *pageGate) lock(interactive bool) {
 	g.mu.Lock()
 	if interactive {
 		g.interactive++
-		for g.busy {
+		for g.busy || (g.replies > 0 && !g.lastReply) {
 			g.cond.Wait()
 		}
 		g.interactive--
 	} else {
-		for g.busy || g.interactive > 0 {
+		for g.busy || g.interactive > 0 || g.replies > 0 {
 			g.cond.Wait()
 		}
 	}
 	g.busy = true
+	g.lastReply = false
 	g.mu.Unlock()
+}
+
+// Replies can pass queued background work, not an in-flight write. Alternate
+// with other interactive operations when both are waiting to avoid starvation.
+func (g *pageGate) lockComment(ctx context.Context, reply bool) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if reply {
+		g.replies++
+	} else {
+		g.interactive++
+	}
+	defer func() {
+		if reply {
+			g.replies--
+		} else {
+			g.interactive--
+		}
+		if !g.busy {
+			g.cond.Broadcast()
+		}
+	}()
+	stop := context.AfterFunc(ctx, func() {
+		g.mu.Lock()
+		g.cond.Broadcast()
+		g.mu.Unlock()
+	})
+	defer stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		yield := (reply && g.lastReply && g.interactive > 0) || (!reply && !g.lastReply && g.replies > 0)
+		if !g.busy && !yield {
+			break
+		}
+		g.cond.Wait()
+	}
+	g.busy, g.lastReply = true, reply
+	return nil
 }
 
 func (g *pageGate) unlock() {
@@ -402,14 +445,28 @@ func (c *Client) pageGet(path, query string) ([]byte, error) {
 
 // The collection list is a read-only form POST. Never retry account mutations.
 func (c *Client) pageRead(path, query, form string) ([]byte, error) {
+	return c.pageReadContext(context.Background(), path, query, form)
+}
+
+func (c *Client) pageReadContext(parent context.Context, path, query, form string) ([]byte, error) {
 	started := time.Now()
-	writeGate.lock(true)
+	if path == commentsPath || path == repliesPath {
+		err := writeGate.lockComment(parent, path == repliesPath)
+		if trace := CommentTrace(parent); trace != nil {
+			trace.GateMs += time.Since(started).Milliseconds()
+		}
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		writeGate.lock(true)
+	}
 	defer writeGate.unlock()
 	if c.web == nil {
 		return nil, ErrVerify
 	}
 	args, _ := json.Marshal("https://www.douyin.com" + pagePath(path, query))
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 	defer cancel()
 	payload, _ := json.Marshal(form)
 	b, err := c.web.Eval(ctx, "const url = "+string(args)+"; const form = "+string(payload)+`;
