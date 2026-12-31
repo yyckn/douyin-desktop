@@ -243,7 +243,8 @@ public sealed partial class MainWindow
         if (!closing) LayoutPlayer();
     }
 
-    void ShowThread(bool animate=false, int tab=0, bool waitForLive=false)
+    bool inheritedComments;
+    void ShowThread(bool animate=false, int tab=0, bool waitForLive=false, bool inherited=false)
     {
         if (current is not { Local: false } v || discussion != null) return;
         DiagnosticsLog.Log($"side.open play={playbackId} tab={tab} animate={animate}");
@@ -256,6 +257,7 @@ public sealed partial class MainWindow
         bool live = v.Live != null;
         Aside.Visibility = Visibility.Visible;
         Aside.IsHitTestVisible=true;
+        inheritedComments=inherited && tab==0;
         SelectSideTab(live ? 0 : tab);
         player?.Focus(FocusState.Programmatic);
         Input.MaxLength = live ? 50 : 1000;
@@ -306,7 +308,7 @@ public sealed partial class MainWindow
 
     void LoadNextCommentPage()
     {
-        if (commentLoading || !commentHasMore || discussion is not { } request ||
+        if (commentLoading || !commentHasMore || Thread.Footer is Button || discussion is not { } request ||
             current is not { Live:null } video) return;
         Run(()=>MoreComments(video,request.Token));
     }
@@ -346,6 +348,23 @@ public sealed partial class MainWindow
                 new TextBlock { Text = Thread.Items.Count == 0 ? "还没有评论" : "已显示全部评论", Opacity = .68, Margin = new(6) };
             DiagnosticsLog.Log($"comments.added play={playbackId} page={commentPage-1} received={list.Length} added={added} wait_ms={received-start} insert_ms={Environment.TickCount64-received}");
             DispatcherQueue.TryEnqueue(EnsureCommentsFill);
+        }
+        catch (ApiException ex) when (ex.Verify)
+        {
+            if (ct.IsCancellationRequested || current!=v) return;
+            deferWarmupUntil=Environment.TickCount64+300_000;
+            int blockedPage=commentPage;
+            void RetryRead()
+            {
+                if (!ct.IsCancellationRequested && current==v && SideTabs.SelectedIndex==0 && commentPage==blockedPage)
+                    Run(()=>MoreComments(v,ct));
+            }
+            var verify=ActionButton("验证后加载评论",()=>ShowAccountOverlay(true,null,RetryRead));
+            verify.HorizontalAlignment=HorizontalAlignment.Center;
+            Thread.Footer=verify;
+            if (SideTabs.SelectedIndex==0)
+                Toast("加载评论需要完成验证。",InfoBarSeverity.Warning,verify:true,
+                    automatic:!inheritedComments && commentPage==0 && Thread.Items.Count==0,retryRead:RetryRead);
         }
         catch
         {
@@ -461,6 +480,17 @@ public sealed partial class MainWindow
                     if (added == 0 && state.NextPage < 0) Toast("暂无更多回复");
                     refresh?.Invoke(-1);
                     DiagnosticsLog.Log($"replies.added play={playbackId} page={pageIndex} added={added} wait_ms={received-start} insert_ms={Environment.TickCount64-received}");
+                }
+                catch (ApiException ex) when (ex.Verify)
+                {
+                    if (ct.IsCancellationRequested || SideTabs.SelectedIndex!=0) return;
+                    deferWarmupUntil=Environment.TickCount64+300_000;
+                    int blockedPage=state.NextPage;
+                    Toast("展开回复需要完成验证。",InfoBarSeverity.Warning,verify:true,retryRead:()=>
+                    {
+                        if (!ct.IsCancellationRequested && SideTabs.SelectedIndex==0 && state.NextPage==blockedPage)
+                            Run(LoadReplies);
+                    });
                 }
                 finally
                 {

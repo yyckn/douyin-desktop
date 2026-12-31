@@ -444,14 +444,14 @@ public sealed partial class MainWindow : Window
     }
 
     static Visibility Show(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
-    void Toast(string text, InfoBarSeverity severity = InfoBarSeverity.Informational, bool verify = false, bool automatic = true)
+    void Toast(string text, InfoBarSeverity severity = InfoBarSeverity.Informational, bool verify = false, bool automatic = true, Action? retryRead = null)
     {
         if (closing) return;
-        if (verify && automatic) RequireVerification();
+        if (verify && automatic) RequireVerification(retryRead);
         if (authActive) return;
         Notice.Message = text;
         Notice.Severity = severity;
-        Notice.ActionButton = verify ? ActionButton("去验证", () => ShowLogin(true)) : null;
+        Notice.ActionButton = verify ? ActionButton("去验证", () => ShowAccountOverlay(true,null,retryRead)) : null;
         Notice.IsOpen = true;
         hideNotice.Stop();
         hideNotice.Start();
@@ -474,7 +474,9 @@ public sealed partial class MainWindow : Window
             PromptLoginOnce();
             return;
         }
-        Toast(e.Message, InfoBarSeverity.Warning, e is ApiException { Verify: true });
+        // A failed auxiliary request must not pause an otherwise playable video.
+        // Blocking comment reads opt into a modal explicitly at the call site.
+        Toast(e.Message, InfoBarSeverity.Warning, e is ApiException { Verify: true }, automatic:current==null);
     }
     async void Run(Func<Task> action)
     {
@@ -928,6 +930,14 @@ public sealed partial class MainWindow : Window
                 WarmNeighbors();
             }
             if (items.Count == 0) NoResults("暂时无法加载",e.Message, e is ApiException { Verify:true });
+            else if (current!=null && e is ApiException { Verify:true })
+            {
+                deferWarmupUntil=Environment.TickCount64+300_000;
+                if (selected+1>=PlaybackCount)
+                    Toast("加载更多作品需要验证。",InfoBarSeverity.Warning,verify:true,automatic:false,
+                        retryRead:()=>{ if (!ct.IsCancellationRequested) Run(Fetch); });
+                else DiagnosticsLog.Log("verification.deferred source=pagination");
+            }
             else Error(e);
         }
         finally

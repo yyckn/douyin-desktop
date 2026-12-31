@@ -195,13 +195,13 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
                 if (cold) await Load(web, LoginUrl);
                 if (!Official(web.Source)) throw new ApiException("请重新登录抖音。");
                 var started=Environment.TickCount64;
-                try { return await Evaluate(web, args.GetProperty("js").GetString()!); }
+                try { return await Evaluate(web, args.GetProperty("js").GetString()!, verificationWait?.Token ?? default); }
                 finally { DiagnosticsLog.Log($"browser.eval cold={cold} script_ms={Environment.TickCount64-started}"); }
             default: throw new ApiException("不支持的账户操作");
         }
     }
 
-    private static async Task<JsonElement> Evaluate(CoreWebView2 web, string body)
+    private static async Task<JsonElement> Evaluate(CoreWebView2 web, string body, CancellationToken verificationToken)
     {
         var nonce = Guid.NewGuid().ToString("N");
         var pending = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -222,7 +222,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         {
             await web.ExecuteScriptAsync("(async()=>{\n" + body + "\n})().then(v=>chrome.webview.postMessage({request:'" + nonce +
                 "',value:v??null})).catch(()=>chrome.webview.postMessage({request:'" + nonce + "',error:true}))");
-            return await pending.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            return await pending.Task.WaitAsync(TimeSpan.FromSeconds(verificationToken.CanBeCanceled ? 55 : 30),verificationToken);
         }
         finally { web.WebMessageReceived -= Receive; }
     }
@@ -391,7 +391,30 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         }
     }
 
-    public async Task<bool> Show(bool verify)
+    private CancellationTokenSource? verificationWait;
+    public void StopVerificationWait() => verificationWait?.Cancel();
+
+    // Read only the visible status of the official verification UI. Page navigation,
+    // disappearing prompts, login state and timeouts are not indicators of success.
+    private const string VerificationStatus = """
+        (() => {
+          const visible = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible'
+              && !el.closest('[hidden],[aria-hidden="true"]') && getComputedStyle(el).opacity !== '0';
+          const panel = '[id*="captcha" i],[class*="captcha" i],[id*="verify" i],[class*="verify" i]';
+          const success = /^(?:安全|身份|人机|扫码)?验证(?:已)?(?:成功|通过)[！!。]?$/;
+          let shown = false;
+          for (const box of document.querySelectorAll(panel)) {
+            if (!visible(box)) continue;
+            shown = true;
+            for (const status of box.querySelectorAll('[role="status"],[role="alert"],[class*="success" i],span,p'))
+              if (visible(status) && success.test(status.innerText?.trim())) return "passed";
+            if (success.test(box.innerText?.trim())) return "passed";
+          }
+          return shown ? "shown" : "pending";
+        })()
+        """;
+
+    public async Task<bool> Show(bool verify, Action ready)
     {
         var attempt = ++generation;
         visible = true;
@@ -404,11 +427,66 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         }
         finally { gate.Release(); }
         if (!verify || !visible || generation != attempt) return false;
-        return await Api.Call<bool>("RequestVerify");
+        using var wait = new CancellationTokenSource();
+        verificationWait = wait;
+        var token = wait.Token;
+        try
+        {
+            // Only the platform can approve a challenge. Monitor the visible UI while
+            // the official callback is pending, including after a callback timeout.
+            async Task<bool> Callback()
+            {
+                try { return await Api.Call<bool>("RequestVerify",ct:token); }
+                catch (Exception ex) when (ex is ApiException or OperationCanceledException)
+                {
+                    DiagnosticsLog.Log($"verification.callback result={DiagnosticsLog.Outcome(ex)}");
+                    return false;
+                }
+            }
+            var request = Callback();
+            ready();
+            bool seenPanel=false, callbackRead=false;
+            long until = Environment.TickCount64 + 180_000;
+            while (visible && attempt==generation && !retired && Environment.TickCount64<until)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!callbackRead && request.IsCompleted)
+                {
+                    callbackRead=true;
+                    if (await request)
+                    {
+                        DiagnosticsLog.Log("verification.completed source=callback");
+                        return true;
+                    }
+                }
+                if (view?.CoreWebView2 is not {} web) break;
+                if (Official(web.Source))
+                {
+                    var status = await web.ExecuteScriptAsync(VerificationStatus);
+                    token.ThrowIfCancellationRequested();
+                    if (status=="\"shown\"") seenPanel=true;
+                    if (seenPanel && status=="\"passed\"" && Official(web.Source) && visible && attempt==generation)
+                    {
+                        DiagnosticsLog.Log("verification.completed source=visibleStatus");
+                        return true;
+                    }
+                }
+                var delay = Task.Delay(350,token);
+                if (callbackRead) await delay;
+                else await Task.WhenAny(request,delay);
+            }
+            return false;
+        }
+        finally
+        {
+            wait.Cancel();
+            if (verificationWait==wait) verificationWait=null;
+        }
     }
 
     public void Hide()
     {
+        StopVerificationWait();
         generation++;
         visible = false;
         ScheduleClose();
@@ -483,6 +561,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
 
     public void Close()
     {
+        StopVerificationWait();
         idle?.Cancel();
         if (view is {} control)
         {

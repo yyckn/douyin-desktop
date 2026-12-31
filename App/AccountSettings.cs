@@ -157,7 +157,8 @@ public sealed partial class MainWindow
     int authGeneration;
     bool syncingAccount;
     long nextAutomaticVerification;
-    void RequireVerification()
+    Action? resumeVerifiedRead;
+    void RequireVerification(Action? retryRead=null)
     {
         if (closing || authActive) return;
         if (Environment.TickCount64 < nextAutomaticVerification)
@@ -166,16 +167,17 @@ public sealed partial class MainWindow
             return;
         }
         DiagnosticsLog.Log("verification.prompt mode=auto");
-        ShowLogin(true);
+        ShowAccountOverlay(true,null,retryRead);
     }
 
     Profile? blockTarget;
     void ShowLogin(bool verify) => ShowAccountOverlay(verify,null);
 
-    void ShowAccountOverlay(bool verify, Profile? author)
+    void ShowAccountOverlay(bool verify, Profile? author, Action? retryRead=null)
     {
         if (authActive || closing) return;
         authActive=true;
+        resumeVerifiedRead=verify ? retryRead : null;
         blockTarget=author;
         verifying=verify;
         authResume=player?.IsPlaying==true;
@@ -207,19 +209,25 @@ public sealed partial class MainWindow
                     AccountHint.Text=$"请在 @{target.Name} 主页的「…」菜单中查看拉黑状态或手动拉黑。";
                 return;
             }
-            var passed=await account.Show(verifying);
-            if (generation!=authGeneration || closing) return;
+            var passed=await account.Show(verifying, () =>
+            {
+                if (generation!=authGeneration || closing || syncingAccount) return;
+                LoginDone.IsEnabled=ReloadAccount.IsEnabled=true;
+                AccountHint.Text="请在官方页面完成验证。通过后将自动返回，未返回时可点击「完成验证」。";
+            });
+            if (generation!=authGeneration || closing || syncingAccount) return;
             if (passed && verifying) { await FinishLogin(); return; }
             AccountHint.Text=verifying?"请在下方完成验证。若未自动返回，请点击「完成验证」。":"请扫码或使用抖音提供的登录方式，成功后点击「完成登录」。";
         }
+        catch(OperationCanceledException) when (generation!=authGeneration || closing || syncingAccount) { }
         catch(Exception e)
         {
-            if (generation==authGeneration && !closing)
+            if (generation==authGeneration && !closing && !syncingAccount)
                 AccountHint.Text=e is TimeoutException && verifying ? "请在官方页面完成验证后，点击「完成验证」。" : e.Message;
         }
         finally
         {
-            if (generation==authGeneration && !closing)
+            if (generation==authGeneration && !closing && !syncingAccount)
             {
                 LoginDone.IsEnabled=blockTarget==null;
                 ReloadAccount.IsEnabled=true;
@@ -232,6 +240,7 @@ public sealed partial class MainWindow
     {
         if (!authActive || syncingAccount) return;
         authGeneration++;
+        resumeVerifiedRead=null;
         if (verifying)
         {
             nextAutomaticVerification=Environment.TickCount64+300_000;
@@ -259,21 +268,30 @@ public sealed partial class MainWindow
         LoginDone.IsEnabled=ReloadAccount.IsEnabled=CancelAccount.IsEnabled=false;
         try
         {
+            if (verifying) account.StopVerificationWait();
             bool online=await Api.Call<bool>("SyncCookies", new{verified=verifying});
             if (closing) return;
             if (!verifying && !online) { AccountHint.Text="尚未检测到登录，请在抖音页面完成登录后重试。"; return; }
             if (signedIn != online) savedFeed = null;
             signedIn=online;
             UpdateAccount();
+            var retry=resumeVerifiedRead;
             syncingAccount=false;
             EndLogin();
+            if (verifying) deferWarmupUntil=0;
             if (nextBackgroundVerification!=0)
             {
                 nextBackgroundVerification=0;
                 if (current!=null && discussion==null) BeginBullets();
             }
+            if (retry!=null)
+            {
+                DiagnosticsLog.Log("verification.resume type=read");
+                retry();
+                return;
+            }
             if (current==null && (!verifying || !page.IsInbox)) Navigate(page,false);
-            else if (discussion!=null && Input.Text.Length==0 && picturePath==null && pictureBytes==null) { EndThread(); ShowThread(); }
+            else if (!verifying && discussion!=null && Input.Text.Length==0 && picturePath==null && pictureBytes==null) { EndThread(); ShowThread(); }
             Toast(verifying?"已更新验证状态，请重试刚才的操作。":"登录成功",InfoBarSeverity.Success);
         }
         catch(Exception e) { if (!closing) AccountHint.Text=e.Message; }

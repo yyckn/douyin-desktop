@@ -212,7 +212,7 @@ public sealed partial class MainWindow
                 Toast("此直播没有预览流，点击进入直播间即可观看。");
                 return;
             }
-            if(reopen)ShowThread(tab:sideTab,waitForLive:needsLive);
+            if(reopen)ShowThread(tab:sideTab,waitForLive:needsLive,inherited:true);
         }
         Run(async () =>
         {
@@ -284,7 +284,7 @@ public sealed partial class MainWindow
                 else if (prefs.Positions.TryGetValue(v.ID,out double position)) player.Seek(position);
             }
             BeginBullets();
-            if (openComments || (reopen && !needsDetail && !needsLive)) ShowThread(tab:sideTab);
+            if (openComments || (reopen && !needsDetail && !needsLive)) ShowThread(tab:sideTab,inherited:!openComments);
             else if(discussion!=null && (needsDetail || needsLive))
                 SetPanelContent(ActivePage,v,Math.Max(SideTabs.SelectedIndex,0));
         });
@@ -1135,6 +1135,19 @@ public sealed partial class MainWindow
             }
             InvalidateLists();
             if (current==v) RenderInfo(v);
+        }
+        catch (ApiException ex) when (ex.Verify)
+        {
+            // The write failed (likes have already been rolled back). Never replay a write.
+            if (closing || authActive) return;
+            deferWarmupUntil=Environment.TickCount64+300_000;
+            DiagnosticsLog.Log($"verification.deferred source={DiagnosticsLog.Name(action)}");
+            var label=action switch
+            {
+                "like"=>"点赞操作", "save"=>"收藏操作", "later"=>"稍后再看操作",
+                "recommend"=>"推荐操作", "follow"=>"关注操作", _=>"此操作"
+            };
+            Toast($"{label}未完成，需要验证后重试。视频可继续播放。",InfoBarSeverity.Warning,verify:true,automatic:false);
         }
         finally {writing.Remove(key);}
     }
