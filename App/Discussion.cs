@@ -28,7 +28,10 @@ public sealed partial class Comment
 internal sealed class ReplyThread(Comment root)
 {
     public List<Comment> Items { get; } = Included(root);
-    public int NextPage { get; private set; } = root.IncludedReplies is {Length:>0} ? -1 : 0;
+    // An inline preview is not a server page. Only a complete set can
+    // finish the thread; otherwise merge the real first page by reply ID.
+    public int NextPage { get; private set; } =
+        root.IncludedReplies is {Length:>0} rows && rows.Length==root.Replies ? -1 : 0;
 
     static List<Comment> Included(Comment root)
     {
@@ -150,6 +153,8 @@ public sealed partial class MainWindow
     private ScrollViewer? commentScroll;
     private bool commentLoading, commentHasMore = true;
     private int pendingReplyLoads;
+    private long replyVerificationUntil;
+    private string? replyVerificationVideo;
     private bool hasReplyThreads;
 
     void UpdateReplyInterest()
@@ -386,7 +391,7 @@ public sealed partial class MainWindow
                 Thread.Items.Add(CommentSlot(c, ct, images:commentPage==1 ? activeComments : null, eager:commentPage==1 && added<2));
                 added++;
             }
-            hasReplyThreads |= list.Any(c => c.Replies>0 && c.IncludedReplies==null);
+            hasReplyThreads |= list.Any(c => c.Replies>(c.IncludedReplies?.Length ?? 0));
             UpdateReplyInterest();
             commentHasMore = added > 0 && list.Length > 0;
             Thread.Footer = commentHasMore ? null :
@@ -476,7 +481,9 @@ public sealed partial class MainWindow
                 more.Visibility = Show(expanded && nextPage >= 0 && replies.Count < c.Replies);
                 if (more.Visibility == Visibility.Visible)
                 {
-                    var moreLabel = $"展开{c.Replies - replies.Count}条回复";
+                    var moreLabel = nextPage==0 && c.IncludedReplies is {Length:>0}
+                        ? $"展开剩余{c.Replies - replies.Count}条回复"
+                        : $"展开{c.Replies - replies.Count}条回复";
                     SetDiscussionIcon(more, "\uE70D", moreLabel, moreLabel);
                 }
                 bar.Visibility = Show(nextPage >= 0 || replies.Count > 0);
@@ -512,6 +519,24 @@ public sealed partial class MainWindow
             {
                 if (current == null || ct.IsCancellationRequested || SideTabs.SelectedIndex!=0 ||
                     authActive || state.NextPage < 0 || loading) return;
+                var pageIndex=state.NextPage;
+                void RetryRead()
+                {
+                    if (!ct.IsCancellationRequested && SideTabs.SelectedIndex==0 &&
+                        state.NextPage==pageIndex && (replies.Count==0 || state.Expanded))
+                        Run(()=>ReadReplies(true));
+                }
+
+                // Closing a challenge does not complete it. While it is pending,
+                // offer the existing verification action instead of issuing the
+                // same failed request for every click. Cached rows stay usable.
+                if (!resumed && current.ID==replyVerificationVideo && Environment.TickCount64<replyVerificationUntil)
+                {
+                    DiagnosticsLog.Log($"replies.paused play={playbackId} page={pageIndex}");
+                    Toast("展开更多回复前，请先完成验证。",InfoBarSeverity.Warning,
+                        verify:true,automatic:false,retryRead:RetryRead);
+                    return;
+                }
                 loading = true;
                 toggle.IsEnabled = more.IsEnabled = false;
                 pendingReplyLoads++;
@@ -520,7 +545,6 @@ public sealed partial class MainWindow
                 try
                 {
                     var start=Environment.TickCount64;
-                    int pageIndex = state.NextPage;
                     var trace=playbackId;
                     var batch = await ReadSidePage<Comment[]>("Replies",
                         new { current.ID, commentID = c.ID, page = pageIndex }, ct);
@@ -535,18 +559,14 @@ public sealed partial class MainWindow
                 {
                     if (ct.IsCancellationRequested || SideTabs.SelectedIndex!=0) return;
                     deferWarmupUntil=Environment.TickCount64+300_000;
-                    int blockedPage=state.NextPage;
+                    replyVerificationVideo=current?.ID;
+                    replyVerificationUntil=deferWarmupUntil;
                     if (resumed)
                     {
                         Toast("验证后仍未能加载回复，请稍后再点展开。", InfoBarSeverity.Warning);
                         return;
                     }
-                    Toast("展开回复需要完成验证。",InfoBarSeverity.Warning,verify:true,retryRead:()=>
-                    {
-                        if (!ct.IsCancellationRequested && SideTabs.SelectedIndex==0 &&
-                            state.NextPage==blockedPage && (blockedPage==0 || state.Expanded))
-                            Run(()=>ReadReplies(true));
-                    });
+                    Toast("展开回复需要完成验证。",InfoBarSeverity.Warning,verify:true,retryRead:RetryRead);
                 }
                 finally
                 {
@@ -569,7 +589,13 @@ public sealed partial class MainWindow
             toggle.Click += (_, _) =>
             {
                 if (replies.Count == 0) Run(LoadReplies);
-                else { state.Expanded = !state.Expanded; RefreshReplies(); }
+                else
+                {
+                    state.Expanded = !state.Expanded;
+                    if (state.Expanded)
+                        DiagnosticsLog.Log($"replies.cached play={playbackId} rows={replies.Count} more={state.NextPage>=0}");
+                    RefreshReplies();
+                }
             };
             more.Click += (_, _) => Run(LoadReplies);
             refresh = RefreshReplies;

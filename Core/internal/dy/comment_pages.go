@@ -19,6 +19,7 @@ var ErrCommentDeferred = errors.New("等待前台加载评论")
 
 // Only timings and the local RPC sequence, never content or account identifiers.
 type CommentTiming struct {
+	ReplyPage                          bool  `json:"-"`
 	Prefetch                           bool  `json:"-"`
 	Request                            int64 `json:"-"`
 	Resume                             bool  `json:"-"`
@@ -102,9 +103,12 @@ func (c *Client) CommentPages(videoID, parent, target string) func(context.Conte
 				}
 			}
 
-			// Only resume the interrupted cursor or reuse the route that returned
-			// its previous page. A normal read never waits on the web queue.
-			page := c.web != nil && (preferPage || (trace != nil && trace.Resume && c.onPage()))
+			// After the user verifies replies, stay on the official page for
+			// adjacent threads too. This is a routing hint, never proof of
+			// access; a fresh challenge still stops the read immediately.
+			useVerifiedPage := trace != nil && c.onPage() &&
+				(trace.Resume || (parent != "" && trace.ReplyPage))
+			page := c.web != nil && (preferPage || useVerifiedPage)
 			var b []byte
 			var err error
 			if !page {
@@ -152,7 +156,7 @@ func (c *Client) CommentPages(videoID, parent, target string) func(context.Conte
 			for i, x := range r.List {
 				out[i] = x.comment()
 				if parent == "" {
-					out[i].IncludedReplies = x.completeReplies()
+					out[i].IncludedReplies = x.includedReplies()
 				}
 			}
 			if trace != nil {
@@ -172,14 +176,16 @@ func (c *Client) CommentPages(videoID, parent, target string) func(context.Conte
 	}
 }
 
-// Some root comments already include all replies. A partial preview must
-// never advance the thread cursor or hide replies that were not included.
-func (x comment) completeReplies() []Comment {
-	if x.Replies <= 0 || x.Replies > 20 || len(x.IncludedReplies) == 0 {
+// Display replies delivered with the root without fetching them again.
+// The UI leaves cursor 0 untouched for a partial preview; it merges by ID
+// when the user requests more. Reject malformed and inconsistent previews.
+func (x comment) includedReplies() []Comment {
+	if x.Replies <= 0 || len(x.IncludedReplies) == 0 {
 		return nil
 	}
 	var items []comment
-	if json.Unmarshal(x.IncludedReplies, &items) != nil || len(items) != x.Replies {
+	if json.Unmarshal(x.IncludedReplies, &items) != nil || len(items) == 0 ||
+		len(items) > x.Replies || len(items) > 20 {
 		return nil
 	}
 	seen := make(map[string]bool, len(items))

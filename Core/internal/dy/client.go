@@ -81,8 +81,8 @@ func (c *Client) cooldown() time.Duration {
 	return replyPageCooldown
 }
 
-// KeepReplyPage marks the post-verification window. Only the interrupted
-// comment page resumes on the official page; unrelated threads stay independent.
+// KeepReplyPage marks a bounded interval after interactive verification.
+// The worker tracks whether verification was for the replies pane.
 func (c *Client) KeepReplyPage() {
 	c.replyPageUntil.Store(c.now().Add(c.cooldown()).UnixNano())
 	c.generalVerifyUntil.Store(0)

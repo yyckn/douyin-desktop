@@ -24,12 +24,16 @@ type pageCache struct {
 	mu      sync.Mutex
 	cursors map[pageKey]*cursor
 	resume  map[pageKey]int
+	// Only a reply challenge should affect other threads. The client also
+	// checks the post-verification deadline before using the official page.
+	replyPage bool
 }
 
 func (p *pageCache) clear() {
 	p.mu.Lock()
 	p.cursors = nil
 	p.resume = nil
+	p.replyPage = false
 	p.mu.Unlock()
 }
 
@@ -39,6 +43,7 @@ func (p *pageCache) afterVerification() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.resume = make(map[pageKey]int)
+	p.replyPage = false
 	for k, cur := range p.cursors {
 		if k.Method != "comments" && k.Method != "replies" {
 			delete(p.cursors, k)
@@ -46,6 +51,10 @@ func (p *pageCache) afterVerification() {
 		}
 		if cur.blocked {
 			p.resume[k] = cur.index
+			if k.Method == "replies" {
+				p.replyPage = true
+			}
+			cur.blocked = false
 		}
 	}
 }
@@ -67,6 +76,9 @@ func (p *pageCache) takeContext(ctx context.Context, k pageKey, n int, read func
 		p.cursors = make(map[pageKey]*cursor)
 	}
 	cur := p.cursors[k]
+	if trace := dy.CommentTrace(ctx); trace != nil && k.Method == "replies" {
+		trace.ReplyPage = p.replyPage
+	}
 	if index, ok := p.resume[k]; ok {
 		delete(p.resume, k)
 		if trace := dy.CommentTrace(ctx); trace != nil && n == index {
@@ -74,7 +86,7 @@ func (p *pageCache) takeContext(ctx context.Context, k pageKey, n int, read func
 		}
 	}
 	if n == 0 {
-		if len(p.cursors) >= 64 {
+		if cur == nil && len(p.cursors) >= 64 {
 			var oldest pageKey
 			first := time.Now()
 			for key, c := range p.cursors {

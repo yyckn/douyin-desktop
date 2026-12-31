@@ -136,7 +136,7 @@ func TestNoPageForCommentPrefetch(t *testing.T) {
 	}
 }
 
-func TestIncludedRepliesAreCompleteOrIgnored(t *testing.T) {
+func TestIncludedRepliesAllowPartialButRejectMalformed(t *testing.T) {
 	c, _ := fakeDouyin(func(*http.Request) string {
 		return `{"comments":[
  {"cid":"1","reply_comment_total":1,"reply_comment":[{"cid":"a","text":"complete"}]},
@@ -149,9 +149,12 @@ func TestIncludedRepliesAreCompleteOrIgnored(t *testing.T) {
 	if err != nil || len(rows) != 4 || len(rows[0].IncludedReplies) != 1 || rows[0].IncludedReplies[0].Text != "complete" {
 		t.Fatal(err, rows)
 	}
-	for _, r := range rows[1:] {
+	if len(rows[1].IncludedReplies) != 1 || rows[1].IncludedReplies[0].ID != "b" || rows[1].Replies != 2 {
+		t.Fatal("missing partial preview or incorrect total")
+	}
+	for _, r := range rows[2:] {
 		if len(r.IncludedReplies) != 0 {
-			t.Fatal("incomplete set cached")
+			t.Fatal("duplicate or malformed preview cached")
 		}
 	}
 }
@@ -211,5 +214,47 @@ func TestReplyGatePrefersReplyButYieldsToNextWrite(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatal("queue stalled")
 		}
+	}
+}
+
+// A verified reply pane may reuse the same official page for adjacent
+// threads. It must not keep ordinary reads on the page after the deadline.
+func TestReplyPageWindow(t *testing.T) {
+	c, requests := fakeDouyin(func(*http.Request) string { return `{"status_code":0,"comments":[{"cid":"direct"}]}` })
+	w := &fakeWeb{replies: []string{reply(`{"status_code":0,"comments":[{"cid":"page"}]}`)}}
+	c.SetWeb(w)
+	now := time.Now()
+	c.nowFunc = func() time.Time { return now }
+	check := func(parent string, want string) {
+		t.Helper()
+		timing := &CommentTiming{ReplyPage: true}
+		rows, err := c.CommentPages("video", parent, "")(TraceComments(t.Context(), timing))
+		if err != nil || len(rows) != 1 || rows[0].ID != want {
+			t.Fatalf("%s: %v %v", want, rows, err)
+		}
+	}
+	check("a", "direct")
+	c.KeepReplyPage()
+	check("b", "page")
+	check("c", "page")
+	check("", "direct")
+	now = now.Add(c.cooldown() + time.Second)
+	check("d", "direct")
+	c.KeepReplyPage()
+	c.ResetReplyPage()
+	check("e", "direct")
+	if len(*requests) != 4 || len(w.scripts) != 2 {
+		t.Fatalf("direct %d, web %d", len(*requests), len(w.scripts))
+	}
+}
+
+func TestRenewedReplyChallengeStops(t *testing.T) {
+	c, reqs := fakeDouyin(func(*http.Request) string { t.Fatal("unexpected retry"); return "" })
+	w := &fakeWeb{replies: []string{`{"http":200,"verify":true}`}}
+	c.SetWeb(w)
+	c.KeepReplyPage()
+	_, err := c.CommentPages("video", "b", "")(TraceComments(t.Context(), &CommentTiming{ReplyPage: true}))
+	if !errors.Is(err, ErrVerify) || len(*reqs) != 0 || len(w.scripts) != 1 {
+		t.Fatal("did not stop for verification")
 	}
 }

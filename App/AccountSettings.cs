@@ -104,7 +104,7 @@ public sealed partial class MainWindow
         CloseSearchView();
         await account.Retire();
         Api.Switch(key);
-        nextAutomaticVerification=nextBackgroundVerification=0;
+        nextAutomaticVerification=nextBackgroundVerification=replyVerificationUntil=0;
         account=new(BrowserHost,AccountOverlay);
         Api.Browser=account.Invoke;
         prefs.Active=key;
@@ -277,6 +277,7 @@ public sealed partial class MainWindow
             signedIn=online;
             UpdateAccount();
             var retry=resumeVerifiedRead;
+            replyVerificationUntil=0;
             syncingAccount=false;
             EndLogin();
             if (verifying) deferWarmupUntil=0;
@@ -320,6 +321,7 @@ public sealed partial class MainWindow
             CloseSearchView();
             await Api.Call<bool>("Logout");
             await account.Forget();
+            replyVerificationUntil=0;
             prefs.Accounts.Remove(key);prefs.AccountAvatars.Remove(key);
             prefs.Positions.Clear();prefs.Save();savedFeed = null; origins.Clear(); history.Clear();signedIn=false;UpdateAccount();
             Navigate(MenuAvailable("Feed") ? new("Feed","推荐") : StartupRoute(),false);

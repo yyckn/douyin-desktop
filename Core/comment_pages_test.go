@@ -51,3 +51,38 @@ func TestCommentCursorPreservedOnVerification(t *testing.T) {
 		t.Fatal("retained on logout")
 	}
 }
+
+func TestVerifiedReplyWindowIsScoped(t *testing.T) {
+	var p pageCache
+	first := pageKey{Method: "replies", Comment: "first"}
+	second := pageKey{Method: "replies", Comment: "second"}
+	comments := pageKey{Method: "comments"}
+	deny := func() (any, error) { return nil, dy.ErrVerify }
+	check := func(key pageKey, wantPage, wantResume bool) {
+		t.Helper()
+		trace := &dy.CommentTiming{}
+		if _, err := p.take(dy.TraceComments(t.Context(), trace), key, 0, func() (any, error) { return nil, nil }); err != nil {
+			t.Fatal(err)
+		}
+		if trace.ReplyPage != wantPage || trace.Resume != wantResume {
+			t.Fatalf("got %+v for %s", trace, key.Method)
+		}
+	}
+	if _, err := p.take(t.Context(), first, 0, deny); !errors.Is(err, dy.ErrVerify) {
+		t.Fatal(err)
+	}
+	check(second, false, false)
+	p.afterVerification()
+	check(second, true, false)
+	check(first, true, true)
+	check(first, true, false)
+	check(comments, false, false)
+	p.clear()
+	check(second, false, false)
+	if _, err := p.take(t.Context(), comments, 0, deny); !errors.Is(err, dy.ErrVerify) {
+		t.Fatal(err)
+	}
+	p.afterVerification()
+	check(comments, false, true)
+	check(first, false, false)
+}
