@@ -101,29 +101,7 @@ public sealed partial class MessagesView
             if(i%10==0)await Task.Delay(20);
         }
         Measurement.Mark("pinAndUnreadPasses",60);
-        var source=_rows[0];
-        var peer=source.Peer;
-        var mixed=new Conversation { ID=source.ID,Peer=peer,Msgs=[
-            new ChatMessage { Text="text" },
-            new ChatMessage { Share=new(){ID="42",Title="card"} },
-            new ChatMessage { Sticker=new(){URLs=[""]} },
-            new ChatMessage { Picture=new(){ID="1"} }
-        ]};
-        SetCurrent(mixed);
-        await Task.Delay(250);
-        var tags=new[]{"Text","Share","Sticker","Picture"};
-        for(int i=0;i<4;i++)
-        {
-            Thread.ScrollIntoView(mixed.Msgs[i]);
-            await Task.Delay(80);
-            var row=(ListViewItem)Thread.ContainerFromIndex(i);
-            var host=(ContentPresenter)((FrameworkElement)row.ContentTemplateRoot).FindName("MessageBody");
-            if(host==null || host.ActualHeight<4 || host.Content!=mixed.Msgs[i])
-                throw new Exception($"Invalid layout for {tags[i]}");
-            if(i==1 && Math.Abs(host.ActualWidth-300)>1 || i==2 && Math.Abs(host.ActualWidth-host.ActualHeight)>1)
-                throw new Exception("Card or sticker sizing");
-        }
-        Measurement.Mark("messageTemplates",4);
+        await CheckMessageBodies();
         Stop();
         SelectVisibleChat(first);
         if(_current!=null || _rows.Count!=0 || Thread.ItemsSource!=null) throw new Exception("Conversation survived Stop");

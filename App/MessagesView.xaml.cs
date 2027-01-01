@@ -531,7 +531,7 @@ public sealed partial class MessagesView : UserControl
 
     private static void FitMessage(Grid row, ChatMessage? message)
     {
-        if (row.ActualWidth <= 0 || row.FindName("MessageBody") is not ContentPresenter body) return;
+        if (row.ActualWidth <= 0 || row.FindName("MessageBody") is not ContentControl body) return;
         double available = Math.Max(0, row.ActualWidth - 50); // avatar and gutters
         bool sticker = message is { HasSticker: true, Share.IsCard: false };
         body.Width = sticker ? Math.Min(available, 220) :

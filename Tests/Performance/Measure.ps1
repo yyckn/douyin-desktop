@@ -34,7 +34,7 @@ if(!$Reuse){
     Copy-Item "$Source/LICENSE","$Source/NOTICE" $Output
     Copy-Item "$PSScriptRoot/Scenario.cs" "$Output/App/Scenario.cs"
     if((Test-Path "$PSScriptRoot/Checks.cs") -and (Test-Path "$Source/App/JsonFrames.cs")){
-        Copy-Item "$PSScriptRoot/Checks.cs","$PSScriptRoot/MoreChecks.cs","$PSScriptRoot/Frames.cs" "$Output/App"
+        Copy-Item "$PSScriptRoot/Checks.cs","$PSScriptRoot/MediaChecks.cs","$PSScriptRoot/MoreChecks.cs","$PSScriptRoot/Frames.cs" "$Output/App"
     }
     Copy-Item "$PSScriptRoot/Fixture.go.txt" "$Output/Core/perf_fixture.go"
     Patch Core/main.go 's.dispatch(ctx, m.Method, m.Args)' 'fixture(m.Method, m.Args)'
@@ -90,7 +90,9 @@ for($n=1;$n -le $Runs;$n++){
     }
     if ($Stress) {
         $check = Get-Content "$folder/results.json" -Raw | ConvertFrom-Json
-        if ($check.extraSuites -ne 8 -or $check.panelsRetained -ne 0 -or $check.workerRestart -ne 1) {
+        if ($check.extraSuites -ne 8 -or $check.panelsRetained -ne 0 -or $check.workerRestart -ne 1 -or
+            $check.messageBodies -ne 8 -or $check.messageScrollChecks -lt 12 -or
+            ((Test-Path "$Output/bin/test.mp4") -and $check.messagePlayback -ne 1)) {
             throw "Incomplete stress coverage or retained panels: $folder"
         }
     }

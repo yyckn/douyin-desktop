@@ -58,7 +58,7 @@
             </Grid>
         </DataTemplate>
         <DataTemplate x:Key="SharedWorkBody" x:DataType="m:ChatMessage">
-            <Button Click="OpenShare" IsEnabled="{x:Bind Share.CanPlay}" HorizontalContentAlignment="Stretch"
+            <Button Click="OpenShare" IsEnabled="{x:Bind Share.CanPlay}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                     Padding="7" CornerRadius="9" MaxWidth="300">
                 <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="68"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -119,8 +119,10 @@
                     <Grid>
                         <Border CornerRadius="10" Background="{ThemeResource ControlFillColorDefaultBrush}" Visibility="{x:Bind RegularBubble}"/>
                         <Border CornerRadius="10" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.18" Visibility="{x:Bind MyAccent}"/>
-                        <ContentPresenter x:Name="MessageBody" Content="{Binding}" ContentTemplateSelector="{StaticResource BodySelector}"
-                                          HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                        <!-- A bare ContentPresenter can retain the initial empty text template on recycled rows. -->
+                        <ContentControl x:Name="MessageBody" IsTabStop="False" Content="{x:Bind}"
+                                        ContentTemplateSelector="{StaticResource BodySelector}"
+                                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
                     </Grid>
                 </StackPanel>
             </Grid>

@@ -345,9 +345,7 @@ public sealed partial class MessagesView
         if (m.Picture is not { } p) return null;
         var data = await Api.Call<byte[]>("DMPicture", new { id = p.ID, full }, ct);
         ct.ThrowIfCancellationRequested();
-        using var stream = new InMemoryRandomAccessStream();
-        await stream.AsStreamForWrite().WriteAsync(data, ct);
-        stream.Seek(0);
+        using var stream = new MemoryStream(data, writable: false).AsRandomAccessStream();
         var bitmap = new BitmapImage { DecodePixelWidth = full ? 0 : 400 };
         await bitmap.SetSourceAsync(stream);
         return bitmap;
@@ -356,9 +354,14 @@ public sealed partial class MessagesView
     private async void PictureChanged(FrameworkElement sender, DataContextChangedEventArgs args)
     {
         if (sender is not Image image) return;
-        image.Source = null;
-        if (args.NewValue is not ChatMessage { Picture: not null } m) return;
+        // DataContextChanged also fires while ListView is recycling a row.
+        // Keep the image decoder and the source update outside that layout pass.
+        var next = args.NewValue;
         var ct = Lifetime;
+        await Task.Yield();
+        if (ct.IsCancellationRequested || image.DataContext != next) return;
+        image.Source = null;
+        if (next is not ChatMessage { Picture: not null } m) return;
         try
         {
             await _thumbnailSlots.WaitAsync(ct);
@@ -366,7 +369,21 @@ public sealed partial class MessagesView
             {
                 if (image.DataContext != m) return;
                 var source = await LoadPicture(m, false, ct);
-                if (!ct.IsCancellationRequested && image.DataContext == m) image.Source = source;
+                if (ct.IsCancellationRequested || image.DataContext != m) return;
+                var scroll = MainWindow.FindScrollViewer(Thread);
+                var offset = scroll?.VerticalOffset ?? 0;
+                bool atEnd = scroll != null && scroll.ScrollableHeight - offset <= 1;
+                image.Source = source;
+                // A newly decoded thumbnail increases the extent. Follow the end
+                // only if the reader was there and hasn't since scrolled away.
+                if (atEnd && scroll != null)
+                    DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                    {
+                        if (ct.IsCancellationRequested || !image.IsLoaded || image.DataContext != m ||
+                            scroll.VerticalOffset < offset - 1) return;
+                        Thread.UpdateLayout();
+                        scroll.ChangeView(null, scroll.ScrollableHeight, null, true);
+                    });
             }
             finally { _thumbnailSlots.Release(); }
         }

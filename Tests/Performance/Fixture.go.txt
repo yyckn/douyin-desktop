@@ -4,11 +4,29 @@ import (
 	"douyin/internal/dy"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
+
+// Real image downloads, confined to loopback and started only by the media checks.
+// Like the other fixtures, this server lives only until the test worker exits.
+var chatMedia = sync.OnceValues(func() (string, []byte) {
+	exe, _ := os.Executable()
+	png, err := os.ReadFile(filepath.Join(filepath.Dir(exe), "Assets", "Tile150x150.png"))
+	if err != nil {
+		panic(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(png)
+	}))
+	return server.URL, png
+})
 
 // Test copy only: replace the dispatch boundary, not the JSON transport, process,
 // view models, XAML or controls. No calls to a real account or public service.
@@ -50,13 +68,31 @@ func fixture(method string, a args) (any, error) {
 		return rows, nil
 	case "unread":
 		return 0, nil
-	case "feed":
+	case "perfmedia":
+		host, _ := chatMedia()
+		return []dy.Message{
+			{Share: dy.Share{ID: "11", Cover: host + "/11.png", Title: "山间的第一班车", Location: "山城"}, Text: "[视频] 山间的第一班车", Time: at},
+			{Share: dy.Share{ID: "12", Cover: host + "/12.png", Title: "雪线上的日落", Album: true}, Mine: true, Time: at.Add(5 * time.Second)},
+			{Share: dy.Share{ID: "13", Cover: host + "/13.png", Title: "海边日常", Shopping: true}, Time: at.Add(6 * time.Second)},
+			{Share: dy.Share{ID: "11", Cover: host + "/11.png", Comment: "这一幕真好看", Commenter: "小林"}, Time: at.Add(7 * time.Second)},
+			{Share: dy.Share{ID: "14", Unavailable: "该视频暂时无法查看"}, Time: at.Add(8 * time.Second)},
+			{Text: "好，收到了", Time: at.Add(9 * time.Second)},
+			{Sticker: &dy.Sticker{URLs: []string{host + "/sticker.png"}}},
+			{Picture: &dy.DMPicture{ID: "photo1"}, Mine: true},
+		}, nil
+	case "dmpicture":
+		_, png := chatMedia()
+		return png, nil
+	case "feed", "video":
 		exe, err := os.Executable()
 		if err != nil {
 			return nil, err
 		}
 		clip := filepath.Join(filepath.Dir(exe), "test.mp4")
 		link := url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(clip)}
+		if method == "video" {
+			return row{"ID": a.ID, "Desc": "私信视频", "Duration": int64(8 * time.Second), "PlayURL": link.String(), "Local": true}, nil
+		}
 		var rows []row
 		for i := 0; i < 6; i++ {
 			rows = append(rows, row{"ID": fmt.Sprintf("local%d", i+6*a.Page), "Desc": titles[i], "Author": names[i], "Duration": int64(8 * time.Second), "PlayURL": link.String(), "Local": true, "Created": at})
