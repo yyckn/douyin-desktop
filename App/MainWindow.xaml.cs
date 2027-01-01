@@ -25,7 +25,6 @@ public sealed partial class MainWindow : Window
     Route page = new("Picks", "精选");
     Category[]? tabs;
     JsonElement[]? liveTabs;
-    string[] hot = [];
     Profile? self, profile;
     MessagesView? inbox;
     CancellationTokenSource? badgeLifetime;
@@ -172,7 +171,14 @@ public sealed partial class MainWindow : Window
         Run(async () => { await Windows.System.Launcher.LaunchUriAsync(new Uri(url)); });
     }
 
-    void ProfileBackdropSized(object sender, SizeChangedEventArgs e) => SizeProfileImage();
+    void ProfileBackdropSized(object sender, SizeChangedEventArgs e)
+    {
+        SizeProfileImage();
+        bool tight = e.NewSize.Width < 550;
+        ProfileSearchText.Visibility = ProfileWebText.Visibility = ProfileRefreshText.Visibility = Show(!tight);
+        ProfileAvatar.Width = ProfileAvatar.Height = tight ? 60 : 84;
+        ProfileStats.MaximumRowsOrColumns = tight ? 2 : 4;
+    }
     void ProfileImageOpened(object sender, RoutedEventArgs e) => SizeProfileImage();
 
     async Task LoadProfileCover(Uri uri, Profile user, CancellationToken token)
@@ -386,21 +392,17 @@ public sealed partial class MainWindow : Window
                 DispatcherQueue.TryEnqueue(()=>{filterPending=false;FilterTiles();});
             }
         };
-        Tiles.Loaded += (_,_) =>
+        Tiles.Loaded += (_, _) =>
         {
-            if (Tiles.ItemsPanelRoot is not { } panel) return;
-            DependencyObject? node=panel;
-            while(node!=null && node is not ScrollViewer) node=VisualTreeHelper.GetParent(node);
-            if(node is ScrollViewer viewer) {
-                historyScroll=viewer;
-                QueueHistoryPage();
-                viewer.ViewChanged+=(_,_)=>{
-                if(page.Method=="History" || PersonalQuery(page)) return;
-                if (!FilteringCards && !busy && current==null && hasMore && items.Count is >0 and <500 && viewer.VerticalOffset>0 &&
-                    viewer.ScrollableHeight-viewer.VerticalOffset<viewer.ViewportHeight*.6)
-                    Run(Fetch);
-                };
-            }
+            if (historyScroll != null) historyScroll.ViewChanged -= TilesScrolled;
+            historyScroll = FindScrollViewer(Tiles);
+            if (historyScroll != null) historyScroll.ViewChanged += TilesScrolled;
+            QueueHistoryPage();
+        };
+        Tiles.Unloaded += (_, _) =>
+        {
+            if (historyScroll != null) historyScroll.ViewChanged -= TilesScrolled;
+            historyScroll = null;
         };
         hideNotice.Tick += (_, _) => { Notice.IsOpen = false; hideNotice.Stop(); };
         Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKey), true);
@@ -517,7 +519,6 @@ public sealed partial class MainWindow : Window
         var revision = accountRevision;
         if (!waitForProfile) Start();
         var initialToken = pageToken.Token;
-        Run(async () => { hot = (await Api.Call<Hot[]>("HotSearch")).Select(x => x.Word).ToArray(); if(SearchBox.IsSuggestionListOpen || SearchBox.FocusState!=FocusState.Unfocused) ShowSearchHome(); });
         Profile? user = null;
         bool expired = false;
         try
@@ -857,8 +858,8 @@ public sealed partial class MainWindow : Window
             ProfileCover.Source = null;
             if (!string.IsNullOrWhiteSpace(u.Cover))
             {
-                var original = Card.Image(u.Cover,1440);
-                if (original?.UriSource is { } uri) _ = LoadProfileCover(uri, u, ct);
+                if (Uri.TryCreate(u.Cover, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http")
+                    _ = LoadProfileCover(uri, u, ct);
             }
             ProfileHandle.Text = "抖音号  " + (string.IsNullOrEmpty(u.Handle) ? "—" : u.Handle);
             RenderStats(u);
@@ -1074,6 +1075,14 @@ public sealed partial class MainWindow : Window
     }
     readonly DispatcherTimer historyDelay=new();
     ScrollViewer? historyScroll;
+    void TilesScrolled(object? sender, ScrollViewerViewChangedEventArgs args)
+    {
+        if (page.Method == "History" || PersonalQuery(page) || sender is not ScrollViewer viewer) return;
+        if (!FilteringCards && !busy && current == null && hasMore && items.Count is >0 and <500 &&
+            viewer.VerticalOffset > 0 && viewer.ScrollableHeight - viewer.VerticalOffset < viewer.ViewportHeight * .6)
+            Run(Fetch);
+    }
+
     void QueueHistoryPage()
     {
         historyDelay.Stop();
@@ -1163,11 +1172,39 @@ public sealed partial class MainWindow : Window
     {
         if(!SearchBox.IsSuggestionListOpen) ShowSearchHome();
     }
+    private string[] hot = [];
+    private long nextHotSearch;
+    private bool fetchingHotSearch;
+
+    // Suggestions are not required to render a video or the first grid. Fetch
+    // only on demand, without delaying local history or a typed search.
+    private async Task LoadHotSearch()
+    {
+        if (fetchingHotSearch || Environment.TickCount64 < nextHotSearch || closing) return;
+        fetchingHotSearch = true;
+        try
+        {
+            var words = await Api.Call<Hot[]>("HotSearch");
+            if (closing) return;
+            hot = words.Where(x => x != null).Select(x => x.Word).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct().ToArray();
+            nextHotSearch = Environment.TickCount64 + (hot.Length == 0 ? 30_000 : 900_000);
+            if (SearchBox.Text.Length == 0 && (SearchBox.IsSuggestionListOpen || SearchBox.FocusState != FocusState.Unfocused))
+                ShowSearchHome();
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ApiException or IOException or InvalidOperationException)
+        {
+            nextHotSearch = Environment.TickCount64 + 30_000;
+            DiagnosticsLog.Log($"search.hot result={DiagnosticsLog.Outcome(ex)}");
+        }
+        finally { fetchingHotSearch = false; }
+    }
+
     void ShowSearchHome()
     {
         if(SearchBox.Text.Length!=0 || SearchBox.FocusState==FocusState.Unfocused &&
            FocusManager.GetFocusedElement(Root.XamlRoot) is not TextBox) return;
         var profileKey=Api.Profile;
+        _ = LoadHotSearch();
         SearchBox.ItemsSource=hot;
         SearchBox.IsSuggestionListOpen=hot.Length>0 || prefs.SearchHistory.GetValueOrDefault(profileKey)?.Count>0;
         DispatcherQueue.TryEnqueue(()=>

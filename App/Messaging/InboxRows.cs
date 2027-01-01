@@ -24,10 +24,15 @@ internal sealed class InboxRows : ObservableCollection<Conversation>
             return;
         }
 
+        int first = 0;
+        while (first < Count && first < sorted.Length && ReferenceEquals(this[first], sorted[first]))
+            first++;
+        if (first == Count && first == sorted.Length) return;
+
         var ids = new HashSet<string>(sorted.Select(c => c.ID), StringComparer.Ordinal);
-        for (int i = Count - 1; i >= 0; --i)
+        for (int i = Count - 1; i >= first; --i)
             if (!ids.Contains(this[i].ID)) RemoveAt(i);
-        for (int i = 0; i < sorted.Length; i++)
+        for (int i = first; i < sorted.Length; i++)
         {
             var next = sorted[i];
             if (i < Count && ReferenceEquals(this[i], next)) continue;

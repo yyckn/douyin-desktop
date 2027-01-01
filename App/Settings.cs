@@ -171,6 +171,7 @@ public sealed partial class MainWindow
             if(fonts.SelectedItem is not string name)return;
             prefs.UiFont=name=="系统默认"?"":name;
             prefs.Save();
+            SetFontResource(prefs.UiFont);
             ApplyUiFont();
         };
         SettingsRow("\uE8D2","界面字体","部分区域需重启后生效。",fonts);

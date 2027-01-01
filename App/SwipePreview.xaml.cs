@@ -178,6 +178,13 @@ public sealed partial class SwipePreview : UserControl
         Item=item;
         Poster=cover;
         Placement.Y=offset;
+        var controls = EnsurePreviewControls();
+        Watch.Visibility=Visibility.Visible;
+        return controls;
+    }
+
+    internal PlayerView EnsurePreviewControls()
+    {
         if(PreviewPlayer==null)
         {
             PreviewPlayer=new PlayerView(previewOnly:true);
@@ -195,7 +202,6 @@ public sealed partial class SwipePreview : UserControl
                 host.Children.Add(element);
             }
         }
-        Watch.Visibility=Visibility.Visible;
         return PreviewPlayer;
     }
 

@@ -80,10 +80,7 @@ internal static class Api
     {
         try
         {
-            // Go writes one UTF-8 JSON value per line. Stream top-level values
-            // directly: no large UTF-16 string or re-encoding on every snapshot.
-            await foreach (var msg in JsonSerializer.DeserializeAsyncEnumerable<JsonElement>(
-                p.StandardOutput.BaseStream, topLevelValues: true).ConfigureAwait(false))
+            await foreach (var msg in JsonFrames.Read(p.StandardOutput.BaseStream).ConfigureAwait(false))
             {
                 if (msg.TryGetProperty("callback", out var key))
                 {
@@ -107,7 +104,7 @@ internal static class Api
                 else promise.TrySetResult(msg.TryGetProperty("result", out var data) ? data : default);
             }
         }
-        catch (Exception e) when (e is JsonException or IOException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception e) when (e is JsonException or IOException or ObjectDisposedException or InvalidOperationException or InvalidDataException)
         { if (!closed) App.Report(e); }
         finally
         {

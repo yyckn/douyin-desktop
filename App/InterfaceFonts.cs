@@ -17,7 +17,6 @@ public sealed partial class MainWindow
 
     void ApplyUiFont()
     {
-        SetFontResource(prefs.UiFont);
         var font=(FontFamily)Application.Current.Resources["ContentControlThemeFontFamily"];
         Nav.FontFamily=font;
         SearchBox.FontFamily=font;

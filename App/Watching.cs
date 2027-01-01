@@ -886,7 +886,6 @@ public sealed partial class MainWindow
             switch(action)
             {
                 case "folder": LocalAction(action); return;
-                case "hot": SearchBox.Focus(FocusState.Programmatic); SearchBox.ItemsSource=hot; SearchBox.IsSuggestionListOpen = true; return;
                 case "refresh": Navigate(page,false,refresh:true); return;
                 case "back": GoBack(); return;
             }

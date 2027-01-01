@@ -108,6 +108,7 @@ public sealed partial class MainWindow
             _ = WarmClipAsync(url,clip,i);
         }
         WarmSideData();
+        QueueSwipePreview();
     }
 
     async Task WarmClipAsync(string url, WarmClip clip, int index)

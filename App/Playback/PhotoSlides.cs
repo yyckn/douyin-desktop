@@ -77,11 +77,11 @@ public sealed partial class PlayerView
         var token=frame.Lifetime.Token;
         try
         {
-            var bytes=await cache.Read(index,token);
+            using var image=await cache.Read(index,token);
             if(token.IsCancellationRequested)return;
-            if(bytes!=null)
+            if(image!=null)
             {
-                using var stream=new MemoryStream(bytes,false).AsRandomAccessStream();
+                using var stream=image.AsRandomAccessStream();
                 var source=new BitmapImage();
                 if(Math.Max(item.W,item.H)>2560)
                 {

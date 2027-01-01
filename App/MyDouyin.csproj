@@ -22,7 +22,13 @@
     <Product>抖音 Desktop</Product>
     <Description>抖音 Desktop</Description>
   </PropertyGroup>
+  <!-- Precompile hot WinUI and application code for published builds, not local debugging.
+       Keep rarely used projections as IL to limit package growth. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
   <ItemGroup>
+    <PublishReadyToRunExclude Include="Microsoft.Graphics.Canvas.Interop.dll;Microsoft.Web.WebView2.Core.Projection.dll;Microsoft.Windows.Management.Deployment.Projection.dll;QRCoder.dll;System.Drawing.Common.dll" />
     <EmbeddedResource Include="UpdateKey.txt" LogicalName="MyDouyin.UpdateKey" />
     <EmbeddedResource Include="BlockAuthor.js" LogicalName="MyDouyin.BlockAuthor" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.0.12" />

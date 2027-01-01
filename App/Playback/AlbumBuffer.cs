@@ -5,6 +5,7 @@ namespace MyDouyin;
 // Keep compressed images in one temporary file. Only the sliding viewport is decoded.
 internal sealed class AlbumBuffer : IDisposable
 {
+    const int WriteChunk = 256 * 1024; // Six workers, at most 1.5 MiB of pooled scratch.
     const int ImageLimit = 24 * 1024 * 1024;
     const long FileLimit = 512L * 1024 * 1024;
     private static readonly HttpClient Client=new(new SocketsHttpHandler
@@ -19,7 +20,7 @@ internal sealed class AlbumBuffer : IDisposable
     private readonly bool[] started;
     private readonly HttpClient http;
     private long end;
-    private int focus, step=1, scan;
+    private int focus, step=1, scan, disposed;
 
     internal AlbumBuffer(Photo[] photos,HttpClient? client=null)
     {
@@ -38,7 +39,7 @@ internal sealed class AlbumBuffer : IDisposable
     {
         lock (started)
         {
-            if (focus == index && step == direction) return;
+            if ((uint)index >= photos.Length || focus == index && step == direction) return;
             focus = index;
             step = direction < 0 ? -1 : 1;
             scan = 0;
@@ -65,7 +66,7 @@ internal sealed class AlbumBuffer : IDisposable
 
     private async Task Pump(CancellationToken token)
     {
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(WriteChunk);
         try
         {
             while (!token.IsCancellationRequested)
@@ -81,7 +82,7 @@ internal sealed class AlbumBuffer : IDisposable
                     await Store(index, uri, buffer, request.Token).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or
-                    IOException or ObjectDisposedException or InvalidDataException) { }
+                    IOException or ObjectDisposedException or InvalidDataException or NotSupportedException) { }
                 // The UI retries the original image URL when this entry is unavailable.
                 finally { entries[index].TrySetResult(default); }
             }
@@ -115,30 +116,59 @@ internal sealed class AlbumBuffer : IDisposable
         }
         for (int pos = 0; pos < size;)
         {
-            int n = await input.ReadAsync(buffer.AsMemory(0, Math.Min(size - pos, buffer.Length)), token).ConfigureAwait(false);
-            if (n == 0) return;
-            await RandomAccess.WriteAsync(file.SafeFileHandle, buffer.AsMemory(0, n), offset + pos, token).ConfigureAwait(false);
-            pos += n;
+            // A CDN stream often yields only a few KiB per read. Coalesce them
+            // before entering the kernel; never publish a short or partial file.
+            var block = buffer.AsMemory(0, Math.Min(size - pos, WriteChunk));
+            await input.ReadExactlyAsync(block, token).ConfigureAwait(false);
+            await RandomAccess.WriteAsync(file.SafeFileHandle, block, offset + pos, token).ConfigureAwait(false);
+            pos += block.Length;
         }
         entries[index].TrySetResult((offset, size));
     }
 
-    internal async Task<byte[]?> Read(int index,CancellationToken token)
+    // A frame is borrowed only for SetSourceAsync. A private bounded pool keeps
+    // compressed image data out of the shared application pool; images above
+    // 1 MiB are not retained. The stream exposes only the exact payload length.
+    private static readonly ArrayPool<byte> Images = ArrayPool<byte>.Create(1024 * 1024, 4);
+
+    private sealed class ImageStream(byte[] bytes, int size) : MemoryStream(bytes, 0, size, writable: false)
     {
-        var (offset,size)=await entries[index].Task.WaitAsync(token).ConfigureAwait(false);
-        if(size==0)return null;
-        var bytes=new byte[size];
-        for(int pos=0;pos<size;)
+        private byte[]? leased = bytes;
+
+        protected override void Dispose(bool disposing)
         {
-            int n=await RandomAccess.ReadAsync(file.SafeFileHandle,bytes.AsMemory(pos),offset+pos,token).ConfigureAwait(false);
-            if(n==0)return null;
-            pos+=n;
+            base.Dispose(disposing);
+            if (disposing && Interlocked.Exchange(ref leased, null) is { } data) Images.Return(data);
         }
-        return bytes;
+    }
+
+    internal async Task<MemoryStream?> Read(int index, CancellationToken token)
+    {
+        var (offset, size) = await entries[index].Task.WaitAsync(token).ConfigureAwait(false);
+        if (size == 0) return null;
+        byte[]? bytes = Images.Rent(size);
+        try
+        {
+            for (int pos = 0; pos < size;)
+            {
+                int n = await RandomAccess.ReadAsync(file.SafeFileHandle, bytes.AsMemory(pos, size - pos),
+                    offset + pos, token).ConfigureAwait(false);
+                if (n == 0) return null;
+                pos += n;
+            }
+            var image = new ImageStream(bytes, size);
+            bytes = null; // The decoder now owns the lease.
+            return image;
+        }
+        finally
+        {
+            if (bytes != null) Images.Return(bytes);
+        }
     }
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         lifetime.Cancel();
         foreach (var entry in entries) entry.TrySetResult(default);
         file.Dispose();

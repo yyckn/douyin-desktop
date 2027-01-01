@@ -148,6 +148,30 @@ public sealed partial class MainWindow
         return slot = page;
     }
 
+    private bool previewWarmQueued;
+
+    private void QueueSwipePreview()
+    {
+        if (previewWarmQueued || current == null || selected < 0 || PlaybackCount <= 1 ||
+            NextPage?.PreviewPlayer != null && PreviousPage?.PreviewPlayer != null) return;
+        // Limit each idle callback to one neighbor. Never start a decoder or
+        // fetch data on behalf of a preview.
+        previewWarmQueued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            previewWarmQueued = false;
+            if (closing || browserMinimized || authActive || mini || swipeTracking ||
+                current == null || selected < 0 || player?.CanPreload != true) return;
+            int step = player.Reverse ? -1 : 1;
+            if (NextPage?.PreviewPlayer == null && (uint)(selected + step) < PlaybackCount)
+            {
+                SwipePage(1).EnsurePreviewControls();
+                QueueSwipePreview();
+            }
+            else if (PreviousPage?.PreviewPlayer == null && (uint)(selected - step) < PlaybackCount)
+                SwipePage(-1).EnsurePreviewControls();
+        });
+    }
+
     private void PrepareSwipePages()
     {
         int step = player!.Reverse ? -1 : 1;
