@@ -43,22 +43,63 @@
                         <TextBlock Grid.Column="1" Text="{x:Bind Name}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
                         <ContentPresenter Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource SparkTemplate}"/>
                     </Grid>
-                    <TextBlock Grid.Column="1" HorizontalAlignment="Right" Text="{x:Bind Stamp}" TextWrapping="NoWrap" Style="{StaticResource Muted}"/>
+                    <TextBlock Grid.Column="1" HorizontalAlignment="Right" Text="{x:Bind Stamp}" VerticalAlignment="Center" TextWrapping="NoWrap" Style="{StaticResource Muted}"/>
                     <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto">
                         <RichTextBlock DataContextChanged="MessageTextChanged" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextSelectionEnabled="False" IsHitTestVisible="False" TextWrapping="Wrap"
                                    MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Top"/>
                         <Border Grid.Column="1" Width="22" Height="22" CornerRadius="11" VerticalAlignment="Top" Margin="8,0,0,0"
-                                Background="{ThemeResource AccentFillColorDefaultBrush}" Visibility="{x:Bind Badge}">
+                                Background="{ThemeResource AccentFillColorDefaultBrush}" Visibility="{Binding Badge}">
                             <Viewbox StretchDirection="DownOnly" Margin="2">
-                                <TextBlock Text="{x:Bind Count}" FontSize="11" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
+                                <TextBlock Text="{Binding Count}" FontSize="11" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
                             </Viewbox>
                         </Border>
                     </Grid>
                 </Grid>
             </Grid>
         </DataTemplate>
+        <DataTemplate x:Key="SharedWorkBody" x:DataType="m:ChatMessage">
+            <Button Click="OpenShare" IsEnabled="{x:Bind Share.CanPlay}" HorizontalContentAlignment="Stretch"
+                    Padding="7" CornerRadius="9" MaxWidth="300">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="68"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Grid Height="88" CornerRadius="5" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                        <FontIcon Glyph="{x:Bind Share.Glyph}" FontSize="18"/>
+                        <local:PreviewCover Source="{x:Bind Share.Photo}"/>
+                    </Grid>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
+                        <TextBlock Text="{x:Bind Share.Type}" Style="{StaticResource Muted}"/>
+                        <RichTextBlock Tag="share" DataContextChanged="MessageTextChanged" IsHitTestVisible="False" IsTextSelectionEnabled="False" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="3"/>
+                    </StackPanel>
+                </Grid>
+            </Button>
+        </DataTemplate>
+        <DataTemplate x:Key="StickerBody" x:DataType="m:ChatMessage">
+            <Button MinWidth="0" MinHeight="0"
+                    Click="OpenImage" AutomationProperties.Name="预览表情图片">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <ContentPresenter Content="{TemplateBinding Content}" Background="Transparent"
+                                          HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                    </ControlTemplate>
+                </Button.Template>
+                <Image Source="{x:Bind StickerThumb}" Stretch="Uniform" Margin="10"/>
+            </Button>
+        </DataTemplate>
+        <DataTemplate x:Key="ImageBody" x:DataType="m:ChatMessage">
+            <Button Click="OpenImage" Style="{StaticResource InlineButton}" AutomationProperties.Name="查看图片">
+                <StackPanel Spacing="3">
+                    <Image MaxWidth="200" MaxHeight="210" DataContextChanged="PictureChanged" Stretch="Uniform"/>
+                    <TextBlock Style="{StaticResource Muted}" Text="{x:Bind ImageLabel}" HorizontalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+        </DataTemplate>
+        <DataTemplate x:Key="TextBody" x:DataType="m:ChatMessage">
+            <RichTextBlock Margin="12,9" DataContextChanged="MessageTextChanged" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+        </DataTemplate>
+        <m:MessageBodySelector x:Key="BodySelector" Text="{StaticResource TextBody}" Picture="{StaticResource ImageBody}"
+                               Sticker="{StaticResource StickerBody}" Share="{StaticResource SharedWorkBody}"/>
         <DataTemplate x:Key="ThreadTemplate" x:DataType="m:ChatMessage">
-            <Grid Padding="0,4" RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*,Auto" SizeChanged="MessageRowSized">
+            <Grid Padding="0,4" RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*,Auto" SizeChanged="MessageRowSized" DataContextChanged="MessageRowChanged">
                 <TextBlock Grid.ColumnSpan="3" HorizontalAlignment="Center" Margin="0,6,0,10"
                            Style="{StaticResource Muted}" Text="{x:Bind Stamp, Mode=OneWay}"
                            Visibility="{x:Bind StampVisible, Mode=OneWay}"/>
@@ -75,42 +116,11 @@
                         <TextBlock Text="{x:Bind Sender.Name}" MaxWidth="140" TextTrimming="CharacterEllipsis"
                                    FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
                     </Button>
-                    <Button x:Name="ShareCard" Click="OpenShare" IsEnabled="{x:Bind Share.CanPlay}" HorizontalAlignment="{x:Bind Side}" HorizontalContentAlignment="Stretch"
-                            Padding="7" CornerRadius="9" MaxWidth="300" Visibility="{x:Bind Shared}">
-                        <Grid ColumnSpacing="10">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="68"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                            <Grid Height="88" CornerRadius="5" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                                <FontIcon Glyph="{x:Bind Share.Glyph}" FontSize="18"/>
-                                <local:PreviewCover Source="{x:Bind Share.Photo}"/>
-                            </Grid>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
-                                <TextBlock Text="{x:Bind Share.Type}" Style="{StaticResource Muted}"/>
-                                <RichTextBlock Tag="share" DataContextChanged="MessageTextChanged" IsHitTestVisible="False" IsTextSelectionEnabled="False" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="3"/>
-                            </StackPanel>
-                        </Grid>
-                    </Button>
-                    <Grid HorizontalAlignment="{x:Bind Side}" Visibility="{x:Bind RegularBubble}">
-                        <Border CornerRadius="10" Background="{ThemeResource ControlFillColorDefaultBrush}"/>
+                    <Grid>
+                        <Border CornerRadius="10" Background="{ThemeResource ControlFillColorDefaultBrush}" Visibility="{x:Bind RegularBubble}"/>
                         <Border CornerRadius="10" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.18" Visibility="{x:Bind MyAccent}"/>
-                        <Button x:Name="StickerButton" Width="220" Height="220" MinWidth="0" MinHeight="0"
-                                Visibility="{x:Bind StickerVisible}" Click="OpenImage" AutomationProperties.Name="预览表情图片">
-                            <Button.Template>
-                                <ControlTemplate TargetType="Button">
-                                    <ContentPresenter Content="{TemplateBinding Content}" Background="Transparent"
-                                                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
-                                </ControlTemplate>
-                            </Button.Template>
-                            <Image Source="{x:Bind StickerThumb}" Stretch="Uniform" Margin="10"/>
-                        </Button>
-                        <StackPanel Spacing="4" Padding="12,9" Visibility="{x:Bind NonSticker}">
-                            <RichTextBlock DataContextChanged="MessageTextChanged" TextWrapping="Wrap" Visibility="{x:Bind Body}" IsTextSelectionEnabled="True"/>
-                            <Button Click="OpenImage" Style="{StaticResource InlineButton}" Visibility="{x:Bind ImageVisible}" AutomationProperties.Name="查看图片">
-                                <StackPanel Spacing="3">
-                                    <Image MaxWidth="200" MaxHeight="210" DataContextChanged="PictureChanged" Stretch="Uniform"/>
-                                    <TextBlock Style="{StaticResource Muted}" Text="{x:Bind ImageLabel}" HorizontalAlignment="Center"/>
-                                </StackPanel>
-                            </Button>
-                        </StackPanel>
+                        <ContentPresenter x:Name="MessageBody" Content="{Binding}" ContentTemplateSelector="{StaticResource BodySelector}"
+                                          HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
                     </Grid>
                 </StackPanel>
             </Grid>
@@ -141,7 +151,7 @@
         </DataTemplate>
     </UserControl.Resources>
     <Grid>
-    <Grid x:Name="Root" Margin="20,12,20,16" RowSpacing="10" SizeChanged="LayoutChanged">
+    <Grid x:Name="Root" Margin="20,12,20,16" RowSpacing="8" SizeChanged="LayoutChanged">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/>
         </Grid.RowDefinitions>
@@ -160,7 +170,7 @@
             <Grid.ColumnDefinitions><ColumnDefinition x:Name="LeftColumn" Width="296"/><ColumnDefinition/></Grid.ColumnDefinitions>
             <Grid x:Name="Sidebar" RowSpacing="10">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-                <TextBox PlaceholderText="搜索联系人和消息" x:Name="Search" TextChanged="SearchChanged"/>
+                <TextBox PlaceholderText="搜索联系人和消息" AutomationProperties.Name="搜索联系人和消息" x:Name="Search" TextChanged="SearchChanged"/>
                 <ListView Grid.Row="1" x:Name="Chats" ItemTemplate="{StaticResource ConversationTemplate}" ItemContainerStyle="{StaticResource ConversationRow}" Padding="0,0,16,0"
                           IsItemClickEnabled="True" ItemClick="SelectChat" SelectionMode="Single" AutomationProperties.Name="会话列表"/>
                 <TextBlock Grid.Row="1" x:Name="NoChats" Style="{StaticResource Muted}" Margin="0,20" HorizontalAlignment="Center" Visibility="Collapsed"/>
@@ -169,18 +179,18 @@
                   BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
                 <StackPanel x:Name="ChooseChat" Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <FontIcon Glyph="&#xE8BD;" FontSize="40" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    <TextBlock Text="选择一个会话，查看最近的消息" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="选择会话以查看消息" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
-                <Grid x:Name="ThreadPane" Visibility="Collapsed" Padding="12" RowSpacing="8">
+                <Grid x:Name="ThreadPane" Visibility="Collapsed" Padding="12,8,12,12" RowSpacing="8">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <Grid ColumnSpacing="8">
+                    <Grid ColumnSpacing="8" Padding="0,0,0,6" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
                         <Button x:Name="Back" Style="{StaticResource ToolButton}" Click="BackClick" AutomationProperties.Name="返回会话列表">
                             <FontIcon Glyph="&#xE72B;" FontSize="16"/>
                         </Button>
                         <Button x:Name="Peer" Grid.Column="1" Style="{StaticResource InlineButton}" Click="PeerClick">
                             <Grid ColumnDefinitions="*,Auto">
-                                <TextBlock x:Name="PeerName" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="PeerName" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" TextTrimming="CharacterEllipsis"/>
                                 <ContentPresenter x:Name="PeerSpark" Grid.Column="1" ContentTemplate="{StaticResource SparkTemplate}"/>
                             </Grid>
                         </Button>
@@ -198,7 +208,7 @@
                                 <FontIcon Glyph="&#xE711;" FontSize="13"/>
                             </Button>
                         </Grid>
-                        <TextBox Grid.Row="1" x:Name="Draft" MinHeight="58" MaxHeight="136" TextWrapping="Wrap" AcceptsReturn="True"
+                        <TextBox Grid.Row="1" x:Name="Draft" MinHeight="48" MaxHeight="136" TextWrapping="Wrap" AcceptsReturn="True"
                                  PreviewKeyDown="DraftKeyDown" TextChanged="DraftChanged" Paste="DraftPaste"/>
                         <Grid Grid.Row="2">
                             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

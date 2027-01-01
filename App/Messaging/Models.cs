@@ -102,10 +102,49 @@ public sealed class Conversation : System.ComponentModel.INotifyPropertyChanged
             _ => " · 今日状态待同步，不影响自动续火花"
         });
 
-    public bool Pinned { get; set; }
+    // Presentation-only fields that can change without replacing the row.
+    public bool Pinned
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(PinVisible)));
+        }
+    }
     public ulong PinnedAt { get; set; }
     public Visibility PinVisible => Presentation.Show(Pinned);
-    public int Unread { get; set; }
+    public int Unread
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            bool visibilityChanged = (field > 0) != (value > 0);
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(Count)));
+            if (visibilityChanged) PropertyChanged?.Invoke(this, new(nameof(Badge)));
+        }
+    }
+
+    // A timestamp/count alone misses edits, recalls and changes to shared cards.
+    internal bool SameThread(Conversation other)
+    {
+        if (Group != other.Group || Peer.ID != other.Peer.ID || Peer.Name != other.Peer.Name ||
+            Peer.Avatar != other.Peer.Avatar || Msgs?.Count != other.Msgs?.Count) return false;
+        if (Msgs != null)
+            for (int i = 0; i < Msgs.Count; i++)
+                if (!Msgs[i].SameContent(other.Msgs![i])) return false;
+        return true;
+    }
+
+    internal Conversation Append(ChatMessage message) => new()
+    {
+        ID = ID, Peer = Peer, Group = Group, Spark = Spark, Pinned = Pinned,
+        PinnedAt = PinnedAt, Unread = Unread, MissingFromSync = MissingFromSync,
+        Msgs = [.. Msgs ?? [], message]
+    };
     public string Count => Unread > 99 ? "99+" : Unread.ToString();
     public Visibility Badge => Presentation.Show(Unread > 0);
     public bool Contains(string query) => Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
@@ -156,6 +195,17 @@ public sealed class ChatMessage : System.ComponentModel.INotifyPropertyChanged
     public ChatPicture? Picture { get; set; }
     public ChatSticker? Sticker { get; set; }
 
+    internal bool SameContent(ChatMessage other) =>
+        Mine == other.Mine && Tip == other.Tip && Text == other.Text && Time == other.Time &&
+        Sender.ID == other.Sender.ID && Sender.Name == other.Sender.Name && Sender.Avatar == other.Sender.Avatar &&
+        Picture?.ID == other.Picture?.ID && Picture?.Video == other.Picture?.Video &&
+        (Sticker == null) == (other.Sticker == null) &&
+        (Sticker?.URLs ?? []).AsSpan().SequenceEqual(other.Sticker?.URLs ?? []) &&
+        Share.ID == other.Share.ID && Share.Title == other.Share.Title && Share.Cover == other.Share.Cover &&
+        Share.Album == other.Share.Album && Share.Comment == other.Share.Comment &&
+        Share.Commenter == other.Share.Commenter && Share.Unavailable == other.Share.Unavailable &&
+        Share.Location == other.Share.Location && Share.Shopping == other.Share.Shopping;
+
     public string Summary => Text != "" ? Text : Share.IsCard ? Share.Label : Sticker != null ? "[表情]"
         : Picture != null ? Picture.Video ? "[视频]" : "[图片]" : "[消息]";
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
@@ -194,17 +244,13 @@ public sealed class ChatMessage : System.ComponentModel.INotifyPropertyChanged
     public bool CanOpenProfile => !Tip && (Mine || Portrait.ID.Length > 0);
     public int PortraitColumn => Mine ? 2 : 0;
     public HorizontalAlignment Side => Tip ? HorizontalAlignment.Center : Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-    public Visibility MyAccent => Presentation.Show(Mine);
+    public Visibility MyAccent => Presentation.Show(Mine && !Share.IsCard);
     public Visibility Note => Presentation.Show(Tip);
     public Visibility Bubble => Presentation.Show(!Tip);
     public Visibility From => Presentation.Show(!Mine && Sender.Name != "");
     public Visibility RegularBubble => Presentation.Show(!Share.IsCard);
-    public Visibility Shared => Presentation.Show(Share.IsCard);
-    private bool HasSticker => Picture == null && Sticker?.URLs is { Length: > 0 };
-    public Visibility StickerVisible => Presentation.Show(HasSticker);
-    public Visibility NonSticker => Presentation.Show(!HasSticker);
+    public bool HasSticker => Picture == null && Sticker?.URLs is { Length: > 0 };
     public BitmapImage? StickerThumb => HasSticker ? Presentation.Thumb(Sticker!.URLs![0], 240) : null;
-    public Visibility ImageVisible => Presentation.Show(Picture != null);
     public Visibility Body => Presentation.Show(!Share.IsCard && Picture == null && !HasSticker);
     public string ImageLabel => Picture?.Video == true ? "视频封面" : "图片";
 }

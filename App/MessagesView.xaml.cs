@@ -24,7 +24,11 @@ public sealed partial class MessagesView : UserControl
         token.ThrowIfCancellationRequested();
         if (_owner != owner || _profile != Api.Profile || revision != _revision) return 0;
         // Badge polling already fetched the full snapshot. Never replace an open chat here.
-        if (_lifetime == null || _notifications) CacheInbox(batch);
+        if (_lifetime == null || _notifications)
+        {
+            CacheInbox(batch);
+            return _inbox.Sum(c => c.Unread);
+        }
         return batch.Where(c => c.ID != "").Sum(c =>
             c.Msgs?.Count(m => !m.Mine && !m.Tip && m.Time > _readAt.GetValueOrDefault(c.ID,_since)) ?? 0);
     }
@@ -39,20 +43,40 @@ public sealed partial class MessagesView : UserControl
     private CancellationTokenSource? _activePoll;
     private bool _playbackActive;
     private List<Conversation> _inbox = [];
+    private readonly InboxRows _rows = [];
+    private DateOnly _snapshotDay;
     private string _profile = "";
     private long? _cachedAt;
     private int _revision;
 
     private void CacheInbox(Conversation[] batch)
     {
-        _inbox = batch.Where(c => c.ID != "").ToList();
-        _cachedAt = Environment.TickCount64;
-        _revision++;
-        foreach (var chat in _inbox)
+        var date = DateOnly.FromDateTime(DateTime.Now);
+        var prior = _inbox.ToDictionary(c => c.ID, StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var next = new List<Conversation>(batch.Length);
+        var today = ChatSpark.ChinaDay(DateTimeOffset.UtcNow);
+        foreach (var incoming in batch)
         {
+            if (incoming is not { ID.Length: > 0, Peer: not null } || !seen.Add(incoming.ID)) continue;
+            var chat = incoming;
+            if (date == _snapshotDay && prior.TryGetValue(chat.ID, out var old) && old.SameThread(chat))
+            {
+                old.Pinned = chat.Pinned;
+                old.PinnedAt = chat.PinnedAt;
+                old.Spark = chat.Spark;
+                old.MissingFromSync = chat.MissingFromSync;
+                chat = old;
+            }
             var since = _readAt.GetValueOrDefault(chat.ID, _since);
             chat.Unread = chat.Msgs?.Count(m => !m.Mine && !m.Tip && m.Time > since) ?? 0;
+            UpdateSparkBadge(chat, today);
+            next.Add(chat);
         }
+        _inbox = next;
+        _snapshotDay = date;
+        _cachedAt = Environment.TickCount64;
+        _revision++;
         _ = CheckSparks();
     }
 
@@ -79,6 +103,7 @@ public sealed partial class MessagesView : UserControl
         Draft.TextCompositionEnded += (_, _) => _composing = false;
         Draft.LostFocus += (_, _) => _composing = false;
         Notices.ItemsSource = _visible;
+        Chats.ItemsSource = _rows;
         NoticeFilter.SelectedIndex = 0;
         _poll.Tick += (_, _) =>
         {
@@ -143,7 +168,8 @@ public sealed partial class MessagesView : UserControl
         _drafts.Clear();
         _attachments.Clear();
         _stickerLoads.Clear();
-        Choices.ItemsSource = Chats.ItemsSource = null;
+        Choices.ItemsSource = null;
+        _rows.Clear();
         Picker.Hide();
         Inbox.Visibility = Notifications.Visibility = SignIn.Visibility = Visibility.Collapsed;
         Alert.IsOpen = false;
@@ -238,7 +264,7 @@ public sealed partial class MessagesView : UserControl
                 // Keep acknowledged local sends until the next inbox snapshot includes them.
                 if (_current is { } open)
                 {
-                    var index = Array.FindIndex(batch, c => c.ID == open.ID);
+                    var index = Array.FindIndex(batch, c => c?.ID == open.ID);
                     open.MissingFromSync = index < 0;
                     if (index < 0) { open.Spark = null; batch = [.. batch, open]; }
                     else if (batch[index].Last < open.Last)
@@ -251,13 +277,8 @@ public sealed partial class MessagesView : UserControl
                 if (_current != null)
                 {
                     var now = _inbox.FirstOrDefault(c => c.ID == _current.ID);
-                    if (now != null && now.Last == _current.Last && now.Msgs?.Count == _current.Msgs?.Count && poll)
-                    {
-                        MarkViewed(now);
-                        _current = now;
-                        PeerSpark.Content = now;
-                    }
-                    else SetCurrent(now);
+                    if (ReferenceEquals(now, _current)) MarkViewed(_current);
+                    else SetCurrent(now, preservePosition: true);
                 }
                 FilterInbox();
                 if (!_playbackActive) _poll.Start();
@@ -307,7 +328,7 @@ public sealed partial class MessagesView : UserControl
         SetCurrent(null);
         _drafts.Clear();
         _attachments.Clear();
-        Chats.ItemsSource = null;
+        _rows.Clear();
     }
 
     private void ApplyFilter(IEnumerable<Notice> added)
@@ -365,13 +386,13 @@ public sealed partial class MessagesView : UserControl
 
     private void FilterInbox()
     {
-        foreach (var chat in _inbox) UpdateSparkBadge(chat);
         var q = Search.Text.Trim();
         var visible = _inbox.Where(c => q == "" || c.Contains(q))
             .OrderByDescending(c => c.Pinned).ThenByDescending(c => c.PinnedAt)
             .ThenByDescending(c => c.Last).ToArray();
-        Chats.ItemsSource = visible;
-        Chats.SelectedItem = _current;
+        _rows.Apply(visible);
+        var selected = _current != null && _rows.Contains(_current) ? _current : null;
+        if (Chats.SelectedItem != selected) Chats.SelectedItem = selected;
         NoChats.Visibility = Show(visible.Length == 0);
         NoChats.Text = q != "" ? "没有匹配的会话" : "暂无私信";
         int unread = _inbox.Sum(c => c.Unread);
@@ -415,8 +436,11 @@ public sealed partial class MessagesView : UserControl
         Thread.ItemsSource = messages;
     }
 
-    private void SetCurrent(Conversation? chat)
+    private void SetCurrent(Conversation? chat, bool preservePosition = false)
     {
+        bool updating = preservePosition && chat != null && chat.ID == _current?.ID;
+        double? offset = updating && MainWindow.FindScrollViewer(Thread) is { } scroll &&
+            scroll.ScrollableHeight - scroll.VerticalOffset > 36 ? scroll.VerticalOffset : null;
         if (_current is { } old)
         {
             if (Draft.Text.Length > 0) _drafts[old.ID] = Draft.Text;
@@ -432,8 +456,11 @@ public sealed partial class MessagesView : UserControl
             foreach (var message in messages)
                 message.Portrait = message.Mine ? _me : chat.Group ? message.Sender : chat.Peer;
         BindThread(chat?.Msgs);
-        Draft.Text = chat == null ? "" : _drafts.GetValueOrDefault(chat.ID, "");
-        Draft.SelectionStart = Draft.Text.Length;
+        if (!updating)
+        {
+            Draft.Text = chat == null ? "" : _drafts.GetValueOrDefault(chat.ID, "");
+            Draft.SelectionStart = Draft.Text.Length;
+        }
         UpdateAttachment();
         LayoutInbox();
         if (chat == null) return;
@@ -448,6 +475,11 @@ public sealed partial class MessagesView : UserControl
             // The first selection makes the pane visible. Realize the viewport before
             // asking the virtualized list to measure its last (possibly very tall) row.
             Thread.UpdateLayout();
+            if (offset is double y && MainWindow.FindScrollViewer(Thread) is { } prior)
+            {
+                prior.ChangeView(null, Math.Min(y, prior.ScrollableHeight), null, true);
+                return;
+            }
             Thread.ScrollIntoView(last, ScrollIntoViewAlignment.Leading);
             Thread.UpdateLayout();
             if (MainWindow.FindScrollViewer(Thread) is { } viewer)
@@ -455,12 +487,23 @@ public sealed partial class MessagesView : UserControl
         });
     }
 
-    private void SelectChat(object sender, ItemClickEventArgs e)
+    private void SelectChat(object sender, ItemClickEventArgs e) => SelectVisibleChat(e?.ClickedItem);
+
+    private Conversation? FindVisibleChat(object? item)
     {
-        var target = (Conversation)e.ClickedItem;
+        if (_lifetime == null || _notifications || !_signedIn || _profile != Api.Profile ||
+            item is not Conversation { ID.Length: > 0 } row) return null;
+        var target = _rows.FirstOrDefault(c => c.ID == row.ID);
+        return target != null && target.Peer.ID == row.Peer.ID && target.Group == row.Group ? target : null;
+    }
+
+    private void SelectVisibleChat(object? item)
+    {
+        // A recycled row can disappear or be replaced while the pointer is down.
+        if (FindVisibleChat(item) is not { } target || ReferenceEquals(target, _current)) return;
         bool changed = target.Unread != 0;
         SetCurrent(target);
-        if (changed) FilterInbox();
+        if (changed) ChatCount?.Invoke(_inbox.Sum(c => c.Unread));
     }
 
     private void BackClick(object sender, RoutedEventArgs e) { SetCurrent(null); Chats.SelectedItem = null; }
@@ -480,19 +523,26 @@ public sealed partial class MessagesView : UserControl
     {
         if (person is { ID.Length: > 0 }) Navigate?.Invoke("user", person.ID);
     }
-    private void MessageRowSized(object sender, SizeChangedEventArgs e)
+    private void MessageRowSized(object sender, SizeChangedEventArgs e) =>
+        FitMessage((Grid)sender, ((Grid)sender).DataContext as ChatMessage);
+
+    private void MessageRowChanged(FrameworkElement sender, DataContextChangedEventArgs args) =>
+        FitMessage((Grid)sender, args.NewValue as ChatMessage);
+
+    private static void FitMessage(Grid row, ChatMessage? message)
     {
-        // One avatar (34) and the two 8px message gutters share the row.
-        if (sender is not Grid row) return;
-        var available = Math.Max(0, e.NewSize.Width - 50);
-        if (row.FindName("ShareCard") is Button card) card.Width = Math.Min(available, 300);
-        if (row.FindName("StickerButton") is Button sticker)
-            sticker.Width = sticker.Height = Math.Min(available, 220);
+        if (row.ActualWidth <= 0 || row.FindName("MessageBody") is not ContentPresenter body) return;
+        double available = Math.Max(0, row.ActualWidth - 50); // avatar and gutters
+        bool sticker = message is { HasSticker: true, Share.IsCard: false };
+        body.Width = sticker ? Math.Min(available, 220) :
+            message?.Share.IsCard == true ? Math.Min(available, 300) : double.NaN;
+        body.Height = sticker ? body.Width : double.NaN;
     }
 
     private void ChatContext(UIElement sender, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args)
     {
-        if (sender is not Grid { DataContext: Conversation chat } row) return;
+        if (sender is not Grid row || FindVisibleChat(row.DataContext) is not { } chat) return;
+        bool wasPinned = chat.Pinned;
         var menu = new MenuFlyout();
         var pin = new MenuFlyoutItem
         {
@@ -505,7 +555,7 @@ public sealed partial class MessagesView : UserControl
         {
             if (token.IsCancellationRequested || _pinning || !_signedIn || (_busy && _activePoll == null)) return;
             var target = _inbox.FirstOrDefault(c => c.ID == chat.ID);
-            if (target == null || target.Pinned != chat.Pinned) return;
+            if (target == null || target.Pinned != wasPinned || target.Peer.ID != chat.Peer.ID) return;
             bool on = !target.Pinned;
             _pinning = true;
             _activePoll?.Cancel();

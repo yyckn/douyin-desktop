@@ -114,14 +114,20 @@ public sealed partial class MessagesView
         menu.Items.Add(item);
     }
 
-    private void UpdateSparkBadge(Conversation chat)
+    private void UpdateSparkBadge(Conversation chat, string? today = null)
     {
-        var today = ChatSpark.ChinaDay(DateTimeOffset.UtcNow);
+        today ??= ChatSpark.ChinaDay(DateTimeOffset.UtcNow);
         bool pending = false;
         if (chat.Spark?.Day != today)
         {
-            var key = SparkRules.Key(_owner,chat);
-            try { pending = key != "" && _sparkRules.Get(key).Enabled; }
+            try
+            {
+                if (_sparkRules.HasEnabled)
+                {
+                    var key = SparkRules.Key(_owner,chat);
+                    pending = key != "" && _sparkRules.Get(key).Enabled;
+                }
+            }
             catch (Exception ex) { DiagnosticsLog.Log($"spark.badge result={DiagnosticsLog.Outcome(ex)}"); }
         }
         chat.UpdateSparkBadge(today,pending);
@@ -235,15 +241,11 @@ public sealed partial class MessagesView
                 if (current == null || !ReferenceEquals(current, chat)) continue;
                 sent.Mine = true;
                 if (sent.Time == default) sent.Time = DateTimeOffset.UtcNow;
-                (current.Msgs ??= []).Add(sent);
+                var next = current.Append(sent);
+                _inbox[_inbox.IndexOf(current)] = next;
+                UpdateSparkBadge(next);
                 if (_lifetime == null || _notifications) continue;
-                if (_current == current)
-                {
-                    sent.Portrait = _me;
-                    Thread.ItemsSource = null;
-                    BindThread(current.Msgs);
-                    Thread.ScrollIntoView(sent);
-                }
+                if (_current == current) SetCurrent(next, preservePosition: true);
                 FilterInbox();
             }
         }

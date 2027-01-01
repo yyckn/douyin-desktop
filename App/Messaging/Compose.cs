@@ -194,17 +194,16 @@ public sealed partial class MessagesView
             if (file == null) _drafts.Remove(id);
             else _attachments.Remove(id);
             var current = _inbox.FirstOrDefault(c => c.ID == id) ?? chat;
-            (current.Msgs ??= []).Add(sent);
+            _inbox.Remove(current);
+            current = current.Append(sent);
+            UpdateSparkBadge(current);
             // Acknowledged here, but the next inbox poll may not yet contain it.
             try { _sparkRules.RememberOutgoing(SparkRules.Key(_owner,current), ChatSpark.ChinaDay(sent.Time)); }
             catch (Exception ex) { DiagnosticsLog.Log($"spark.remember result={DiagnosticsLog.Outcome(ex)}"); }
-            _inbox.Remove(current);
             _inbox.Insert(0, current);
             if (_current?.ID == id)
             {
                 if (file == null) Draft.Text = "";
-                // Force a ListView refresh when reusing the same inbox snapshot.
-                Thread.ItemsSource = null;
                 SetCurrent(current);
             }
             FilterInbox();
