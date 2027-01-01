@@ -1,0 +1,102 @@
+package main
+
+import (
+	"douyin/internal/dy"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Test copy only: replace the dispatch boundary, not the JSON transport, process,
+// view models, XAML or controls. No calls to a real account or public service.
+func fixture(method string, a args) (any, error) {
+	type row map[string]any
+	at := time.Date(2026, 11, 18, 19, 30, 0, 0, time.FixedZone("CST", 8*3600))
+	personal := row{"ID": "demo", "Name": "示例账号", "Handle": "perf-demo", "Works": 24, "Followers": 9256, "Liked": 81500, "Following": 7, "Signature": "记录城市和山野的光。"}
+	names := []string{"林一", "周南", "李小溪", "许安", "阿桐", "方晓", "青柠", "林舟", "叶知秋", "苏岚"}
+	titles := []string{"雪线上的日落", "山间的第一班车", "落日穿过街角", "在春天徒步", "蓝调时刻", "和朋友一起出发", "海边日常", "旧书店的午后", "晨雾里的松林", "街头摄影练习"}
+	texts := []string{"你分享的那段视频我看完了，最后一幕很喜欢。", "下周有空一起去拍照吗？", "可以啊，你想去哪里？", "上次提过的那座山，听说下雪了。", "好，我来查一下路线。", "周六早上出发吧。", "车票订好了！", "好，到时见。"}
+	switch method {
+	case "signedin":
+		return true, nil
+	case "self", "profile":
+		return personal, nil
+	case "tabs":
+		return []row{{"ID": 0, "Name": "全部"}, {"ID": 1, "Name": "摄影"}, {"ID": 2, "Name": "旅行"}}, nil
+	case "chats":
+		var rows []row
+		for i := 0; i < 120; i++ {
+			name := names[i%10]
+			if i >= 10 {
+				name += fmt.Sprint(i)
+			}
+			var msgs []row
+			for j := 0; j < 24; j++ {
+				msgs = append(msgs, row{"Mine": j%3 == 2, "Text": texts[(j+i)%8], "Time": at.Add(time.Duration(j/4*90+j-i*150) * time.Second)})
+			}
+			rows = append(rows, row{"ID": fmt.Sprintf("thread%d", i), "Peer": row{"ID": fmt.Sprint(i + 1), "Name": name}, "Msgs": msgs, "Pinned": i < 2})
+		}
+		return rows, nil
+	case "noticesread", "notices":
+		var rows []row
+		if a.Page == 0 {
+			for i := 0; i < 24; i++ {
+				rows = append(rows, row{"ID": fmt.Sprint(i), "Kind": 1, "Action": "评论了你的作品", "User": row{"Name": names[i%10]}, "Text": texts[i%8], "Time": at.Add(-time.Duration(i) * time.Hour), "VideoID": fmt.Sprint(i + 1)})
+			}
+		}
+		return rows, nil
+	case "unread":
+		return 0, nil
+	case "feed":
+		exe, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		clip := filepath.Join(filepath.Dir(exe), "test.mp4")
+		link := url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(clip)}
+		var rows []row
+		for i := 0; i < 6; i++ {
+			rows = append(rows, row{"ID": fmt.Sprintf("local%d", i+6*a.Page), "Desc": titles[i], "Author": names[i], "Duration": int64(8 * time.Second), "PlayURL": link.String(), "Local": true, "Created": at})
+		}
+		return rows, nil
+	case "picks", "myposts", "search", "followfeed", "friendfeed":
+		var rows []row
+		if a.Page == 0 {
+			for i := 0; i < 36; i++ {
+				rows = append(rows, row{"ID": fmt.Sprint(1024 + i), "Desc": titles[i%10], "Author": names[i%10], "Likes": i*1253 + 618, "Duration": int64(100038000000), "Created": at.Add(-time.Duration(i) * time.Hour)})
+			}
+		}
+		return rows, nil
+	case "searchusers":
+		var rows []row
+		for i := 0; i < 24; i++ {
+			rows = append(rows, row{"ID": fmt.Sprint(i + 1), "Name": names[i%10], "Followers": i*621 + 54, "Works": 25 + i})
+		}
+		return rows, nil
+	case "perftyped":
+		rows := make([]conversation, 120)
+		for i := range rows {
+			r := &rows[i]
+			r.ID = fmt.Sprintf("thread%d", i)
+			r.Peer = dy.User{ID: fmt.Sprint(i + 1), Name: names[i%10]}
+			r.Msgs = make([]dy.Message, 24)
+			for j := range r.Msgs {
+				r.Msgs[j] = dy.Message{Mine: j%3 == 2, Text: texts[(j+i)%8], Time: at.Add(time.Duration(j) * time.Second)}
+			}
+		}
+		return rows, nil
+	case "hotsearch":
+		return []row{{"Word": "春天"}, {"Word": "摄影"}}, nil
+	case "perferror":
+		return nil, fmt.Errorf("fixture failed")
+	case "perfdelay":
+		time.Sleep(120 * time.Millisecond)
+		return true, nil
+	case "perfjson":
+		return json.RawMessage("[1,2,3]"), nil
+	}
+	return nil, nil
+}
