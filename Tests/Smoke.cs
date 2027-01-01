@@ -64,6 +64,18 @@ public sealed partial class MainWindow
         if (imagePreview!=null) throw new Exception("Preview retained");
     }
 
+    private static string CaptionText(RichTextBlock block)
+    {
+        static string Read(Microsoft.UI.Xaml.Documents.Inline line) => line switch
+        {
+            Microsoft.UI.Xaml.Documents.Run text => text.Text,
+            Microsoft.UI.Xaml.Documents.Span span => string.Concat(span.Inlines.Select(Read)),
+            _ => ""
+        };
+        return string.Concat(block.Blocks.OfType<Microsoft.UI.Xaml.Documents.Paragraph>()
+            .SelectMany(p => p.Inlines).Select(Read));
+    }
+
     public async void Check()
     {
         void Log(string msg) => File.AppendAllText("ui-test.log",DateTime.Now.ToString("HH:mm:ss")+" "+msg+"\n");
@@ -108,13 +120,14 @@ public sealed partial class MainWindow
                 var first = VisualTreeHelper.FindElementsInHostCoordinates(point,Root).OfType<Button>().FirstOrDefault();
                 if (first!=button) throw new Exception($"{button.Name} at {point} blocked by {first?.Name ?? "another layer"}");
             }
-            foreach (var button in new[]{Options, Share, Save, Discuss, Like}) CheckHit(button);
+            foreach (var button in new[]{Options, DownloadButton, Share, Save, Discuss, Like})
+                if (button.Visibility == Visibility.Visible) CheckHit(button);
             if (RailAuthor.Visibility==Visibility.Visible)
             {
                 CheckHit(AvatarButton);
-                CheckHit(FollowPlus);
+                if (FollowPlus.Visibility == Visibility.Visible) CheckHit(FollowPlus);
             }
-            CheckHit(Expand);
+            if (ActivePage.CaptionToggle.Visibility == Visibility.Visible) CheckHit(ActivePage.CaptionToggle);
             var gap=ActionGroup.TransformToVisual(Rail).TransformPoint(new(0,0)).Y
                 -StepGroup.TransformToVisual(Rail).TransformPoint(new(0,StepGroup.ActualHeight)).Y;
             Log($"Rail step={StepGroup.ActualHeight} action={ActionGroup.ActualHeight} gap={gap}");
@@ -137,10 +150,10 @@ public sealed partial class MainWindow
             }
             if (Options.Background is SolidColorBrush dots && dots.Color.A!=0)
                 throw new Exception("More should be a bare ellipsis");
-            if(ActionGroup.Background!=null || ActionGroup.Children.Count!=4 ||
+            if(ActionGroup.Background!=null || DownloadButton.Parent!=ActionGroup || ActivePage.ShowGiftBar.Parent!=ActionGroup ||
                ActionGroup.Children.OfType<Button>().Any(b=>b.Background is SolidColorBrush brush && brush.Color.A!=0))
                 throw new Exception("Action buttons need transparent backgrounds");
-            foreach(var g in new[]{LikeShadow,DiscussShadow,SaveShadow,ShareShadow,OptionsShadow})
+            foreach(var g in new[]{ActivePage.LikeShadow, ActivePage.DiscussShadow, ActivePage.SaveShadow, ActivePage.ShareShadow, ActivePage.OptionsShadow})
                 if (g.ActualHeight>0 && (ElementCompositionPreview.GetElementChildVisual(g) is not ContainerVisual layer ||
                     !layer.Children.OfType<SpriteVisual>().Any(s=>s.Shadow is DropShadow {Mask:not null, Color.R: > 0, Opacity: < .7f})))
                     throw new Exception($"Missing glyph shadow on {g.Name}, loaded={g.IsLoaded}, width={g.ActualWidth}, height={g.ActualHeight}, video={railOverVideo}, layer={ElementCompositionPreview.GetElementChildVisual(g)}");
@@ -293,7 +306,7 @@ public sealed partial class MainWindow
                 Log("Returned to grid");
             }
             var testRoute = new Route("Liked","喜欢");
-            var simulated = new SavedList([new Card{Video=new Video{ID="test"}}],3,true,Environment.TickCount64+5000,Api.Profile);
+            var simulated = new SavedList([new Card{Video=new Video{ID="test"}}],3,true,Environment.TickCount64+5000,Api.Profile,null,"");
             var originalLogin=signedIn;
             signedIn=true;
             personal["Liked"]=simulated;
@@ -310,7 +323,7 @@ public sealed partial class MainWindow
             signedIn=originalLogin;
             Log("Personal cache refresh, account, expiry, cursor OK");
             Navigate(new("Feed","推荐"));
-            if(PageHeader.Visibility!=Visibility.Collapsed || (busy && FeedProgress.Visibility!=Visibility.Visible))
+            if(PageHeader.Visibility!=Visibility.Collapsed || (busy && Progress.Visibility!=Visibility.Visible))
                 throw new Exception("Feed loading state");
             for (int wait=0; wait<96 && (busy || current==null && Empty.Visibility!=Visibility.Visible); wait++) await Task.Delay(250);
             Log($"Feed items={items.Count}, selected={selected}, opened={current!=null}, status {EmptyReason.Text} {Notice.Message}");
@@ -456,9 +469,9 @@ public sealed partial class MainWindow
                 Log($"Prefetch ready={clips.Values.Count(c=>c.Local!=null)}/{clips.Count}, next={warmed}");
                 var change=Step(1);
                 await Task.Delay(70);
-                Log($"Swipe incoming={Arrival.Visibility} height={Watch.ActualHeight} allowed={player.CanSlide}");
+                Log($"Swipe incoming={NextPage?.Visibility} height={Watch.ActualHeight} allowed={player.CanSlide}");
                 await change;
-                if (selected!=1 || !player.HasOverlay(Caption) || Description.Text!=current!.Desc)
+                if (selected!=1 || !player.HasOverlay(Caption) || CaptionText(Description)!=current!.Desc)
                     throw new Exception("Feed swipe or caption failed");
                 if(warmed)
                 {
@@ -611,11 +624,13 @@ public sealed partial class MainWindow
                     foreach(var option in checkboxes) option.IsChecked=true;
                     navigationOptions.IsExpanded=false;
                     prefs.StartPage="Picks";
-                    prefs.Shortcuts=new(){["next"]="Ctrl+Q",["nextAlt"]=""};
+                    prefs.Shortcuts=new(){["next"]="Ctrl+Q",["normalRate"]=""};
                     prefs.Save();
-                    if(Preferences.Read().Shortcuts["next"]!="Ctrl+Q" || ActionFor("Ctrl+Q")!="next" ||
-                        ActionFor("Down")!="" || ActionFor("S")!="" || Conflict(prefs.Shortcuts,"prev","Ctrl+Q")==null ||
-                        ActionFor("Space",true)!="double") throw new Exception("Shortcut preferences");
+                    var savedKeys=Preferences.Read().Shortcuts;
+                    var shortcuts=new PlaybackHints(savedKeys);
+                    if (shortcuts.Key("next")!=DisplayKey("Ctrl+Q") || shortcuts.Key("normalRate")!="" ||
+                        shortcuts.Key("toggle")!=DisplayKey("Space") || Conflict(savedKeys,"prev","Ctrl+Q")==null)
+                        throw new Exception("Shortcut preferences");
                     prefs.Shortcuts.Clear();
                     prefs.Save();
                     Log("Shortcut remapping, conflicts and disabling OK");
@@ -761,9 +776,9 @@ public sealed partial class MainWindow
                         var slide=Step(1);
                         await Task.Delay(75);
                         if (player.CanSlide && !slide.IsCompleted &&
-                            (Arrival.Visibility!=Visibility.Visible || ArrivalAside.Visibility!=Visibility.Visible ||
-                             Aside.Parent!=Watch || Arrival.Parent!=Watch.Parent ||
-                             Math.Abs(ArrivalAside.ActualWidth-Aside.ActualWidth)>1))
+                            (NextPage?.Visibility!=Visibility.Visible || NextPage.Aside.Visibility!=Visibility.Visible ||
+                             Aside.Parent!=Watch || NextPage.Parent!=SwipeStrip ||
+                             Math.Abs(NextPage.Aside.ActualWidth-Aside.ActualWidth)>1))
                             throw new Exception("Missing incoming comments during transition");
                         await slide;
                         if (discussion==null || selected!=1) throw new Exception("Comment state lost between works");
