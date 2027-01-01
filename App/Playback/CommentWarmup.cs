@@ -153,8 +153,8 @@ public sealed partial class MainWindow
             if(entry.Lifetime.IsCancellationRequested)return;
             DiagnosticsLog.Log($"warm.comments play={trace} rank={rank} rows={rows.Length} ms={Environment.TickCount64-start}");
             if(FindComments(entry.ID)!=entry)return;
-            if(NextPage.Item?.ID==entry.ID)ShowPreviewComments(NextPage);
-            if(PreviousPage.Item?.ID==entry.ID)ShowPreviewComments(PreviousPage);
+            if(NextPage?.Item?.ID==entry.ID)ShowPreviewComments(NextPage);
+            if(PreviousPage?.Item?.ID==entry.ID)ShowPreviewComments(PreviousPage);
             PrimeComments();
         }
         catch(OperationCanceledException) {}

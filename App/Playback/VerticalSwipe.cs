@@ -128,18 +128,39 @@ public sealed partial class MainWindow
         return true;
     }
 
+    // Create the two expensive XAML trees only for real neighbors. The first
+    // interaction may run before idle preparation; both paths use the same page.
+    private SwipePreview? PreviousPage, NextPage;
+
+    private SwipePreview SwipePage(int direction)
+    {
+        ref var slot = ref (direction > 0 ? ref NextPage : ref PreviousPage);
+        if (slot != null) return slot;
+        var page = new SwipePreview
+        {
+            Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false,
+            AllowFocusOnInteraction = false
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(page,
+            Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        SwipeStrip.Children.Add(page);
+        return slot = page;
+    }
+
     private void PrepareSwipePages()
     {
         int step = player!.Reverse ? -1 : 1;
-        Prepare(PreviousPage, selected - step, -1);
-        Prepare(NextPage, selected + step, 1);
+        Prepare(selected - step, -1);
+        Prepare(selected + step, 1);
 
-        void Prepare(SwipePreview preview, int index, int direction)
+        void Prepare(int index, int direction)
         {
             var item = (uint)index < PlaybackCount ? VideoAt(index) : null;
-            if (item == preview.Item) return;
-            if (item == null) preview.Clear();
-            else PrepareSwipePage(preview, item, direction, direction);
+            var page = direction > 0 ? NextPage : PreviousPage;
+            if (item == page?.Item) return;
+            if (item == null) page?.Clear();
+            else PrepareSwipePage(SwipePage(direction), item, direction, direction);
         }
     }
 
@@ -232,7 +253,7 @@ public sealed partial class MainWindow
         // picture, controls and discussion without a measure pass on pointer moves.
         double height = Watch.ActualHeight;
         var target = offset < 0 ? NextPage : PreviousPage;
-        swipeOffset = (float)(target.Item == null
+        swipeOffset = (float)(target?.Item == null
             ? Math.Clamp(offset * .18, -56, 56)
             : Math.Clamp(offset, -height, height));
         swipeVisual.Properties.InsertVector3("Translation", new(0, swipeOffset, 0));
@@ -257,8 +278,8 @@ public sealed partial class MainWindow
         swipeVisual = null;
         swipeOffset = 0;
         if (player != null) player.SwipeActive = false;
-        PreviousPage.Clear();
-        NextPage.Clear();
+        PreviousPage?.Clear();
+        NextPage?.Clear();
     }
 
     private async Task<BitmapImage?> SlideTo(Video next, int direction, int motion, CancellationToken token)
@@ -268,7 +289,7 @@ public sealed partial class MainWindow
         if (Watch.ActualHeight < 1 || swipeVisual == null && !player!.CanSlide)
             return player!.NeighborCover(next, direction);
         if (swipeVisual == null) StartStrip();
-        var preview = direction > 0 ? NextPage : PreviousPage;
+        var preview = SwipePage(direction);
         if (preview.Item != next) PrepareSwipePage(preview, next, direction, motion);
         var cover = preview.Poster;
         await SettleSwipe(-Math.Sign(motion) * (float)Watch.ActualHeight, token);

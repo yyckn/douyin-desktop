@@ -42,8 +42,8 @@ internal static class Presentation
 
 public sealed class Person
 {
-    public string ID { get; set; } = "";
-    public string Name { get; set; } = "";
+    public string ID { get; init; } = "";
+    public string Name { get; init; } = "";
     public string Avatar { get; init; } = "";
     public string Label => string.IsNullOrWhiteSpace(Name) ? "抖音用户" : Name;
     private BitmapImage? _photo;
@@ -153,15 +153,15 @@ public sealed class Conversation : System.ComponentModel.INotifyPropertyChanged
 
 public sealed class SharedWork
 {
-    public string ID { get; set; } = "";
-    public string Title { get; set; } = "";
-    public string Cover { get; set; } = "";
-    public bool Album { get; set; }
-    public string Comment { get; set; } = "";
-    public string Commenter { get; set; } = "";
-    public string Unavailable { get; set; } = "";
-    public string Location { get; set; } = "";
-    public bool Shopping { get; set; }
+    public string ID { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string Cover { get; init; } = "";
+    public bool Album { get; init; }
+    public string Comment { get; init; } = "";
+    public string Commenter { get; init; } = "";
+    public string Unavailable { get; init; } = "";
+    public string Location { get; init; } = "";
+    public bool Shopping { get; init; }
     public bool IsCard => ID != "" || Unavailable != "";
     public bool CanPlay => ID != "" && Unavailable == "";
     public string Glyph => CanPlay ? "\uE768" : "\uE711";
@@ -189,9 +189,13 @@ public sealed class ChatMessage : System.ComponentModel.INotifyPropertyChanged
     public bool Mine { get; set; }
     public bool Tip { get; set; }
     public string Text { get; set; } = "";
-    public Person Sender { get; set; } = new();
+    // Most messages have neither a group sender nor a share. Keep immutable
+    // defaults rather than two empty DTOs for every line of every chat.
+    static readonly Person NoSender = new();
+    static readonly SharedWork NoShare = new();
+    public Person Sender { get; init => field = value ?? NoSender; } = NoSender;
     public DateTimeOffset Time { get; set; }
-    public SharedWork Share { get; set; } = new();
+    public SharedWork Share { get; init => field = value ?? NoShare; } = NoShare;
     public ChatPicture? Picture { get; set; }
     public ChatSticker? Sticker { get; set; }
 

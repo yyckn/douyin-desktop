@@ -207,13 +207,14 @@ type Chat struct {
 // "对方回复或关注你之前，只能发送一条文字消息". Text is what the inbox's list
 // shows of it, a share's too.
 type Message struct {
-	Mine, Tip bool
-	Sender    User // in a group chat, who sent one not the user's
-	Text      string
-	Share     Share // what it shares, its ID "" for none
-	Sticker   *Sticker
-	Picture   *DMPicture
-	Time      time.Time
+	Mine    bool `json:",omitempty"`
+	Tip     bool `json:",omitempty"`
+	Sender  User `json:",omitzero"` // Only group messages normally have a sender.
+	Text    string
+	Share   Share      `json:",omitzero"`
+	Sticker *Sticker   `json:",omitempty"`
+	Picture *DMPicture `json:",omitempty"`
+	Time    time.Time
 }
 
 // Sticker is a standalone DM emoji with the preview addresses supplied by Douyin.

@@ -28,6 +28,41 @@ func (p *mediaProxy) prefetch(ctx context.Context, address string) (string, erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
+
+	// A swipe back and a speculative preload can request the same URL.
+	// Share only identical unexpired prefixes. A cancelled owner releases its
+	// waiters; each retry still has its own deadline and cancellation signal.
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		p.mu.Lock()
+		if hit := p.prefixes[address]; hit != nil && time.Now().Before(hit.expires) {
+			p.mu.Unlock()
+			return local, nil
+		}
+		if pending := p.prefetching[address]; pending != nil {
+			p.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-pending:
+				continue
+			}
+		}
+		if p.prefetching == nil {
+			p.prefetching = make(map[string]chan struct{})
+		}
+		p.prefetching[address] = make(chan struct{})
+		p.mu.Unlock()
+		break
+	}
+	defer func() {
+		p.mu.Lock()
+		close(p.prefetching[address])
+		delete(p.prefetching, address)
+		p.mu.Unlock()
+	}()
 	resp, err := p.videoRange(ctx, address, 0, prefixBytes-1, "")
 	if err != nil {
 		return "", err

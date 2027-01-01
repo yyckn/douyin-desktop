@@ -79,7 +79,6 @@ public partial class App : Application
         }
         owner = MemoryMappedFile.CreateNew(name + ".Owner", sizeof(int));
         using (var writer = owner.CreateViewAccessor()) writer.Write(0, Environment.ProcessId);
-        MainWindow.SetFontResource(Preferences.Read().UiFont);
         Main = new MainWindow();
         Main.RegisterDownloads();
         var dispatcher = Main.DispatcherQueue;

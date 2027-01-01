@@ -492,7 +492,7 @@ public sealed partial class MessagesView : UserControl
     private Conversation? FindVisibleChat(object? item)
     {
         if (_lifetime == null || _notifications || !_signedIn || _profile != Api.Profile ||
-            item is not Conversation { ID.Length: > 0 } row) return null;
+            item is not Conversation { ID.Length: > 0, Peer: not null } row) return null;
         var target = _rows.FirstOrDefault(c => c.ID == row.ID);
         return target != null && target.Peer.ID == row.Peer.ID && target.Group == row.Group ? target : null;
     }

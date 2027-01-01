@@ -111,7 +111,7 @@ public sealed partial class MainWindow
         {
             capture=id;
             editingKeys=id!=null;
-            note.Text=id==null ? "点击按键后，按下新的键或组合键。" : "请按下新快捷键，可搭配 Ctrl、Alt 或 Shift。";
+            note.Text=id==null ? "点击按键，再输入新的快捷键。" : "请按下新快捷键，可搭配 Ctrl、Alt 或 Shift。";
             foreach(var b in ShortcutBindings)
                 buttons[b.Id].Content=id==b.Id ? "请按键…" : DisplayKey(KeyOf(b));
         }
@@ -137,7 +137,7 @@ public sealed partial class MainWindow
 
         foreach (var b in ShortcutBindings)
         {
-            var row=new Grid{ColumnSpacing=12,Padding=new(16,12,16,12),MinHeight=64};
+            var row=new Grid{ColumnSpacing=12,Padding=new(16,10,16,10),MinHeight=60};
             row.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
             row.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
             row.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
@@ -151,9 +151,7 @@ public sealed partial class MainWindow
             Grid.SetColumn(toggle,2);
             row.Children.Add(button);
             row.Children.Add(toggle);
-            rows.Children.Add(new Border{Child=row,CornerRadius=new(6),BorderThickness=new(1),
-                BorderBrush=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
-                Background=(Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"]});
+            rows.Children.Add(SettingsCard(row));
             if (b.Id=="faster") AddSpeedStep();
             button.Click+=(_,_)=>SelectKey(capture==b.Id ? null : b.Id);
             toggle.Toggled+=(_,_)=>{

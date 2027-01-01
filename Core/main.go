@@ -79,13 +79,11 @@ func newServer(c *dy.Client, out io.Writer) *server {
 }
 
 func (s *server) send(v any) {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return
-	}
+	// Encode directly to the pipe, including the newline. Marshal plus append
+	// used to duplicate every large response before taking the writer lock.
 	s.outputMu.Lock()
 	defer s.outputMu.Unlock()
-	_, _ = s.out.Write(append(b, '\n'))
+	_ = json.NewEncoder(s.out).Encode(v)
 }
 
 func (s *server) serve(in io.Reader) {

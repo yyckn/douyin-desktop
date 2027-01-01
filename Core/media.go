@@ -17,13 +17,14 @@ import (
 // Only an opaque, random path can address a registered media file.
 // No RPC, credentials or user-chosen destination addresses are served over HTTP.
 type mediaProxy struct {
-	mu       sync.RWMutex
-	host     string
-	routes   map[string]string
-	order    []string
-	client   *http.Client
-	prefixes map[string]*videoPrefix
-	buffers  map[string]*vodBuffer
+	mu          sync.RWMutex
+	host        string
+	routes      map[string]string
+	order       []string
+	client      *http.Client
+	prefixes    map[string]*videoPrefix
+	prefetching map[string]chan struct{}
+	buffers     map[string]*vodBuffer
 }
 
 func allowedMedia(u *url.URL) bool {

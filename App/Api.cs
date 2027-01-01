@@ -38,39 +38,53 @@ internal static class Api
             try { worker.StandardInput.Close(); } catch (IOException) { }
         }
     }
-    private static Process Start()
+    // Caller holds Gate so the worker cannot change between Start and registration.
+    private static Process StartLocked()
     {
-        lock (Gate)
+        if (closed) throw new OperationCanceledException();
+        if (process is { HasExited: false }) return process;
+        // The process may have exited before its reader noticed EOF. Do not
+        // strand old waiters when replacing it with a new process.
+        if (process != null)
         {
-            if (closed) throw new OperationCanceledException();
-            if (process is { HasExited: false }) return process;
-            var path = Path.Combine(AppContext.BaseDirectory, "core.exe");
-            if (!File.Exists(path)) throw new ApiException("找不到抖音服务，请运行 build.ps1 重新构建。");
-            var start = new ProcessStartInfo(path)
-            {
-                UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8
-            };
-            start.Environment["MYDOUYIN_PROFILE"] = Profile;
-            start.Environment["MYDOUYIN_DIAGNOSTICS"]="1";
-            var p = Process.Start(start) ?? throw new ApiException("无法启动抖音服务");
-            p.ErrorDataReceived += (_,e) => DiagnosticsLog.Worker(e.Data);
-            p.BeginErrorReadLine();
-            DiagnosticsLog.Log($"core.start version={typeof(App).Assembly.GetName().Version} os={Environment.OSVersion.Version}");
-            process = p;
-            _ = Task.Run(() => Read(p));
-            return p;
+            process = null;
+            FailPending();
         }
+        var path = Path.Combine(AppContext.BaseDirectory, "core.exe");
+        if (!File.Exists(path)) throw new ApiException("找不到抖音服务，请运行 build.ps1 重新构建。");
+        var start = new ProcessStartInfo(path)
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8
+        };
+        start.Environment["MYDOUYIN_PROFILE"] = Profile;
+        start.Environment["MYDOUYIN_DIAGNOSTICS"]="1";
+        var p = Process.Start(start) ?? throw new ApiException("无法启动抖音服务");
+        p.ErrorDataReceived += (_,e) => DiagnosticsLog.Worker(e.Data);
+        p.BeginErrorReadLine();
+        DiagnosticsLog.Log($"core.start version={typeof(App).Assembly.GetName().Version} os={Environment.OSVersion.Version}");
+        process = p;
+        _ = Task.Run(() => Read(p));
+        return p;
+    }
+
+    private static void FailPending()
+    {
+        foreach (var id in Pending.Keys)
+            if (Pending.TryRemove(id, out var waiter))
+                waiter.TrySetException(new ApiException("抖音服务意外中断，请重试。"));
     }
 
     private static async Task Read(Process p)
     {
         try
         {
-            while (await p.StandardOutput.ReadLineAsync() is { } line)
+            // Go writes one UTF-8 JSON value per line. Stream top-level values
+            // directly: no large UTF-16 string or re-encoding on every snapshot.
+            await foreach (var msg in JsonSerializer.DeserializeAsyncEnumerable<JsonElement>(
+                p.StandardOutput.BaseStream, topLevelValues: true).ConfigureAwait(false))
             {
-                var msg = JsonSerializer.Deserialize<JsonElement>(line);
                 if (msg.TryGetProperty("callback", out var key))
                 {
                     _ = Reply(p, key.GetInt64(), msg.GetProperty("method").GetString()!, msg.GetProperty("args"));
@@ -102,8 +116,7 @@ internal static class Api
                 if (p == process)
                 {
                     process = null;
-                    foreach (var item in Pending)
-                        if (Pending.TryRemove(item.Key, out var t)) t.TrySetException(new ApiException("抖音服务意外中断，请重试。"));
+                    FailPending();
                 }
             }
             p.Dispose();
@@ -143,10 +156,15 @@ internal static class Api
         long started=Environment.TickCount64;
         string label=$"req={id} play={playId} method={DiagnosticsLog.Name(method)}";
         string outcome="ok";
-        var p = Start();
-        DiagnosticsLog.Log($"api.begin {label}");
         var waiter = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Pending.TryAdd(id, waiter);
+        Process p;
+        // Register atomically with respect to account switches and worker exit.
+        lock (Gate)
+        {
+            p = StartLocked();
+            Pending.TryAdd(id, waiter);
+        }
+        DiagnosticsLog.Log($"api.begin {label}");
         try
         {
             await Write(p, new { id, method, args = args ?? new { } }).ConfigureAwait(false);

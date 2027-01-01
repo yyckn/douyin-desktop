@@ -299,6 +299,7 @@ public sealed partial class MainWindow : Window
     {
         if(!HistoryStore.Options.Contains(prefs.HistoryRetention))prefs.HistoryRetention="30天";
         useMpvAtStartup=prefs.UseMpv;
+        SetFontResource(prefs.UiFont);
         InitializeComponent();
         EnableCopy(ProfileBio);
         SettingsSelector.SelectedItem=InterfaceSection;
@@ -645,6 +646,7 @@ public sealed partial class MainWindow : Window
         inbox?.Stop();
         editingKeys=false;
         bool settingsTransition=page.Method=="Settings" && target.Method=="Settings" && page.Tab!=target.Tab;
+        if (page.Method == "Settings" && target.Method != "Settings") ReleaseSettings();
         if(target.Method!="History" || !PersonalQuery(target)) historySearchCards=[];
         else if(page.Method=="History" && page.Keyword=="") historySearchCards=items.ToArray();
         timeline=restore?.Timeline;

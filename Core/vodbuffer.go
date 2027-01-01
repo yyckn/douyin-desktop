@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -25,6 +26,11 @@ type vodBuffer struct {
 	meta    *videoPrefix
 	written atomic.Int64
 	done    chan struct{}
+
+	// A channel exists only while a reader is waiting for the next chunk.
+	// Closing it wakes all readers, including simultaneous decoder probes.
+	waitMu   sync.Mutex
+	progress chan struct{}
 }
 
 func (b *vodBuffer) close() {
@@ -174,6 +180,12 @@ func (b *vodBuffer) append(data []byte) bool {
 		return false
 	}
 	b.written.Add(int64(n))
+	b.waitMu.Lock()
+	if b.progress != nil {
+		close(b.progress)
+		b.progress = nil
+	}
+	b.waitMu.Unlock()
 	return true
 }
 
@@ -276,14 +288,29 @@ func (b *vodBuffer) fetch(p *mediaProxy, address string, full bool) bool {
 // A distant seek (including a tail metadata probe) must not wait for the
 // entire gap. Fall through to the existing Range reader for those requests.
 func (b *vodBuffer) read(ctx context.Context, offset int64, out []byte) (int, error) {
-	deadline := time.Now().Add(2 * time.Second)
+	var deadline *time.Timer
 	for {
 		available := b.written.Load() - offset
 		if available > 0 {
 			return b.file.ReadAt(out[:min(available, int64(len(out)))], offset)
 		}
-		if available < -(512<<10) || time.Now().After(deadline) {
+		if available < -(512 << 10) {
 			return 0, nil
+		}
+		b.waitMu.Lock()
+		// Recheck under the notification lock to avoid missing a write.
+		if b.written.Load() > offset {
+			b.waitMu.Unlock()
+			continue
+		}
+		if b.progress == nil {
+			b.progress = make(chan struct{})
+		}
+		progress := b.progress
+		b.waitMu.Unlock()
+		if deadline == nil {
+			deadline = time.NewTimer(2 * time.Second)
+			defer deadline.Stop()
 		}
 		select {
 		case <-ctx.Done():
@@ -294,7 +321,9 @@ func (b *vodBuffer) read(ctx context.Context, offset int64, out []byte) (int, er
 			if b.written.Load() <= offset {
 				return 0, nil
 			}
-		case <-time.After(12 * time.Millisecond):
+		case <-deadline.C:
+			return 0, nil
+		case <-progress:
 		}
 	}
 }

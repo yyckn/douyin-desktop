@@ -5,6 +5,16 @@
  <Grid x:Name="Root" Background="Transparent" Loaded="Ready" SizeChanged="Resize">
   <Grid.Resources>
    <local:CompactNavigationLabel x:Key="CompactNavigationLabel"/>
+   <Style x:Key="SettingsCard" TargetType="Border">
+    <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+    <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+   </Style>
+   <Style x:Key="SettingsHint" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+    <Setter Property="TextWrapping" Value="Wrap"/>
+    <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+   </Style>
    <ControlTemplate x:Key="StackedNavigationItem" TargetType="NavigationViewItem">
     <Grid x:Name="NVIRootGrid" Margin="4,2" MinHeight="58" CornerRadius="{ThemeResource ControlCornerRadius}"
           Background="{ThemeResource NavigationViewItemBackground}" Control.IsTemplateFocusTarget="True">
@@ -81,17 +91,17 @@
      <Grid CornerRadius="8" Background="{ThemeResource ControlFillColorSecondaryBrush}">
       <FontIcon Glyph="{x:Bind Glyph}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" FontSize="30"/>
       <local:PreviewCover Source="{x:Bind TilePoster}" AutomationProperties.AccessibilityView="Raw"/>
-      <Border VerticalAlignment="Bottom" HorizontalAlignment="Left" Padding="6,2" Margin="6" Background="#B0000000" CornerRadius="4" Visibility="{x:Bind LikesVisible}">
+      <Border VerticalAlignment="Bottom" HorizontalAlignment="Left" Padding="6,2" Margin="6" Background="#AF141414" CornerRadius="4" Visibility="{x:Bind LikesVisible}">
        <StackPanel Orientation="Horizontal" Spacing="4">
         <FontIcon Glyph="&#xEB52;" FontSize="12" Foreground="White"/>
         <TextBlock Text="{x:Bind LikesLabel}" FontSize="12" Foreground="White"/>
        </StackPanel>
       </Border>
-      <Border VerticalAlignment="Bottom" HorizontalAlignment="Right" Background="#AF141414" Padding="6,2" Margin="8" CornerRadius="4" Visibility="{x:Bind BadgeVisibility}">
+      <Border VerticalAlignment="Bottom" HorizontalAlignment="Right" Background="#AF141414" Padding="6,2" Margin="6" CornerRadius="4" Visibility="{x:Bind BadgeVisibility}">
        <TextBlock Text="{x:Bind Badge}" Foreground="White" FontSize="12"/>
       </Border>
      </Grid>
-     <Grid Grid.Row="1" ColumnDefinitions="Auto,*" RowDefinitions="42,20" ColumnSpacing="9">
+     <Grid Grid.Row="1" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="9" RowSpacing="3" VerticalAlignment="Top">
       <PersonPicture Width="32" Height="32" Margin="0,4,0,0" VerticalAlignment="Top" ProfilePicture="{x:Bind Portrait}" DisplayName="{x:Bind Subtitle}" Visibility="{x:Bind FaceVisibility}"/>
       <TextBlock Grid.Column="1" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2"><Run Text="{x:Bind Title}" FontWeight="SemiBold"/><Run Text="{x:Bind PublishDate}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></TextBlock>
       <TextBlock Grid.Column="1" Grid.Row="1" Text="{x:Bind Subtitle}" Style="{StaticResource Secondary}"/>
@@ -322,7 +332,7 @@
      <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" HorizontalContentAlignment="Stretch"
                    HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
       <Grid Padding="24,4,24,32">
-       <StackPanel x:Name="SettingsList" Spacing="4" MaxWidth="960" HorizontalAlignment="Stretch"/>
+       <Grid x:Name="SettingsPanels" MaxWidth="960" HorizontalAlignment="Stretch"/>
       </Grid>
      </ScrollViewer>
     </Grid>
@@ -330,8 +340,6 @@
      <Grid.Clip><RectangleGeometry x:Name="ViewportClip"/></Grid.Clip>
     <Grid x:Name="SwipeStrip">
      <local:SwipePreview x:Name="ActivePage"/>
-     <local:SwipePreview x:Name="PreviousPage" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" AllowFocusOnInteraction="False"/>
-     <local:SwipePreview x:Name="NextPage" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" AllowFocusOnInteraction="False"/>
     </Grid>
     </Grid>
     <ProgressBar x:Name="Progress" VerticalAlignment="Top" IsHitTestVisible="False"
