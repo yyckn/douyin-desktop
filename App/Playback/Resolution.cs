@@ -1,5 +1,7 @@
 namespace MyDouyin;
 
+internal enum HdrPolicy { Auto, ToneMap, PreferSdr }
+
 internal static class Resolution
 {
     internal static readonly string[] Choices = ["智能","最高","4K","2K","1080P","720P","540P"];
@@ -49,11 +51,29 @@ internal static class Resolution
         return live && ceiling>0 ? lowest : 0;
     }
 
-    internal static string Source(Video v,string preference)
+    // Sort ties only: never trade the requested resolution for a higher or
+    // lower resolution just to change the transfer function.
+    internal static Quality[] Tiers(Video video, HdrPolicy policy) =>
+        video.Qualities.Where(q=>!string.IsNullOrWhiteSpace(q.URL))
+            .OrderByDescending(q=>Rank(q.Name))
+            .ThenBy(q=>string.IsNullOrEmpty(q.DynamicRange) != (policy==HdrPolicy.PreferSdr))
+            .ToArray();
+
+    // 智能 keeps the service's selected resolution. Prefer a matching
+    // alternative only if there is one, without consuming another quality slot.
+    internal static Quality? SmartVariant(Video video, Quality[] tiers, HdrPolicy policy)
     {
-        if (preference=="智能" || v.Live!=null || v.Qualities.Length==0) return v.PlayURL;
-        var streams=v.Qualities.Where(q=>!string.IsNullOrWhiteSpace(q.URL)).ToArray();
-        int index=Resolve(preference, (string[])["智能", ..streams.Select(q=>q.Name)]);
-        return index==0 ? v.PlayURL : streams[index-1].URL;
+        if (tiers.Length==0) return null;
+        string? size=Automatic(video);
+        return tiers.FirstOrDefault(q=>q.Name==size &&
+            (policy==HdrPolicy.PreferSdr ? string.IsNullOrEmpty(q.DynamicRange) : !string.IsNullOrEmpty(q.DynamicRange)));
+    }
+
+    internal static string Source(Video v,string preference,HdrPolicy policy=HdrPolicy.Auto)
+    {
+        if (v.Live!=null || v.Qualities.Length==0) return v.PlayURL;
+        var tiers=Tiers(v,policy);
+        int index=Resolve(preference, (string[])["智能", ..tiers.Select(q=>q.Name)]);
+        return index==0 ? SmartVariant(v,tiers,policy)?.URL ?? v.PlayURL : tiers[index-1].URL;
     }
 }

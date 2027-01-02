@@ -38,6 +38,7 @@ if(!$Reuse){
         Copy-Item "$PSScriptRoot/Checks.cs","$PSScriptRoot/MediaChecks.cs","$PSScriptRoot/MoreChecks.cs","$PSScriptRoot/Frames.cs","$PSScriptRoot/ReplyQualityChecks.cs","$PSScriptRoot/RotationChecks.cs" "$Output/App"
     }
     Copy-Item "$PSScriptRoot/Fixture.go.txt" "$Output/Core/perf_fixture.go"
+    Copy-Item "$PSScriptRoot/HdrFixture.go.txt" "$Output/Core/perf_hdr_fixture.go"
     Patch Core/main.go 's.dispatch(ctx, m.Method, m.Args)' 'fixture(m.Method, m.Args)'
     Patch App/App.xaml.cs 'Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyDouyin.WinUI")' 'Path.GetFullPath("Sandbox")'
     Patch App/App.xaml.cs 'Main.Activate();' 'Main.Activate(); Main.AppWindow.Hide(); Main.RunMeasurements();'
@@ -70,6 +71,8 @@ if ($Hdr) {
     foreach ($clip in @(
         @('pq','3840x2160','colorprim=9:transfer=16:colormatrix=9:hdr10=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50):max-cll=1000,400'),
         @('hlg','720x1280','colorprim=9:transfer=18:colormatrix=9'),
+        @('hlg1080','1080x1920','colorprim=9:transfer=18:colormatrix=9'),
+        @('hlg4k','2160x3840','colorprim=9:transfer=18:colormatrix=9'),
         @('sdr10','1920x1080','colorprim=1:transfer=1:colormatrix=1')
     )) {
         $file="$Output/bin/test-$($clip[0]).mp4"
@@ -108,7 +111,8 @@ for($n=1;$n -le $Runs;$n++){
         $check = Get-Content "$folder/results.json" -Raw | ConvertFrom-Json
         if ($check.extraSuites -ne 8 -or $check.panelsRetained -ne 0 -or $check.workerRestart -ne 1 -or
             $check.messageBodies -ne 8 -or $check.messageScrollChecks -lt 12 -or
-            ($Hdr -and $check.qualityTracks -ne 5) -or
+            ($Hdr -and ($check.qualityTracks -ne 7 -or $check.hdrVariants -ne 1)) -or
+            ($Hdr -and !$WindowsEngine -and (Test-Path "$Output/bin/DouyinMpv.dll") -and $check.bufferedHdr -ne 4) -or
             ((Test-Path "$Output/bin/test.mp4") -and ($check.replyAccess -ne 3 -or $check.guestRestrictions -ne 5 -or $check.guestThreadRows -ne 8 -or
                 $check.pictureTurns -ne 8 -or $check.rotationRestored -ne 1 -or $check.rotationExpired -ne 1 -or $check.albumTurn -ne 1)) -or
             ((Test-Path "$Output/bin/test.mp4") -and $check.messagePlayback -ne 1)) {

@@ -58,6 +58,7 @@ internal sealed class MediaInfo
         {
             15 => Attribute(track, Primaries) == 9 ? "HDR10" : "HDR",
             16 => "HLG",
+            5 or 7 or 12 or 13 => "SDR",
             _ => null
         };
     }
@@ -125,20 +126,17 @@ internal sealed class MediaInfo
 
     internal Task ReadMpvAsync(nint engine) => WithMpvClient(engine, ReadMpv);
 
-    internal static async Task<string?> MpvRangeAsync(nint engine)
+    // Source properties are observed on the normal mpv event queue. A track
+    // may announce its transfer function and its primaries on different ticks.
+    internal static string? MpvRange(MpvBridge.Snapshot state) => state switch
     {
-        string? range = null;
-        await WithMpvClient(engine, client =>
-        {
-            var gamma = Property(client, "video-params/gamma");
-            if (gamma is not ("pq" or "hlg")) return;
-            if (int.TryParse(Property(client, "current-tracks/video/dolby-vision-profile"), out int profile) && profile > 0)
-                range = "杜比视界";
-            else if (gamma == "hlg") range = "HLG";
-            else range = Property(client, "video-params/primaries") == "bt.2020" ? "HDR10" : "HDR";
-        }).ConfigureAwait(false);
-        return range;
-    }
+        { DolbyProfile: >0, Transfer: 2 or 3 } => "Dolby Vision",
+        { Transfer: 3 } => "HLG",
+        { Transfer: 2, Bt2020: 1 } => "HDR10",
+        { Transfer: 2 } => "HDR",
+        { Transfer: 1 } => "SDR",
+        _ => null
+    };
 
     void ReadMpv(nint client)
     {

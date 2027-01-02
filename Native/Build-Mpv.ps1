@@ -35,7 +35,7 @@ try {
         ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
     @('LIBRARY libmpv-2.dll','EXPORTS') + $exports | Set-Content mpv.def -Encoding ascii
     Copy-Item "$PSScriptRoot\MpvBridge.cpp" . -Force
-    & $env:ComSpec /d /c ($setup + "lib /nologo /def:mpv.def /machine:$Arch /out:mpv.lib && cl /nologo /std:c++17 /EHsc /O2 /MT /LD /Iinclude MpvBridge.cpp mpv.lib d3d11.lib dxgi.lib /link /OUT:DouyinMpv.dll")
+    & $env:ComSpec /d /c ($setup + "lib /nologo /def:mpv.def /machine:$Arch /out:mpv.lib && cl /nologo /std:c++17 /EHsc /O2 /MT /LD /Iinclude MpvBridge.cpp mpv.lib d3d11.lib dxgi.lib user32.lib /link /OUT:DouyinMpv.dll")
     if ($LASTEXITCODE) { throw 'mpv bridge build failed' }
 } finally {
     Pop-Location

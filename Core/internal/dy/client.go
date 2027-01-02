@@ -271,10 +271,11 @@ const searchPromptHint = "大家都在搜"
 // with its sound. 1080P and below prefer H.264; 4K and 2K allow HEVC MP4
 // because Douyin often serves UHD gears only in H.265.
 type Quality struct {
-	Name       string
-	URL        string
-	Size       int64
-	BackupURLs []string
+	Name         string
+	URL          string
+	Size         int64
+	BackupURLs   []string
+	DynamicRange string `json:",omitempty"` // rendition hint only; the decoder is authoritative
 }
 
 // login holds the formatted cookie header and tokens extracted from cookies.dpapi.
@@ -1191,47 +1192,59 @@ func matchQualityClass(w, h int) (qualityClass, bool) {
 // of at least 540p; dash gears have no audio. 4K and 2K accept muxed H.265 mp4
 // when no H.264 gear exists for that resolution. The native player handles
 // missing decoders by selecting the next lower rendition.
-func playURL(top addr, gears []struct {
-	Name   string `json:"gear_name"`
-	H265   int    `json:"is_h265"`
-	Format string // "dash" for a picture without its sound
-	Addr   addr   `json:"play_addr"`
-}, hevc bool) (string, addr, []Quality) {
-	regular, hdr := make([]PlayGear, 0, len(gears)), make([]PlayGear, 0)
+func playURL(top addr, gears []PlayGear, hevc bool) (string, addr, []Quality) {
+	// Keep same-size SDR, HLG, PQ and Dolby streams distinct. Clients choose
+	// the desired variant; a resolution name is not a unique rendition key.
+	byRange := map[string][]PlayGear{}
 	for _, g := range gears {
-		label := strings.ToLower(g.Name)
-		if strings.Contains(label, "hdr") || strings.Contains(label, "hlg") || strings.Contains(label, "dolby") {
-			hdr = append(hdr, g)
-		} else {
-			regular = append(regular, g)
+		key := gearRange(g.Name)
+		byRange[key] = append(byRange[key], g)
+	}
+	if len(byRange[""]) == len(gears) {
+		return selectStreams(top, gears, hevc, false)
+	}
+	var u string
+	var best addr
+	bySize := map[string][]Quality{}
+	seen := map[string]bool{}
+	for _, key := range []string{"", "Dolby Vision", "HDR10", "HLG", "HDR"} {
+		if len(byRange[key]) == 0 {
+			continue
+		}
+		route, auto, tiers := selectStreams(top, byRange[key], hevc, key != "")
+		if u == "" {
+			u, best = route, auto
+		}
+		for _, q := range tiers {
+			if seen[q.URL] {
+				continue
+			}
+			seen[q.URL] = true
+			q.DynamicRange = key
+			bySize[q.Name] = append(bySize[q.Name], q)
 		}
 	}
-	if len(regular) == 0 {
-		return selectStreams(top, hdr, hevc)
-	}
-	u, best, qs := selectStreams(top, regular, hevc)
-	if len(hdr) == 0 {
-		return u, best, qs
-	}
-	// Keep HDR-only resolutions but prefer the service's SDR grade at equal size.
-	hu, hbest, hq := selectStreams(top, hdr, hevc)
-	byName := map[string]Quality{}
-	for _, q := range hq {
-		byName[q.Name] = q
-	}
-	for _, q := range qs {
-		byName[q.Name] = q
-	}
-	qs = nil
+	var qs []Quality
 	for _, cl := range qualityClasses {
-		if q, ok := byName[cl.name]; ok {
-			qs = append(qs, q)
-		}
-	}
-	if u == "" {
-		u, best = hu, hbest
+		qs = append(qs, bySize[cl.name]...)
 	}
 	return u, best, qs
+}
+
+func gearRange(name string) string {
+	label := strings.ToLower(name)
+	switch {
+	case strings.Contains(label, "dolby"), strings.Contains(label, "dovi"), strings.Contains(label, "dvhe"):
+		return "Dolby Vision"
+	case strings.Contains(label, "hlg"):
+		return "HLG"
+	case strings.Contains(label, "hdr10"), strings.Contains(label, "hdr_10"), strings.Contains(label, "_pq"):
+		return "HDR10"
+	case strings.Contains(label, "hdr"):
+		return "HDR"
+	default:
+		return ""
+	}
 }
 
 type videoGear struct {
@@ -1249,7 +1262,7 @@ type PlayGear = struct {
 	Addr   addr   `json:"play_addr"`
 }
 
-func selectStreams(top addr, gears []PlayGear, hevc bool) (u string, best addr, qs []Quality) {
+func selectStreams(top addr, gears []PlayGear, hevc, hdr bool) (u string, best addr, qs []Quality) {
 	find := func(a addr) string {
 		for _, u := range a.URLs {
 			if strings.Contains(u, "aweme/v1/play") {
@@ -1290,7 +1303,7 @@ func selectStreams(top addr, gears []PlayGear, hevc bool) (u string, best addr, 
 			if have, exists := h264ByClass[cl.name]; !exists || smaller(g.Addr, have) {
 				h264ByClass[cl.name] = g.Addr
 			}
-		} else if hevc && cl.allowH265 && strings.EqualFold(g.Format, "mp4") {
+		} else if hevc && (cl.allowH265 || hdr) && strings.EqualFold(g.Format, "mp4") {
 			if have, exists := h265ByClass[cl.name]; !exists || smaller(g.Addr, have) {
 				h265ByClass[cl.name] = g.Addr
 			}
@@ -1298,6 +1311,14 @@ func selectStreams(top addr, gears []PlayGear, hevc bool) (u string, best addr, 
 	}
 	if bestSize == 0 {
 		best = top
+		// Some HDR-only entries have a muxed HEVC track but no play_addr.
+		if hdr && find(best) == "" {
+			for _, cl := range qualityClasses {
+				if a, ok := h265ByClass[cl.name]; ok {
+					best = a
+				}
+			}
+		}
 	}
 	for _, cl := range qualityClasses {
 		if a, ok := h264ByClass[cl.name]; ok {
@@ -1581,14 +1602,22 @@ func videos(list []aweme) []Video {
 			if raw.ByteVC1 == 1 {
 				g.H265 = 1
 			}
-			for _, flag := range []json.RawMessage{raw.IsHDR, raw.HDRType, raw.HDRBit} {
+			// Do not translate numeric service flags to a specific transfer
+			// function. Bit depth alone (e.g. 10-bit SDR) is not an HDR flag.
+			for _, flag := range []json.RawMessage{raw.HDRType, raw.IsHDR} {
 				value := strings.ToLower(strings.Trim(string(flag), "\" "))
 				switch value {
 				case "", "0", "false", "null", "-1", "none", "sdr", "unknown":
 					continue
+				case "hlg", "hdr10", "hdr10+", "dolby", "dolby vision", "dovi", "pq":
+					g.Name += "_" + value
+				default:
+					g.Name += "_hdr"
 				}
-				g.Name += "_hdr"
 				break
+			}
+			if bit := strings.Trim(string(raw.HDRBit), "\" "); bit == "1" || bit == "true" {
+				g.Name += "_hdr"
 			}
 			gears = append(gears, g)
 		}

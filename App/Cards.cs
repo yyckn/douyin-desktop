@@ -66,6 +66,7 @@ internal sealed class Preferences
     public string DoubleTapAction { get; set; } = "点赞";
     public double SpeedShortcutStep { get; set; }
     public string DefaultQuality { get; set; } = "智能";
+    public HdrPolicy HdrPlayback { get; set; }
     public bool ShowDanmakuHeat { get; set; } = true;
     public bool LoudnessBalance { get; set; } = true;
     public string Active { get; set; } = "";

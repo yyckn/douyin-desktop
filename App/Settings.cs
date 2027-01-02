@@ -250,6 +250,17 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(quality,"默认分辨率");
         quality.SelectionChanged+=(_,_)=>{if(quality.SelectedItem is string value){prefs.DefaultQuality=value;prefs.Save();}};
         SettingsRow("\uE7F4","默认分辨率","不可用时自动选择下一级清晰度。",quality);
+        var hdr=new ComboBox {
+            ItemsSource=new[]{"自动","始终映射到 SDR","优先使用 SDR 视频源"},
+            SelectedIndex=Enum.IsDefined(prefs.HdrPlayback) ? (int)prefs.HdrPlayback : 0, MinWidth=216
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(hdr,"HDR 视频播放");
+        hdr.SelectionChanged+=(_,_)=>{
+            if(hdr.SelectedIndex<0) return;
+            prefs.HdrPlayback=(HdrPolicy)hdr.SelectedIndex;
+            prefs.Save();
+        };
+        SettingsRow("\uE7F4","HDR 视频播放","自动模式跟随 Windows HDR 开关。色调映射选项仅适用于 libmpv。",hdr);
         SettingsRow("\uE767","响度平衡","减小切换视频时的音量差异。",SettingsToggle(prefs.LoudnessBalance,x=>prefs.LoudnessBalance=x));
 
         Heading("功能");

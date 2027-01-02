@@ -124,6 +124,7 @@ public sealed partial class Chapter
 
 public sealed partial class Quality
 {
+    public string DynamicRange { get; set; } = "";
     public string Name { get; set; } = "";
     public string URL { get; set; } = "";
     public long Size { get; set; }

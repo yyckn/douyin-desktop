@@ -93,26 +93,7 @@ public sealed partial class PlayerView : UserControl
             Still.Source = preview ?? Bitmap(string.IsNullOrEmpty(video.Poster) ? video.Cover : video.Poster);
             if (video.Live is { } live)
                 BuildLiveDefinitions(live);
-            else
-            {
-                var main = new List<string> { video.PlayURL };
-                main.AddRange(video.PlayBackupURLs);
-                foreach (var q in video.Qualities)
-                {
-                    if (string.IsNullOrWhiteSpace(q.URL)) continue;
-                    definitions.Add((q.Name, [q.URL, .. q.BackupURLs]));
-                    main.AddRange((string[])[q.URL, .. q.BackupURLs]);
-                }
-
-                smartLabel = Resolution.Automatic(video);
-                definitions.Insert(0, ("智能", main.ToArray()));
-                if (prefetched!=null)
-                {
-                    int initial=Resolution.Resolve(preference, definitions.Select(d=>d.Name).ToArray());
-                    var stream=definitions[initial];
-                    definitions[initial]=(stream.Name,[prefetched,..stream.Urls]);
-                }
-            }
+            else BuildVideoDefinitions(video,prefetched,preference);
             if (!LiveNow && startPosition > 0 && (duration <= 0 || startPosition < duration))
                 position = startPosition;
             SelectResolution(preference);
@@ -146,6 +127,8 @@ public sealed partial class PlayerView : UserControl
         current = null;
         ReleasePlayer();
         definitions.Clear();
+        streamRanges.Clear();
+        warmRoute=warmSource=null;
         liveVariants=[];
         smartLabel = decodedLabel = decodedRange = null;
         remaining.Clear();
@@ -169,19 +152,20 @@ public sealed partial class PlayerView : UserControl
     // 智能 is the default route, not a second rendition. Some HDR posts
     // advertise only that route, or repeat its one tier in the quality list.
     private bool FixedHdr => !LiveNow && !Album && decodedRange != null &&
-        (definitions.Count == 1 || definitions.Count == 2 && (smartLabel == null || smartLabel == definitions[1].Name));
+        (definitions.Count == 1 || definitions.Count == 2 &&
+            (smartLabel==null || smartLabel==definitions[1].Name) &&
+            StreamRange(definitions[0].Urls.FirstOrDefault())==StreamRange(definitions[1].Urls.FirstOrDefault()));
     private bool ShowDefinition => !Album && (definitions.Count > 1 || FixedHdr);
 
     private string ResolutionLabel(string choice, int index, bool toolbar=false)
     {
-        // Format only the active stream. Never append HDR to the selection
-        // keys: preferences, preloading and fallback all use the original names.
-        if (index==quality && !LiveNow && decodedRange is { } range)
+        var format=index==quality ? decodedRange : StreamRange(definitions[index].Urls.FirstOrDefault());
+        if (!LiveNow && format!=null)
         {
-            var size=decodedLabel ?? (index==0 ? smartLabel : definitions[index].Name);
-            var value=size==null ? range : $"{size} {range}";
-            if (FixedHdr || choice is not ("智能" or "最高")) return value;
-            return toolbar ? $"{choice}({value})" : $"{choice}（{value}）";
+            var size=(index==quality ? decodedLabel : null) ?? (index==0 ? smartLabel : definitions[index].Name);
+            var value=HdrLabel(size,format,toolbar);
+            if (toolbar || FixedHdr || choice is not ("智能" or "最高")) return value;
+            return $"{choice}（{value}）";
         }
         if (choice is not ("智能" or "最高"))
         {
@@ -203,7 +187,9 @@ public sealed partial class PlayerView : UserControl
     private void UpdateResolutionLabel(int width=0,int height=0,string? range=null)
     {
         if (Album || (uint)quality>=definitions.Count) return;
-        decodedRange=range;
+        if (!LiveNow && range!=null && MediaAddress(activeAddress) is { } url)
+            ObserveStreamRange(url,range);
+        decodedRange=LiveNow ? null : StreamRange(activeAddress);
         decodedLabel=LiveNow ? LiveSize(width,height) : Resolution.FromSize(width,height);
         if (LiveNow && decodedLabel!=null) UpdateLiveSize(decodedLabel);
         if (quality==0 && decodedLabel!=null) smartLabel=decodedLabel;
@@ -213,9 +199,10 @@ public sealed partial class PlayerView : UserControl
         UpdateButtons();
     }
 
-    private void SelectResolution(string preference)
+    private void SelectResolution(string preference,int? explicitTier=null)
     {
-        int index=Resolution.Resolve(preference,definitions.Select(d=>d.Name).ToArray(),LiveNow);
+        int index=explicitTier ?? Resolution.Resolve(preference,definitions.Select(d=>d.Name).ToArray(),LiveNow);
+        if ((uint)index>=definitions.Count) return;
         selectedResolution = preference is "智能" or "最高" ? preference : definitions[index].Name;
         if (index==quality && (player!=null || mpvStarting || mpv!=0) && !failed)
         {
@@ -223,6 +210,9 @@ public sealed partial class PlayerView : UserControl
             UpdateButtons();
             return;
         }
+        // An explicit new rendition is a new decode attempt. A previous
+        // source's fallback should not disable HDR for the rest of the clip.
+        if (!LiveNow && !Album && current?.ReplayAudioURLs.Length==0) mpvSelected=UseMpv && MpvBridge.Available;
         SetDefinition(index);
     }
 
@@ -241,7 +231,9 @@ public sealed partial class PlayerView : UserControl
         var urls = definitions[index].Urls.AsEnumerable();
         if (LiveNow && index > 0)
             urls = urls.Concat(definitions.Skip(index+1).SelectMany(d=>d.Urls));
-        else if (index > 0 && definitions[index].Name is not ("4K" or "2K"))
+        else if (!LiveNow && index>0)
+            urls=urls.Concat(definitions.Skip(1).Where(d=>d.Name==definitions[index].Name).SelectMany(d=>d.Urls));
+        if (!LiveNow && index > 0 && definitions[index].Name is not ("4K" or "2K"))
         {
             var lower = definitions.Skip(index+1).Where(d => d.Name is "1080P" or "720P" or "540P");
             urls = urls.Concat(lower.SelectMany(d => d.Urls));
@@ -590,18 +582,10 @@ public sealed partial class PlayerView : UserControl
                 if(generation!=bufferGeneration || current!=video)return;
                 if(fresh.ID==video.ID)
                 {
-                    for(int i=1;i<definitions.Count;i++)
+                    if (fresh.Qualities.Any(q=>Remote(q.URL)) || Remote(fresh.PlayURL))
                     {
-                        var q=fresh.Qualities.FirstOrDefault(item=>item.Name==definitions[i].Name && Remote(item.URL));
-                        if(q!=null) definitions[i]=(q.Name,[q.URL,..q.BackupURLs]);
-                    }
-                    var updated=fresh.Qualities.Where(q=>q.Name==name)
-                        .SelectMany(q=>q.BackupURLs.Prepend(q.URL))
-                        .Concat(fresh.PlayBackupURLs.Prepend(fresh.PlayURL)).Where(Remote).Distinct().ToList();
-                    if(updated.Count>0)
-                    {
-                        urls=updated;
-                        definitions[quality]=(name,updated.ToArray());
+                        RefreshVideoDefinitions(fresh);
+                        urls=definitions[quality].Urls.Where(Remote).Distinct().ToList();
                     }
                 }
             }
@@ -724,7 +708,8 @@ public sealed partial class PlayerView : UserControl
         previousTick = now;
         ChromeTick(now);
         TickMotion(delta);
-        if (failed || paused) return;
+        if (failed) return;
+        if (paused) { if (mpv!=0 && ready) TickMpv(now); return; }
         if (retry != null && player == null)
         {
             Spinner.IsActive = now - bufferStart > 300;

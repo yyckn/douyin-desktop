@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -121,7 +123,9 @@ func (p *mediaProxy) videoRange(ctx context.Context, address string, start, end 
 		return nil, err
 	}
 	mediaHeaders(req)
-	if end < 0 {
+	if start < 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d", start)) // suffix: bytes=-length
+	} else if end < 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", start))
 	} else {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
@@ -137,13 +141,16 @@ func (p *mediaProxy) videoRange(ctx context.Context, address string, start, end 
 type prefixReader struct {
 	buffer *vodBuffer
 	*videoPrefix
-	proxy   *mediaProxy
-	ctx     context.Context
-	address string
-	offset  int64
-	retries int
-	tail    io.ReadCloser
-	flush   func()
+	proxy     *mediaProxy
+	ctx       context.Context
+	address   string
+	offset    int64
+	retries   int
+	tail      io.ReadCloser
+	tailEnd   int64 // exclusive; a valid 206 need not run to EOF
+	tinyParts int
+	openEnded bool
+	flush     func()
 }
 
 func (r *prefixReader) closeTail() {
@@ -167,11 +174,18 @@ func (r *prefixReader) Seek(pos int64, whence int) (int64, error) {
 	}
 	if pos != r.offset {
 		r.closeTail()
+		r.retries, r.tinyParts = 0, 0
 		r.offset = pos
 	}
 	return pos, nil
 }
 func (r *prefixReader) Read(b []byte) (int, error) {
+	if len(b) == 0 {
+		return 0, nil
+	}
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
 	if r.offset >= r.total {
 		return 0, io.EOF
 	}
@@ -181,22 +195,51 @@ func (r *prefixReader) Read(b []byte) (int, error) {
 		return n, nil
 	}
 	if r.buffer != nil && r.tail == nil {
+		if r.buffer.ctx.Err() != nil {
+			return 0, io.ErrClosedPipe
+		}
 		n, err := r.buffer.read(r.ctx, r.offset, b)
 		if err != nil && r.ctx.Err() == nil {
-			diag.Stream("cache.read_error", r.offset, r.total)
+			r.log("cache.read_error")
 		}
 		if n > 0 || err != nil {
 			r.offset += int64(n)
 			return n, err
 		}
 	}
+	if r.buffer != nil && r.tail == nil && r.total > 2*suffixBytes && r.total-r.offset <= suffixBytes {
+		if r.flush != nil {
+			r.flush()
+		}
+		n, err := r.buffer.suffixRead(r, b)
+		if !errors.Is(err, errRangeIgnored) {
+			r.offset += int64(n)
+			return n, err
+		}
+	}
 	for {
+		if r.buffer != nil && r.buffer.sequentialOnly.Load() {
+			n, err := r.buffer.read(r.ctx, r.offset, b)
+			r.offset += int64(n)
+			if err == nil && n == 0 {
+				err = io.ErrUnexpectedEOF
+			}
+			return n, err
+		}
 		n, err := r.readTail(b)
 		if err == nil || r.offset >= r.total || r.ctx.Err() != nil {
 			return n, err
 		}
 		r.closeTail()
-		diag.Stream("media.interrupted", r.offset, r.total)
+		if errors.Is(err, errRangeIgnored) {
+			if r.buffer == nil {
+				return n, err
+			}
+			r.buffer.sequentialOnly.Store(true)
+			r.log("cache.sequential")
+			continue
+		}
+		r.log("media.interrupted")
 		if r.retries >= 2 || errors.Is(err, errMediaChanged) {
 			if err == io.EOF {
 				err = io.ErrUnexpectedEOF
@@ -204,7 +247,7 @@ func (r *prefixReader) Read(b []byte) (int, error) {
 			return n, err
 		}
 		r.retries++
-		diag.Stream("media.resume", r.offset, r.total)
+		r.log("media.resume")
 		if n > 0 {
 			return n, nil
 		}
@@ -218,25 +261,126 @@ func (r *prefixReader) Read(b []byte) (int, error) {
 
 var errMediaChanged = errors.New("视频内容已变化")
 
+var errRangeIgnored = errors.New("视频源只支持顺序读取")
+
+func (r *prefixReader) log(event string) {
+	if r.buffer != nil {
+		r.buffer.log(event, r.offset, r.total)
+		return
+	}
+	diag.Stream(event, r.offset, r.total)
+}
+
+// Validate before exposing any bytes to the demuxer. Check both endpoints,
+// complete object size and representation, not just the HTTP status.
+func partialRange(resp *http.Response, offset int64) (end, total int64, valid bool) {
+	unit, data, ok := strings.Cut(resp.Header.Get("Content-Range"), " ")
+	if !ok || !strings.EqualFold(unit, "bytes") {
+		return 0, 0, false
+	}
+	part, size, ok := strings.Cut(data, "/")
+	first, last, dash := strings.Cut(part, "-")
+	start, e1 := strconv.ParseUint(first, 10, 63)
+	final, e2 := strconv.ParseUint(last, 10, 63)
+	length, e3 := strconv.ParseUint(size, 10, 63)
+	return int64(final + 1), int64(length), ok && dash &&
+		e1 == nil && e2 == nil && e3 == nil && int64(start) == offset && final >= start && final < length &&
+		(resp.ContentLength < 0 || resp.ContentLength == int64(final-start+1))
+}
+
+func (r *prefixReader) openPart() error {
+	suffix := false
+	for {
+		end := r.total - 1
+		if r.openEnded {
+			end = -1
+		}
+		start := r.offset
+		if suffix {
+			start -= r.total
+		}
+		resp, err := r.proxy.videoRange(r.ctx, r.address, start, end, r.etag)
+		if err != nil {
+			return err
+		}
+		tag := resp.Header.Get("ETag")
+		if r.etag != "" && tag != "" && r.etag != tag {
+			resp.Body.Close()
+			return errMediaChanged
+		}
+		switch resp.StatusCode {
+		case http.StatusPartialContent:
+			limit, total, ok := partialRange(resp, r.offset)
+			if !ok || total != r.total {
+				resp.Body.Close()
+				return errMediaChanged
+			}
+			// Do not spin indefinitely on an upstream sending one byte per request.
+			if limit-r.offset < 4096 && limit != r.total {
+				r.tinyParts++
+				if r.tinyParts > 8 {
+					resp.Body.Close()
+					return errMediaChanged
+				}
+			} else {
+				r.tinyParts = 0
+			}
+			r.tailEnd = limit
+		case http.StatusOK:
+			// Some servers return a full 200 for an explicit end. Never
+			// throw away hundreds of MB just to read the MP4 index.
+			if resp.ContentLength >= 0 && resp.ContentLength != r.total {
+				resp.Body.Close()
+				return errMediaChanged
+			}
+			if r.offset > 0 {
+				if r.offset > int64(len(r.data)) || r.offset > prefixBytes {
+					resp.Body.Close()
+					if !r.openEnded {
+						r.openEnded = true
+						continue
+					}
+					if !suffix && r.total-r.offset <= suffixBytes {
+						suffix = true
+						continue
+					}
+					return errRangeIgnored
+				}
+				// Only a verified warm prefix may be joined to this body.
+				prefix := make([]byte, r.offset)
+				if _, err = io.ReadFull(resp.Body, prefix); err != nil || !bytes.Equal(prefix, r.data[:r.offset]) {
+					resp.Body.Close()
+					return errMediaChanged
+				}
+			}
+			r.tailEnd = r.total
+		default:
+			resp.Body.Close()
+			return errMediaChanged
+		}
+		r.tail = resp.Body
+		return nil
+	}
+}
+
 func (r *prefixReader) readTail(b []byte) (int, error) {
 	if r.tail == nil {
 		if r.flush != nil {
 			r.flush()
 		}
-		resp, err := r.proxy.videoRange(r.ctx, r.address, r.offset, r.total-1, r.etag)
-		if err != nil {
+		if err := r.openPart(); err != nil {
 			return 0, err
 		}
-		expected := fmt.Sprintf("bytes %d-%d/%d", r.offset, r.total-1, r.total)
-		if resp.StatusCode != 206 || resp.Header.Get("Content-Range") != expected ||
-			resp.ContentLength >= 0 && resp.ContentLength != r.total-r.offset ||
-			r.etag != "" && resp.Header.Get("ETag") != "" && r.etag != resp.Header.Get("ETag") {
-			resp.Body.Close()
-			return 0, errMediaChanged
-		}
-		r.tail = resp.Body
 	}
-	n, err := r.tail.Read(b)
+	n, err := r.tail.Read(b[:min(int64(len(b)), r.tailEnd-r.offset)])
 	r.offset += int64(n)
+	if r.offset == r.tailEnd {
+		r.closeTail()
+		// A segment boundary is not EOF. Open the next range lazily.
+		return n, nil
+	}
+	if n == 0 && err == nil {
+		err = io.ErrNoProgress
+	}
 	return n, err
 }

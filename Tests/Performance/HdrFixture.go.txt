@@ -1,0 +1,101 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Exercise the production RPCs, loopback server, temporary file, demuxer and
+// renderer together. The only upstream is a synthetic clip; no Internet.
+var hdrWorker = sync.OnceValue(func() *server {
+	s := &server{}
+	p := &s.proxy
+	p.routes = make(map[string]string)
+	p.client = &http.Client{Transport: clipTransport{}}
+	loop := httptest.NewServer(p)
+	p.host = strings.TrimPrefix(loop.URL, "http://")
+	return s
+})
+
+func hdrFixture(method string, a args) (any, error) {
+	if method == "buffervideo" {
+		const local = "http://127.0.0.1:1/fixture/"
+		if !strings.HasPrefix(a.URL, local) {
+			return nil, fmt.Errorf("unexpected fixture URL")
+		}
+		a.URL = "https://fixture.douyinvod.com/" + strings.TrimPrefix(a.URL, local)
+	}
+	return hdrWorker().dispatch(context.Background(), method, a)
+}
+
+type clipTransport struct{}
+type clipBody struct {
+	io.Reader
+	io.Closer
+	ctx   context.Context
+	delay time.Duration
+}
+
+func (b *clipBody) Read(buf []byte) (int, error) {
+	if b.delay > 0 {
+		select {
+		case <-b.ctx.Done():
+			return 0, b.ctx.Err()
+		case <-time.After(b.delay):
+		}
+	}
+	return b.Reader.Read(buf[:min(len(buf), 32<<10)])
+}
+
+func (clipTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	dir, _ := os.Executable()
+	file, err := os.Open(filepath.Join(filepath.Dir(dir), "test-hlg4k.mp4"))
+	if err != nil {
+		return nil, err
+	}
+	stat, err := file.Stat()
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	total := stat.Size()
+	start, last := int64(0), total-1
+	request := req.Header.Get("Range")
+	fmt.Sscanf(request, "bytes=%d-%d", &start, &last)
+	if start < 0 {
+		start += total
+	}
+	status := 206
+	delay := time.Duration(0)
+	if start == 0 {
+		delay = 6 * time.Second / max(1, time.Duration(total/(32<<10)))
+	}
+	switch req.URL.Path {
+	case "/sequential":
+		start, last, status = 0, total-1, 200
+	case "/capped":
+		if start > 0 {
+			last = min(last, start+8191)
+		}
+	case "/suffix":
+		if start > 0 && !strings.HasPrefix(request, "bytes=-") {
+			start, last, status = 0, total-1, 200
+		}
+	}
+	header := make(http.Header)
+	header.Set("ETag", `"fixture-hlg"`)
+	if status == 206 {
+		header.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, last, total))
+	}
+	section := io.NewSectionReader(file, start, last-start+1)
+	return &http.Response{StatusCode: status, Header: header, ContentLength: last - start + 1,
+		Body: &clipBody{section, file, req.Context(), delay}, Request: req}, nil
+}

@@ -191,6 +191,7 @@ public sealed partial class MainWindow
             PlayerSlot.Content = player;
         }
         player.UseMpv=useMpvAtStartup;
+        player.HdrPlayback=prefs.HdrPlayback;
         player.ShowDanmakuHeat=prefs.ShowDanmakuHeat;
         player.LoudnessBalance=prefs.LoudnessBalance;
         player.DoubleTapAction=prefs.DoubleTapAction;
@@ -273,7 +274,7 @@ public sealed partial class MainWindow
                 SetPlaybackBackground(Stage,ref playbackBlur,preview);
             }
             player.SetFullViewportWidth(SwipeViewport.ActualWidth);
-            var source=Resolution.Source(v,prefs.DefaultQuality);
+            var source=Resolution.Source(v,prefs.DefaultQuality,prefs.HdrPlayback);
             var warm=clips.GetValueOrDefault(source);
             var share=conversation!=null ? ConversationPreview(v.ID) : null;
             var local=warm?.Local ?? (share?.Source==source ? share?.Local : null);

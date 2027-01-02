@@ -15,6 +15,7 @@ public sealed partial class PlayerView
         if (!LiveNow) info.Add("播放","播放进度",$"{Time(position)} / {Time(duration)}");
         if (Album) info.Add("播放","图片",$"{photo+1} / {current!.Album!.Photos.Length}");
         if (!ready && !Album) return info;
+        AddColorInfo(info);
 
         if (!Album && XamlRoot is { } root)
         {

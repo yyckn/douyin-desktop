@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"io"
@@ -98,8 +99,15 @@ func (p *mediaProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if buffer != nil {
+		// A switch of video must also cancel any outstanding CDN seek,
+		// not just the sequential download or the client's socket.
+		ctx, cancel := context.WithCancel(r.Context())
+		stop := context.AfterFunc(buffer.ctx, cancel)
+		defer stop()
+		defer cancel()
+		r = r.WithContext(ctx)
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			return
 		case <-buffer.ready:
 			if buffer.meta != nil {

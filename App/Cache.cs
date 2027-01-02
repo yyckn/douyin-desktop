@@ -57,7 +57,7 @@ public sealed partial class MainWindow
             var video = await entry.Detail;
             if (ct.IsCancellationRequested || current != null || video.ID != id ||
                 video.Album != null || video.Live != null || video.PlayURL.Length == 0) return;
-            entry.Source = Resolution.Source(video,prefs.DefaultQuality);
+            entry.Source = Resolution.Source(video,prefs.DefaultQuality,prefs.HdrPlayback);
             var local = await Api.Call<string>("PrefetchVideo",new { url=entry.Source },ct);
             if (!ct.IsCancellationRequested && Uri.TryCreate(local,UriKind.Absolute,out var uri) &&
                 uri.Scheme == "http" && uri.IsLoopback) entry.Local = local;
@@ -88,7 +88,7 @@ public sealed partial class MainWindow
                 if ((uint)i>=PlaybackCount) break;
                 var candidate=n==1 ? next : VideoAt(i);
                 if (candidate is not { Local:false, Live:null, Album:null, PlayURL.Length:>0 } v) continue;
-                string source=Resolution.Source(v,prefs.DefaultQuality);
+                string source=Resolution.Source(v,prefs.DefaultQuality,prefs.HdrPlayback);
                 if (inner is {Tab:0} && ConversationPreview(v.ID) is { Local:not null } shared && shared.Source==source) continue;
                 wanted.Add(source);
             }

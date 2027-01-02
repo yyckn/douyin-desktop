@@ -43,6 +43,8 @@ func fixture(method string, a args) (any, error) {
 	titles := []string{"雪线上的日落", "山间的第一班车", "落日穿过街角", "在春天徒步", "蓝调时刻", "和朋友一起出发", "海边日常", "旧书店的午后", "晨雾里的松林", "街头摄影练习"}
 	texts := []string{"你分享的那段视频我看完了，最后一幕很喜欢。", "下周有空一起去拍照吗？", "可以啊，你想去哪里？", "上次提过的那座山，听说下雪了。", "好，我来查一下路线。", "周六早上出发吧。", "车票订好了！", "好，到时见。"}
 	switch method {
+	case "buffervideo", "bufferprogress", "bufferstatus":
+		return hdrFixture(method,a)
 	case "signedin":
 		return true, nil
 	case "self", "profile":

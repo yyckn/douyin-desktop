@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace MyDouyin;
 
@@ -183,12 +184,14 @@ public sealed partial class MainWindow
         static string Clip(string name) => Path.Combine(AppContext.BaseDirectory,$"test-{name}.mp4");
         static string Address(string name) => new Uri(Clip(name)).AbsoluteUri;
         foreach (var (name,width,height,label) in new[] {
-            ("pq",3840,2160,"4K HDR10"), ("hlg",720,1280,"720P HLG"), ("sdr10",1920,1080,"")
+            ("pq",3840,2160,"HDR10"), ("hlg",720,1280,"HLG"), ("hlg1080",1080,1920,"HLG"),
+            ("hlg4k",2160,3840,"HLG"), ("sdr10",1920,1080,"")
         })
         {
             var video=new Video { ID=Clip(name), Local=true, PlayURL=Address(name), W=width, H=height };
             // Some services repeat the sole track as a manual tier.
             if (name=="hlg") video.Qualities=[new(){Name="720P",URL=video.PlayURL}];
+            if (name=="hlg4k") video.Qualities=[new(){Name="4K",URL=video.PlayURL,DynamicRange="HLG"}];
             items.Clear();
             items.Add(new Card { Video=video });
             OpenVideo(video,0);
@@ -203,7 +206,10 @@ public sealed partial class MainWindow
         items.Add(new Card { Video=multi });
         OpenVideo(multi,0);
         await player!.CheckSwitchableTiers();
-        Measurement.Mark("qualityTracks",5);
+        Measurement.Mark("qualityTracks",7);
+        await player!.CheckHdrVariants(multi);
+        Measurement.Mark("hdrVariants",1);
+        await player!.CheckBufferedHdr();
     }
 }
 
@@ -220,21 +226,55 @@ public sealed partial class PlayerView
                 DefinitionText.Text.Contains("HLG")) throw new Exception("10-bit SDR labeled HDR");
             return;
         }
-        await Measurement.Until(()=>DefinitionText.Text==expected,"HDR label "+expected);
+        string button=$"{Resolution.FromSize(width,height)} HDR";
+        string menu=$"{button} ({expected})";
+        await Measurement.Until(()=>DefinitionText.Text==button,"HDR label "+button);
         Pause(true);
         UpdateLayout();
         var entries=QualityItems().ToList();
         var info=await ReadMediaInfo();
         if (Definition.Visibility!=Visibility.Visible || Definition.ActualWidth<=0 ||
-            entries.Count!=1 || entries[0].IsEnabled || entries[0].Text!=expected ||
-            !info.Rows.Contains(("播放","清晰度",expected)))
+            entries.Count!=1 || entries[0].IsEnabled || entries[0].Text!=menu ||
+            !info.Rows.Contains(("播放","清晰度",button)) || !info.Rows.Contains(("播放","片源动态范围",expected)))
             throw new Exception("Single-tier menu or information mismatch");
-        if (width==3840) await snapshot("hdr-single",Chrome);
+        File.AppendAllText("trace.txt",$"source={expected} button={DefinitionText.Text} menu={entries[0].Text} output={outputPeak} error={colorError}\n");
+        if (mpvSelected)
+        {
+            if (display?.Hdr==1 && (outputPeak!=display.Value.Target || colorError!=0))
+                throw new Exception("HDR monitor did not get FP16 output");
+            if (display?.Hdr!=1 && outputPeak!=0) throw new Exception("HDR sent to SDR display");
+            Measurement.Mark($"outputNits{expected}_{width}",outputPeak);
+            var original=mpv;
+            HdrPlayback=HdrPolicy.ToneMap;
+            await Measurement.Until(()=>outputPeak==0 && outputPending==0,"Switch to SDR while paused");
+            HdrPlayback=HdrPolicy.Auto;
+            await Measurement.Until(()=>outputPeak==(display?.Target ?? 0) && outputPending==0,"Restore HDR while paused");
+            if (mpv!=original || !paused || DefinitionText.Text!=button) throw new Exception("Output toggle reopened the decoder or lost source label");
+        }
+        string shot=expected=="HLG" ? "hlg-"+width : "hdr";
+        if (Measurement.Shots)
+        {
+            ShowChrome();
+            await snapshot(shot+"-single",Chrome);
+            var popup=new MenuFlyout();
+            popup.Items.Add(entries[0]);
+            try
+            {
+                popup.ShowAt(Definition);
+                await Measurement.Until(()=>entries[0].IsLoaded,"HDR quality menu");
+                DependencyObject? node=entries[0];
+                while (node!=null && node is not MenuFlyoutPresenter) node=VisualTreeHelper.GetParent(node);
+                if (node is not UIElement presenter) throw new Exception("HDR menu presenter");
+                await snapshot(shot+"-menu",presenter);
+            }
+            finally { popup.Hide(); }
+        }
+        ShowChrome();
         Width=400;
         UpdateLayout();
         if (Definition.Visibility!=Visibility.Visible || DefinitionText.ActualWidth<=0 ||
             DefinitionText.IsTextTrimmed) throw new Exception("Compact HDR label missing");
-        if (width==3840) await snapshot("hdr-compact",Chrome);
+        await snapshot(shot+"-compact",Chrome);
         ClearValue(WidthProperty);
         UpdateLayout();
     }
@@ -243,13 +283,88 @@ public sealed partial class PlayerView
     {
         await Measurement.Until(()=>ready && FrameWidth==1920,"Default SDR tier");
         SelectResolution("最高");
-        await Measurement.Until(()=>ready && FrameWidth==3840 && DefinitionText.Text=="最高(4K HDR10)","Highest HDR tier");
-        if (!QualityItems().Any(e=>e.Text=="4K HDR10" && e.IsEnabled))
+        await Measurement.Until(()=>ready && FrameWidth==3840 && DefinitionText.Text=="4K HDR","Highest HDR tier");
+        if (!QualityItems().Any(e=>e.Text=="4K HDR (HDR10)" && e.IsEnabled))
             throw new Exception("HDR suppressed other resolutions");
         SelectResolution("1080P");
         await Measurement.Until(()=>ready && FrameWidth==1920,"Switch back to SDR");
         await Task.Delay(180);
         if (DefinitionText.Text!="1080P" || QualityItems().Any(e=>e.Text.StartsWith("1080P HDR")))
             throw new Exception("Previous source range leaked");
+    }
+
+    internal async Task CheckBufferedHdr()
+    {
+        if (!UseMpv || !MpvBridge.Available) return;
+        const string root="http://127.0.0.1:1/fixture/";
+        foreach (var (path,backup) in new[]{("capped",""),("suffix",""),("sequential","capped"),("sequential","")})
+        {
+            string address=root+path;
+            string expected=backup=="" ? address : root+backup;
+            string[] alternatives=backup=="" ? [] : [expected];
+            var video=new Video {ID=path, PlayURL=address, W=2160,H=3840, Duration=5_000_000_000,
+                Qualities=[new(){URL=address,Name="4K",DynamicRange="HLG",BackupURLs=alternatives}]};
+            Play(video,preference:"最高",startPosition:.783);
+            await Measurement.Until(()=>ready && PositionSeconds>1.15,$"Buffered HDR {path} -> {backup}");
+            Pause(true);
+            if (!mpvSelected || DefinitionText.Text!="4K HDR" || sourceRange!="HLG" ||
+                activeAddress!=expected || mpvSize!=(2160,3840) || bufferRoute==null ||
+                outputPeak!=(display?.Target ?? 0) || earlyEnds!=0)
+                throw new Exception($"Buffer recovery changed source or decoder: {path} -> {backup}");
+            if (path=="sequential" && (sourceAttempt!=2 || (backup=="" && bufferedFraction!=1)))
+                throw new Exception("Unseekable stream was restarted or discarded");
+            File.AppendAllText("trace.txt",$"buffered={path} mirror={backup} attempts={sourceAttempt} position={PositionSeconds:0.000} output={outputPeak}\n");
+        }
+        Measurement.Mark("bufferedHdr",4);
+    }
+
+    internal async Task CheckHdrVariants(Video multi)
+    {
+        if (MediaInfo.MpvRange(new(){Transfer=2,Bt2020=1,DolbyProfile=8})!="Dolby Vision" ||
+            HdrLabel("1080P","Dolby Vision",false)!="1080P HDR (Dolby Vision)" ||
+            HdrLabel("1080P","Dolby Vision",true)!="1080P HDR")
+            throw new Exception("Dolby Vision label");
+        var hdr=new MpvBridge.DisplayInfo{Hdr=1,MaxNits=600};
+        var pq=new MpvBridge.Snapshot{GpuNext=1,Transfer=2};
+        if (OutputTarget(HdrPolicy.Auto,hdr,pq)!=600 || OutputTarget(HdrPolicy.Auto,null,pq)!=0 ||
+            OutputTarget(HdrPolicy.ToneMap,hdr,pq)!=0 ||
+            OutputTarget(HdrPolicy.Auto,hdr,new(){GpuNext=1,Transfer=1})!=0 ||
+            OutputTarget(HdrPolicy.Auto,hdr,new(){GpuNext=0,Transfer=3})!=0 ||
+            OutputTarget(HdrPolicy.Auto,new(){Hdr=1},pq)!=1000)
+            throw new Exception("Unsafe display output");
+        if (!Starved(new(){Frames=2,CacheKnown=1,Cache=0},4094,true) ||
+            Starved(new(){Frames=2,CacheKnown=1,Cache=0},0,true) ||
+            Starved(new(){Frames=80,CacheKnown=1,Cache=1},4094,true) ||
+            Starved(new(){Frames=1,CacheKnown=1,Cache=2},1900,false) ||
+            !Starved(new(){Seeking=1},2000,true)) throw new Exception("Stall classification");
+
+        // Same-sized sources are distinct even before decoding. The active
+        // clip is a real PQ track, the second variant tests routing only.
+        var same=new Video{ID=multi.ID,Local=true,PlayURL=multi.PlayURL,W=3840,H=2160,
+            Qualities=[new(){Name="4K",URL=multi.PlayURL},
+                       new(){Name="4K",URL=multi.Qualities[0].URL,DynamicRange="HDR10"}]};
+        foreach(var mode in new[]{"智能","最高","4K"})
+            if (Resolution.Source(same,mode)!=multi.Qualities[0].URL ||
+                Resolution.Source(same,mode,HdrPolicy.PreferSdr)!=multi.PlayURL)
+                throw new Exception("Warm paths do not match variant policy");
+        Play(same,preference:"最高",startPosition:.783);
+        await Measurement.Until(()=>ready && FrameWidth==3840 && DefinitionText.Text=="4K HDR","Warm resume");
+        await Measurement.Until(()=>PositionSeconds>=.78 && PositionSeconds<2,"Resume time");
+        var labels=QualityItems().Select(x=>x.Text).ToArray();
+        if (!labels.Contains("4K HDR (HDR10)") || !labels.Contains("4K") || FixedHdr)
+            throw new Exception("Merged HDR and SDR variants");
+        UpdateResolutionLabel(3840,2160,null);
+        if (DefinitionText.Text!="4K HDR") throw new Exception("Forgot range on same URL");
+        if (mpvSelected)
+        {
+            FallbackMpv(-106);
+            await Measurement.Until(()=>ready && !mpvSelected && FrameWidth==3840,"Windows fallback");
+            UpdateResolutionLabel(3840,2160,"SDR");
+            if (DefinitionText.Text!="4K HDR") throw new Exception("Lost range on engine change");
+        }
+        SelectResolution("4K",2);
+        await Measurement.Until(()=>ready && FrameWidth==1920,"Explicit SDR variant");
+        if (DefinitionText.Text.Contains("HDR") || outputPeak!=0 || mpvSelected!=UseMpv)
+            throw new Exception("HDR or decoder fallback leaked to SDR");
     }
 }

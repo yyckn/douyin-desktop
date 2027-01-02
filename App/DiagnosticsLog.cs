@@ -21,8 +21,8 @@ internal static class DiagnosticsLog
         if (line is not {Length: < 120} || !line.StartsWith("dylog ",StringComparison.Ordinal)) return;
         if(line.StartsWith("dylog stream ",StringComparison.Ordinal))
         {
-            var stream=Regex.Match(line,@"\Adylog stream (cache\.incomplete|cache\.read_error|media\.interrupted|media\.resume|media\.full_retry|cache\.(?:range_invalid|tag_changed|size_invalid|prefix_changed)) (\d{1,19}) (-?\d{1,19})\z");
-            if(stream.Success) Log($"{stream.Groups[1]} bytes={stream.Groups[2]} expected={stream.Groups[3]}");
+            var stream=Regex.Match(line,@"\Adylog stream (cache\.incomplete|cache\.read_error|media\.interrupted|media\.resume|media\.full_retry|cache\.(?:range_invalid|tag_changed|size_invalid|prefix_changed|suffix|sequential)) (\d{1,19}) (-?\d{1,19})(?: (\d{1,19}))?\z");
+            if(stream.Success) Log($"{stream.Groups[1]} bytes={stream.Groups[2]} expected={stream.Groups[3]}" + (stream.Groups[4].Success ? $" play={stream.Groups[4]}" : ""));
             return;
         }
         var match=WorkerLine.Match(line);

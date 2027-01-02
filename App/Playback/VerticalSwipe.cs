@@ -65,17 +65,12 @@ public sealed partial class PlayerView
         SetDrawerInset(inset);
         if(Album)PhotoIndex.Text=$"1 / {item.Album!.Photos.Length}";
         definitions.Clear();
-        if(item.Live is {} live)
-            BuildLiveDefinitions(live);
-        else
-        {
-            smartLabel=Resolution.Automatic(item);
-            definitions.Add(("智能",[]));
-            foreach(var q in item.Qualities)
-                if(!string.IsNullOrWhiteSpace(q.URL))definitions.Add((q.Name,[]));
-        }
+        HdrPlayback=source.HdrPlayback;
+        if(item.Live is {} live) BuildLiveDefinitions(live);
+        else BuildVideoDefinitions(item);
         decodedLabel=decodedRange=null;
         quality=Resolution.Resolve(qualityPreference,definitions.Select(d=>d.Name).ToArray(),LiveNow);
+        if (!LiveNow && !Album) decodedRange=StreamRange(definitions[quality].Urls.FirstOrDefault());
         selectedResolution=qualityPreference is "智能" or "最高" ? qualityPreference : definitions[quality].Name;
         DefinitionText.Text=ResolutionLabel(selectedResolution,quality,true);
         ApplyVolume();
@@ -92,6 +87,8 @@ public sealed partial class PlayerView
         Still.Source=null;
         QuarterTurns=0;
         definitions.Clear();
+        streamRanges.Clear();
+        warmRoute=warmSource=null;
         liveVariants=[];
     }
 }

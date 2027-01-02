@@ -545,16 +545,22 @@ public sealed partial class PlayerView
         if (FixedHdr)
         {
             yield return new MenuFlyoutItem {
-                Text=DefinitionText.Text, Icon=new SymbolIcon(Symbol.Accept), IsEnabled=false
+                Text=ResolutionLabel(selectedResolution,quality), Icon=new SymbolIcon(Symbol.Accept), IsEnabled=false
             };
             yield break;
         }
         var labels=definitions.Select(d=>d.Name).ToArray();
-        foreach (var choice in new[] { "智能", "最高" }.Concat(labels.Skip(1)).Distinct())
+        foreach (var choice in new[] { "智能", "最高" })
         {
-            var index=Resolution.Resolve(choice,labels);
-            var name=ResolutionLabel(choice,index);
-            yield return Entry(name,()=>SelectResolution(choice),selectedResolution==choice);
+            var index=Resolution.Resolve(choice,labels,LiveNow);
+            yield return Entry(ResolutionLabel(choice,index),()=>SelectResolution(choice),selectedResolution==choice);
+        }
+        for (int i=1;i<labels.Length;i++)
+        {
+            int index=i;
+            var choice=labels[i];
+            yield return Entry(ResolutionLabel(choice,index),()=>SelectResolution(choice,index),
+                selectedResolution==choice && quality==index);
         }
     }
     internal double SpeedShortcutStep { get; set; }

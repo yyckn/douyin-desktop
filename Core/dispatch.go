@@ -13,7 +13,7 @@ import (
 
 type args struct {
 	WithPageInfo                                           bool
-	Request                                                int64
+	Request, Play                                          int64
 	ID, URL, Keyword, SecUID, UID, AuthorUID               string
 	Text, Name, CommentID, ReplyID, ReplyToReplyID, Target string
 	Page, Tab, AwemeType                                   int
@@ -48,7 +48,9 @@ func (s *server) dispatch(ctx context.Context, method string, a args) (any, erro
 		s.reset()
 		return done(c.Logout())
 	case "buffervideo":
-		return s.proxy.startBuffer(a.URL)
+		return s.proxy.startPlaybackBuffer(a.URL, a.Play)
+	case "bufferprogress":
+		return s.proxy.bufferProgress(a.URL), nil
 	case "bufferstatus":
 		return s.proxy.bufferStatus(a.URL, a.On), nil
 	case "mediaproxy":

@@ -59,3 +59,9 @@ func Stream(event string, offset, total int64) {
 		fmt.Fprintf(os.Stderr, "dylog stream %s %d %d\n", event, offset, total)
 	}
 }
+
+func PlayStream(event string, offset, total, play int64) {
+	if enabled {
+		fmt.Fprintf(os.Stderr, "dylog stream %s %d %d %d\n", event, offset, total, play)
+	}
+}
