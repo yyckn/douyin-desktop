@@ -37,7 +37,7 @@ public sealed partial class MainWindow
         // reopens. Only the inline retry action can repeat it for this video.
         bool miss=!sidePages.TryGetValue(key, out var request) || request.IsCanceled ||
             (request.IsFaulted && (retry || method!="Comments" ||
-                request.Exception?.InnerException is not ApiException {GuestRestricted:true}));
+                request.Exception?.InnerException is not ApiException {StopGuestPreload:true}));
         var cache=miss?"miss":request!.IsFaulted?"restricted":request.IsCompletedSuccessfully?"hit":"pending";
         if (miss)
         {

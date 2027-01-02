@@ -97,6 +97,38 @@ public sealed partial class MainWindow
             if (commentPage!=1 || Thread.Items.Count!=1 || !commentIds.Contains("recovered"))
                 throw new Exception("Guest restriction lost an existing page");
             await Snapshot("guest-page",Aside);
+            EndThread();
+
+            // Root counters can lag behind the reply API, in either direction.
+            video.ID="guest-thread";
+            ShowThread();
+            await Measurement.Until(()=>Thread.Items.Count==3 && !commentLoading,"Guest thread fixture");
+            var threads=await activeComments!.Rows;
+            await Click(0,"展开5条回复");
+            await Measurement.Until(()=>threads[0].ThreadState?.Items.Count==8 && pendingReplyLoads==0,"Truncated guest thread");
+            if (threads[0].Replies!=8 || threads[0].ThreadState!.NextPage!=-1 ||
+                threads[0].ThreadState!.Items.Any(r=>r.ParentID!="count" || r.Author=="" || r.Text=="") ||
+                threads[0].ThreadState!.Items.Count(r=>r.ReplyTo!="")!=4)
+                throw new Exception("Reply count or parent mismatch");
+            CheckNoPrompt();
+            await Snapshot("guest-expanded",Aside);
+            await Click(0,"收起回复");
+            await Measurement.Until(()=>threads[0].ThreadState?.Expanded==false,"Collapse");
+            await Click(0,"展开8条回复");
+            await Measurement.Until(()=>threads[0].ThreadState?.Expanded==true,"Cache");
+            if (threads[0].ThreadState!.Items.Count!=8 || pendingReplyLoads!=0)
+                throw new Exception("Cached guest replies re-requested");
+            await Click(0,"收起回复");
+            await Click(1,"展开1条回复");
+            await Measurement.Until(()=>threads[1].ThreadState?.NextPage==1 && pendingReplyLoads==0,"Cursor lost");
+            await Click(1,"展开更多回复");
+            await Measurement.Until(()=>threads[1].ThreadState?.NextPage==-1 && pendingReplyLoads==0,"Missing continuation");
+            if (threads[1].ThreadState!.Items.Count!=2 || threads[1].Replies!=2)
+                throw new Exception("Duplicate replies or outdated total");
+            await Click(2,"展开2条回复");
+            await Measurement.Until(()=>threads[2].ThreadState?.ReadError=="暂时没有收到回复数据" && pendingReplyLoads==0,"Misreported empty response");
+            CheckNoPrompt();
+            Measurement.Mark("guestThreadRows",threads[0].ThreadState!.Items.Count);
             // The same fixture must still route a publish challenge to the
             // interactive flow, but never actually open a web page in tests.
             try

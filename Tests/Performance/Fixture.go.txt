@@ -74,6 +74,13 @@ func fixture(method string, a args) (any, error) {
 	case "unread":
 		return 0, nil
 	case "comments":
+		if a.ID == "guest-thread" && a.Page == 0 {
+			return []dy.Comment{
+				{ID: "count", Text: "雪景很漂亮", Author: "南风", Replies: 5, Time: at},
+				{ID: "extra", Text: "继续分页", Author: "北风", Replies: 1, Time: at},
+				{ID: "blank", Text: "数据为空", Author: "西风", Replies: 2, Time: at},
+			}, nil
+		}
 		if a.ID == "guest-limited" {
 			if a.Page > 0 {
 				return nil, dy.ErrNeedLogin
@@ -94,14 +101,36 @@ func fixture(method string, a args) (any, error) {
 			{ID: "partial", Text: "这组回复有下一页", Author: "戊", Replies: 2, Time: at},
 		}, nil
 	case "replies":
+		if !a.WithPageInfo {
+			return nil, fmt.Errorf("missing reply page metadata request")
+		}
+		switch a.CommentID {
+		case "count":
+			rows := make([]dy.Comment, 8)
+			for n := range rows {
+				rows[n] = dy.Comment{ID: fmt.Sprint(n+1), Text: texts[n], Author: names[n], Time: at, Likes: n + 2}
+				if n%2 == 1 {
+					rows[n].ReplyTo = names[n-1]
+				}
+			}
+			return dy.ReplyPage{Rows: rows, Total: 8}, nil
+		case "extra":
+			one := dy.Comment{ID: "x", Author: "甲", Text: "第一条", Time: at}
+			if a.Page == 0 {
+				return dy.ReplyPage{Rows: []dy.Comment{one}, Total: 1, HasMore: true}, nil
+			}
+			return dy.ReplyPage{Rows: []dy.Comment{one, {ID: "y", Author: "乙", Text: "第二条", Time: at}}, Total: 2}, nil
+		case "blank":
+			return nil, dy.ErrGuestEmpty
+		}
 		if a.CommentID == "partial" {
 			if a.Page != 0 {
 				return nil, dy.ErrNeedLogin
 			}
-			return []dy.Comment{{ID: "kept", Text: "已经加载的回复", Author: "乙", Time: at}}, nil
+			return dy.ReplyPage{Rows: []dy.Comment{{ID: "kept", Text: "已经加载的回复", Author: "乙", Time: at}}, Total: 2, HasMore: true}, nil
 		}
 		if a.CommentID == "open" {
-			return []dy.Comment{{ID: "two", Text: "公开内容", Author: "乙", Time: at}}, nil
+			return dy.ReplyPage{Rows: []dy.Comment{{ID: "two", Text: "公开内容", Author: "乙", Time: at}}, Total: 1}, nil
 		}
 		return nil, dy.ErrVerify
 	case "publishcomment":

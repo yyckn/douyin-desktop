@@ -25,6 +25,8 @@ public sealed partial class Comment
     public CommentLink[] Links { get; set => field = value ?? []; } = [];
 }
 
+internal sealed record ReplyPage(Comment[] Rows, int Total, bool HasMore);
+
 internal sealed class ReplyThread(Comment root)
 {
     public List<Comment> Items { get; } = Included(root);
@@ -56,18 +58,22 @@ internal sealed class ReplyThread(Comment root)
         return index;
     }
 
-    public int MergePage(Comment[] batch)
+    public int MergePage(ReplyPage page)
     {
         int old = Items.Count;
         var seen = Items.Select(r => r.ID).ToHashSet(StringComparer.Ordinal);
-        foreach (var reply in batch)
+        foreach (var reply in page.Rows)
         {
             if (reply.ID.Length!=0 && !seen.Add(reply.ID)) continue;
             reply.ParentID = root.ID;
             Items.Add(reply);
         }
-        // An overlapping page can consist entirely of locally inserted replies.
-        NextPage = batch.Length == 0 || Items.Count >= root.Replies ? -1 : NextPage + 1;
+        // The root list only estimates the thread size. The reply cursor,
+        // not that estimate, determines whether another page is available.
+        NextPage = page.HasMore ? NextPage + 1 : -1;
+        root.Replies = page.HasMore
+            ? Math.Max(Items.Count, page.Total > 0 ? page.Total : root.Replies)
+            : Items.Count;
         Expanded = Items.Count > 0;
         return Items.Count - old;
     }
@@ -146,6 +152,11 @@ public sealed partial class MainWindow
     // next to the affected page and let the viewer decide whether to retry.
     string CommentReadError(ApiException error, bool replies)
     {
+        if (error.GuestEmpty)
+        {
+            PauseGuestPreload();
+            return replies ? "暂时没有收到回复数据" : "暂时没有收到评论数据";
+        }
         if (error.GuestRestricted || error.Verify || error.NeedLogin)
         {
             PauseGuestPreload();
@@ -471,10 +482,11 @@ public sealed partial class MainWindow
                 }
                 var label = expanded ? "收起回复" : failed ? "重试" : $"展开{c.Replies}条回复";
                 SetDiscussionIcon(toggle, expanded ? "\uE70E" : failed ? "\uE72C" : "\uE70D", label, label);
-                more.Visibility = Show(expanded && nextPage >= 0 && replies.Count < c.Replies);
+                more.Visibility = Show(expanded && nextPage >= 0);
                 if (more.Visibility == Visibility.Visible)
                 {
-                    var moreLabel = failed ? "重试" : nextPage==0 && c.IncludedReplies is {Length:>0}
+                    var moreLabel = failed ? "重试" : replies.Count >= c.Replies ? "展开更多回复"
+                        : nextPage==0 && c.IncludedReplies is {Length:>0}
                         ? $"展开剩余{c.Replies - replies.Count}条回复"
                         : $"展开{c.Replies - replies.Count}条回复";
                     SetDiscussionIcon(more, failed ? "\uE72C" : "\uE70D", moreLabel, moreLabel);
@@ -527,8 +539,9 @@ public sealed partial class MainWindow
                     for (int overlap=0;;overlap++)
                     {
                         pageIndex=state.NextPage;
-                        var batch = await ReadSidePage<Comment[]>("Replies",
-                            new { video.ID, commentID = c.ID, page = pageIndex }, ct);
+                        var batch = await ReadSidePage<ReplyPage>("Replies",
+                            new { video.ID, commentID = c.ID, page = pageIndex, withPageInfo = true }, ct);
+                        if (batch?.Rows == null) throw new ApiException("未收到有效的回复数据。", guestEmpty:true);
                         ct.ThrowIfCancellationRequested();
                         received=Environment.TickCount64;
                         bool collapsed=replies.Count>0 && !state.Expanded;
@@ -540,7 +553,7 @@ public sealed partial class MainWindow
                     }
                     if (added == 0 && state.NextPage < 0 && replies.Count==0) Toast("暂无更多回复");
                     refresh?.Invoke(-1);
-                    DiagnosticsLog.Log($"replies.added play={trace} page={pageIndex} added={added} wait_ms={received-start} insert_ms={Environment.TickCount64-received}");
+                    DiagnosticsLog.Log($"replies.added play={trace} page={pageIndex} added={added} rows={replies.Count} more={state.NextPage>=0} wait_ms={received-start} insert_ms={Environment.TickCount64-received}");
                 }
                 catch (ApiException ex)
                 {

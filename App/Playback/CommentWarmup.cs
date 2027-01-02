@@ -165,7 +165,7 @@ public sealed partial class MainWindow
         catch(Exception ex)
         {
             if(entry.Lifetime.IsCancellationRequested)return;
-            if(ex is ApiException {GuestRestricted:true} or ApiException {Verify:true} or ApiException {NeedLogin:true} ||
+            if(ex is ApiException {StopGuestPreload:true} or ApiException {Verify:true} or ApiException {NeedLogin:true} ||
                ex.Message.Contains("403") || ex.Message.Contains("429"))
                 PauseGuestPreload();
             DiagnosticsLog.Log($"warm.comments play={trace} rank={rank} result={DiagnosticsLog.Outcome(ex)}");

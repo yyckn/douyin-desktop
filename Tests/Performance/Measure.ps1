@@ -108,7 +108,7 @@ for($n=1;$n -le $Runs;$n++){
         if ($check.extraSuites -ne 8 -or $check.panelsRetained -ne 0 -or $check.workerRestart -ne 1 -or
             $check.messageBodies -ne 8 -or $check.messageScrollChecks -lt 12 -or
             ($Hdr -and $check.qualityTracks -ne 5) -or
-            ((Test-Path "$Output/bin/test.mp4") -and ($check.replyAccess -ne 3 -or $check.guestRestrictions -ne 5)) -or
+            ((Test-Path "$Output/bin/test.mp4") -and ($check.replyAccess -ne 3 -or $check.guestRestrictions -ne 5 -or $check.guestThreadRows -ne 8)) -or
             ((Test-Path "$Output/bin/test.mp4") -and $check.messagePlayback -ne 1)) {
             throw "Incomplete stress coverage or retained panels: $folder"
         }

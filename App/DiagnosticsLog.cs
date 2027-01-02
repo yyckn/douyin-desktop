@@ -38,6 +38,7 @@ internal static class DiagnosticsLog
     {
         OperationCanceledException => "cancelled",
         TimeoutException => "timeout",
+        ApiException { GuestEmpty:true } => "guest_empty",
         ApiException { GuestRestricted:true } => "guest_restricted",
         ApiException { Verify:true } => "verification",
         ApiException { NeedLogin:true } => "login_required",

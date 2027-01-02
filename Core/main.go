@@ -28,6 +28,7 @@ type envelope struct {
 }
 
 type response struct {
+	GuestEmpty      bool              `json:"guestEmpty,omitempty"`
 	GuestRestricted bool              `json:"guestRestricted,omitempty"`
 	Comments        *dy.CommentTiming `json:"commentsTiming,omitempty"`
 	QueueMs         int64             `json:"queueMs"`
@@ -49,15 +50,16 @@ type server struct {
 	pending    sync.Map
 	slots      chan struct{}
 
-	client      *dy.Client
-	profile     sync.RWMutex
-	pages       pageCache
-	videos      videoCache
-	inbox       inbox
-	proxy       mediaProxy
-	live        livePoll
-	challengeMu sync.Mutex
-	challenge   string
+	guestReplyReader dy.GuestReplies
+	client           *dy.Client
+	profile          sync.RWMutex
+	pages            pageCache
+	videos           videoCache
+	inbox            inbox
+	proxy            mediaProxy
+	live             livePoll
+	challengeMu      sync.Mutex
+	challenge        string
 }
 
 func main() {
@@ -73,7 +75,7 @@ func main() {
 }
 
 func newServer(c *dy.Client, out io.Writer) *server {
-	s := &server{out: out, client: c, slots: make(chan struct{}, 16)}
+	s := &server{out: out, client: c, guestReplyReader: dy.NewGuestReplies(), slots: make(chan struct{}, 16)}
 	c.SetWeb(s)
 	return s
 }
@@ -173,7 +175,9 @@ func (s *server) handle(ctx context.Context, cancel context.CancelFunc, m envelo
 		challenge := errors.Is(err, dy.ErrVerify) || errors.Is(err, dy.ErrVerifyPassport)
 		switch m.Method {
 		case "comments", "replies", "emojilist", "emojis", "commentsearchprompt":
-			if needsLogin || challenge || errors.Is(err, dy.ErrGuestUnavailable) {
+			if errors.Is(err, dy.ErrGuestEmpty) {
+				r.GuestEmpty = true
+			} else if needsLogin || challenge || errors.Is(err, dy.ErrGuestUnavailable) {
 				r.GuestRestricted = true
 				r.Error = dy.ErrGuestUnavailable.Error()
 			}

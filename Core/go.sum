@@ -1,4 +1,6 @@
 github.com/coder/websocket v1.8.16 h1:3u7G2/C4IF5ncN2CgWFzJDxi6r2YcAkrH4iuhW9Ufwo=
 github.com/coder/websocket v1.8.16/go.mod h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=
+github.com/margbug01/MyDouyin/opendy v0.0.0-20270102104847-329cb06d77e4 h1:njnnSYyZK8jGKeNJq3ALPA63GJJDJIS9ACBqTD+LQVc=
+github.com/margbug01/MyDouyin/opendy v0.0.0-20270102104847-329cb06d77e4/go.mod h1:DOvRU0wY3AmmSUD3Jxj1Jco/813eNpu/lQgdHc57Zn8=
 golang.org/x/sys v0.48.0 h1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz4SyadbXoo=
 golang.org/x/sys v0.48.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=

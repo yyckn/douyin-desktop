@@ -447,7 +447,7 @@ func TestCommentReadsNeverOpenTheAccountPage(t *testing.T) {
 	w := &fakeWeb{}
 	c.SetWeb(w)
 	c.KeepReplyPage()
-	if _, err := c.Comments("v1")(); !errors.Is(err, ErrGuestUnavailable) || len(*reqs) != 1 {
+	if _, err := c.Comments("v1")(); !errors.Is(err, ErrGuestEmpty) || len(*reqs) != 1 {
 		t.Fatal("unexpected empty response", err)
 	}
 	for _, path := range []string{commentsPath, repliesPath} {

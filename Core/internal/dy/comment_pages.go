@@ -18,8 +18,13 @@ const (
 // ErrGuestUnavailable is a read restriction, not an instruction to authenticate.
 var ErrGuestUnavailable = errors.New("游客暂时无法查看，请稍后再试")
 
+// An empty HTTP body is distinct from a platform challenge and from an
+// actual JSON page with zero rows.
+var ErrGuestEmpty = errors.New("暂时没有收到评论数据")
+
 // Diagnostics are output only. They must never select a profile or transport.
 type CommentTiming struct {
+	GuestReplies       bool
 	Guest              bool
 	Direct             int
 	DirectMs, DecodeMs int64
@@ -98,8 +103,9 @@ func (c *Client) commentResource(path, query string, v interface{ code() int }) 
 	return decodeReply(path, b, err, v)
 }
 
-// CommentPages has one read-only route for every root, reply and page.
-// It never borrows the account browser, even after a verified write.
+// CommentPages is the anonymous web pager for roots and explicitly targeted
+// lookups (insert_ids). The desktop expansion path uses GuestReplies.Pages
+// instead, never as a retry after a web challenge.
 func (c *Client) CommentPages(videoID, parent, target string) func(context.Context) ([]Comment, error) {
 	path := commentsPath
 	if parent != "" {
@@ -149,7 +155,7 @@ func (c *Client) CommentPages(videoID, parent, target string) func(context.Conte
 				return nil, err
 			}
 			if len(bytes.TrimSpace(b)) == 0 {
-				return nil, ErrGuestUnavailable
+				return nil, ErrGuestEmpty
 			}
 			start = time.Now()
 			r, err := decodeComments(b)

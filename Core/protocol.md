@@ -20,7 +20,8 @@
 | Video / LiveRoom | id，直播为 WebRID。Video 可传 refresh=true 强制重新读取已缓存的作品 | Video |
 | MixVideos / Related | id, page | Video[] |
 | ResolveShortLink | url | string |
-| Comments / Replies | id, page, target 可选，Replies 另传 commentID | Comment[] |
+| Comments | id, page, target 可选 | Comment[] |
+| Replies | id, commentID, page，普通展开传 withPageInfo: true | {Rows: Comment[], Total: int, HasMore: bool}；不传 withPageInfo 或使用 target 定位时兼容旧版 Comment[] |
 | EmojiList / Emojis | 无 | Emoji[] / 名称到网址的字典 |
 | PublishComment | id, text，可选 replyID、replyToReplyID、mentions、path 图片绝对路径或 data 图片 base64 或 stickerID | Comment |
 | SetCommentLiked | id, commentID, reply, on | bool |
@@ -50,7 +51,7 @@
 
 WinUI 父进程通过 MYDOUYIN_PROFILE 为每个新账号指定 32 位小写十六进制目录标识。默认账号使用 %LOCALAPPDATA%\MyDouyin.WinUI\Core，其他账号使用该目录下以标识命名的子目录。账号切换会结束前一个核心的管道连接并取消待处理请求。这个环境变量只用于选择应用自己的数据目录。
 
-一级评论、二级回复及其预加载、定位和分页始终使用游客身份。每个游标只保留现有匿名设备标识，不携带登录会话，不使用账号 WebView。二级评论优先使用一级评论附带的回复。服务端限制游客访问时返回 `guestRestricted: true`，不设置 `verify` 或 `needLogin`，不覆盖待处理的账号验证。界面保留已有内容并在原处提供重试，不自动改用账号。游客结果不保证含有当前账号的点赞状态。
+一级评论、二级回复及其预加载、定位和分页始终使用游客身份。普通展开先展示一级列表附带的回复，缺少的内容直接调用 MyDouyin 的 opendy 游客读取器；不把账号 Cookie 交给它，不启动 WebView，也不在失败后换身份重试。一级列表和指定 target 的定位查询仍为独立的游客 HTTP 请求。二级回复按返回的 HasMore 继续分页，不按一级列表的预估数量截断或反复请求。空响应与有效的空列表不同，前者返回 `guestEmpty: true`。服务端限制游客访问时返回 `guestRestricted: true`，不设置 `verify` 或 `needLogin`，不覆盖待处理的账号验证。界面保留已有内容并在原处提供重试，不自动改用账号。游客结果不保证含有当前账号的点赞状态。
 
 发布评论及回复仍使用登录账号，必要时通过官方页面验证，完成验证不自动重发。评论点赞、收藏表情仍须登录；遇到限制时操作失败，不弹出验证窗口。
 

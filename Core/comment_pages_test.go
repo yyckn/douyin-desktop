@@ -81,7 +81,7 @@ func TestGuestCommentWorker(t *testing.T) {
 		out.Reset()
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
-		s.handle(ctx, cancel, envelope{ID: 1, Method: method, Args: args{ID: "video", CommentID: "a"}})
+		s.handle(ctx, cancel, envelope{ID: 1, Method: method, Args: args{ID: "video", CommentID: "a", Target: "focus"}})
 		var r response
 		if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.ID != 1 {
 			t.Fatal("unexpected browser callback or missing result", err)
@@ -98,7 +98,7 @@ func TestGuestCommentWorker(t *testing.T) {
 		t.Fatal("guest did not get direct replies", r.Error)
 	}
 	body = ""
-	if r = call("replies"); r.Error == "" || r.Verify || !r.GuestRestricted || r.Comments == nil {
+	if r = call("replies"); r.Error == "" || r.Verify || !r.GuestEmpty || r.GuestRestricted || r.Comments == nil {
 		t.Fatal("empty body was retried")
 	}
 	body = `{"status_code":2154}`

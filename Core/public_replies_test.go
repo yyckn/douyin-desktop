@@ -109,6 +109,8 @@ func TestGuestOnlyEvenWhenSignedIn(t *testing.T) {
 	}
 }
 
+// Exercise the web resources: root lists and focused insert_ids lookups.
+// The ordinary reply reader is exercised separately in guest_replies_test.go.
 func TestGuestOnlyRestrictionDoesNotReplaceWriteVerification(t *testing.T) {
 	for _, method := range []string{"comments", "replies"} {
 		for _, tc := range []struct {
@@ -133,10 +135,10 @@ func TestGuestOnlyRestrictionDoesNotReplaceWriteVerification(t *testing.T) {
 				f.body = tc.body
 				a := args{ID: "public"}
 				if method == "replies" {
-					a.CommentID = "thread"
+					a.CommentID, a.Target = "thread", "focus"
 				}
 				r := f.call(t, method, a)
-				if r.Error == "" || r.Verify || r.NeedLogin || r.GuestRestricted != (tc.name != "broken") || len(f.requests) != 1 || f.server.challenge != "pending publish" {
+				if r.Error == "" || r.Verify || r.NeedLogin || r.GuestEmpty != (tc.name == "empty") || r.GuestRestricted != (tc.name != "broken" && tc.name != "empty") || len(f.requests) != 1 || f.server.challenge != "pending publish" {
 					t.Fatalf("guest read must stop inline without retry or account UI: error=%t verify=%t needLogin=%t requests=%d", r.Error != "", r.Verify, r.NeedLogin, len(f.requests))
 				}
 			})
@@ -165,7 +167,7 @@ func TestGuestOnlyBlockedPaginationAfterAccountVerification(t *testing.T) {
 			f := signedInCommentFixture(t)
 			a := args{ID: "unknown"}
 			if method == "replies" {
-				a.CommentID = "thread"
+				a.CommentID, a.Target = "thread", "focus"
 			}
 			if r := f.call(t, method, a); r.Error != "" {
 				t.Fatal(r.Error)

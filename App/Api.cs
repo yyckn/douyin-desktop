@@ -5,11 +5,13 @@ using System.Text.Json;
 
 namespace MyDouyin;
 
-public sealed class ApiException(string message, bool verify = false, bool needLogin = false, bool guestRestricted = false) : Exception(message)
+public sealed class ApiException(string message, bool verify = false, bool needLogin = false, bool guestRestricted = false, bool guestEmpty = false) : Exception(message)
 {
     public bool Verify { get; } = verify;
     public bool NeedLogin { get; } = needLogin;
     public bool GuestRestricted { get; } = guestRestricted;
+    public bool GuestEmpty { get; } = guestEmpty;
+    internal bool StopGuestPreload => GuestRestricted || GuestEmpty;
 }
 
 // One private, inherited pair of pipes. Only media uses an on-demand loopback endpoint.
@@ -93,13 +95,15 @@ internal static class Api
                 {
                     long Ms(string key) => timing.TryGetProperty(key,out var n) && n.TryGetInt64(out var ms) ? ms : 0;
                     bool guest = timing.TryGetProperty("Guest",out var role) && role.ValueKind==JsonValueKind.True;
-                    DiagnosticsLog.Log($"comments.read req={id.GetInt64()} guest={guest} direct={Ms("Direct")} direct_ms={Ms("DirectMs")} decode_ms={Ms("DecodeMs")}");
+                    string source = timing.TryGetProperty("GuestReplies",out var app) && app.ValueKind==JsonValueKind.True ? "guest-replies" : "guest-http";
+                    DiagnosticsLog.Log($"comments.read req={id.GetInt64()} guest={guest} source={source} direct={Ms("Direct")} direct_ms={Ms("DirectMs")} decode_ms={Ms("DecodeMs")}");
                 }
                 if (msg.TryGetProperty("error", out var err) && err.GetString() is { Length: > 0 } detail)
                     promise.TrySetException(new ApiException(detail,
                         msg.TryGetProperty("verify", out var v) && v.ValueKind == JsonValueKind.True,
                         msg.TryGetProperty("needLogin", out var login) && login.ValueKind == JsonValueKind.True,
-                        msg.TryGetProperty("guestRestricted", out var restricted) && restricted.ValueKind == JsonValueKind.True));
+                        msg.TryGetProperty("guestRestricted", out var restricted) && restricted.ValueKind == JsonValueKind.True,
+                        msg.TryGetProperty("guestEmpty", out var empty) && empty.ValueKind == JsonValueKind.True));
                 else promise.TrySetResult(msg.TryGetProperty("result", out var data) ? data : default);
             }
         }

@@ -112,6 +112,24 @@ func (s *server) page(ctx context.Context, method string, a args) (any, error) {
 	if k.Method == "noticesread" {
 		k.Method = "notices"
 	}
+	// Ordinary expansions go straight to the read-only guest SDK. The web
+	// pager below is used only for a specific insert_ids lookup or a root.
+	// Keep paging metadata out of the cache key: it only affects JSON shape.
+	if method == "replies" && a.Target == "" {
+		if a.Page < 0 || a.CommentID == "" || a.ID == "" {
+			return nil, errors.New("无效的评论请求")
+		}
+		var read func(context.Context) (any, error)
+		if a.Page == 0 {
+			next := s.guestReplyReader.Pages(a.ID, a.CommentID)
+			read = func(page context.Context) (any, error) { return next(page) }
+		}
+		batch, err := s.pages.takeContext(ctx, k, a.Page, read)
+		if err != nil || a.WithPageInfo {
+			return batch, err
+		}
+		return batch.(dy.ReplyPage).Rows, nil
+	}
 	if a.Page > 0 {
 		return s.pages.take(ctx, k, a.Page, nil)
 	}

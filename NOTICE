@@ -4,6 +4,10 @@ are adaptations for Windows of the Douyin functionality from
 https://github.com/margbug01/mydouyin
 Upstream revision 6ff210c112a6850ce1596547161bee71aea7e8fb
 
+Public reply reading also uses the unmodified opendy Go SDK distributed with
+MyDouyin, revision 329cb06d77e47d6a7158b921cc26a7747847e7b3 (Apache-2.0).
+https://github.com/margbug01/MyDouyin/tree/329cb06d77e47d6a7158b921cc26a7747847e7b3/opendy
+
 Core/internal/dy, Core/internal/media and Core/internal/sign contain extracted
 and modified portions of the original project. The upstream notices below
 are retained for attribution and may cover components outside this edition.
