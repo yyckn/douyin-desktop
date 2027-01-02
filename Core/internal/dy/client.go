@@ -50,11 +50,8 @@ type Client struct {
 	imSeq        atomic.Int32 // the IM requests' sequence
 	imRefreshFor string       // session whose next manual send needs fresh identity, under writeGate
 	refresh      atomic.Int32 // the feed's page, which two lists of it share
-	// replyPageUntil is the deadline for resuming a blocked read on
-	// the official page after interactive verification.
+	// Other web features can reuse an official verification. Never used by comments.
 	replyPageUntil atomic.Int64
-	// Reader affinity only. Never treated as verification of other operations.
-	warmRepliesUntil atomic.Int64
 	// generalVerifyUntil holds a UnixNano deadline after /general/search/single/
 	// returned ErrVerify so SearchGeneralElseVideos goes straight to /search/item/
 	// instead of repeatedly poking the more strictly rate-limited general endpoint.
@@ -84,7 +81,6 @@ func (c *Client) cooldown() time.Duration {
 }
 
 // KeepReplyPage marks a bounded interval after interactive verification.
-// The worker tracks whether verification was for the replies pane.
 func (c *Client) KeepReplyPage() {
 	c.replyPageUntil.Store(c.now().Add(c.cooldown()).UnixNano())
 	c.generalVerifyUntil.Store(0)
@@ -97,10 +93,9 @@ func (c *Client) KeepReplyPage() {
 // verification asks it from a page laid out instead.
 func (c *Client) onPage() bool { return c.now().UnixNano() < c.replyPageUntil.Load() }
 
-// ResetReplyPage lets the next Replies call try the direct Go client again.
+// ResetReplyPage clears the verified-page interval for other web features.
 func (c *Client) ResetReplyPage() {
 	c.replyPageUntil.Store(0)
-	c.warmRepliesUntil.Store(0)
 	c.generalVerifyUntil.Store(0)
 }
 
@@ -1087,6 +1082,8 @@ func (c *Client) callWithLoginContext(ctx context.Context, l login, method, path
 	case err != nil:
 	case resp.Header.Get("X-Vc-Bdturing-Parameters") != "":
 		err = heldBack(ErrVerify, path, extra)
+	case (path == commentsPath || path == repliesPath) && (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests):
+		err = ErrGuestUnavailable
 	case resp.StatusCode == http.StatusForbidden && path == videoDetailPath:
 		err = &VideoForbiddenError{SignedIn: hasLoggedInOrTicketGuardCookie(l.cookie)}
 	case resp.StatusCode != 200:
@@ -1797,7 +1794,7 @@ func (c *Client) CommentSearchPrompt(videoID string) (SearchPrompt, error) {
 		status
 		Data []struct{ Words []struct{ Word string } }
 	}
-	if err := c.getJSON("/aweme/v1/web/api/suggest_words/", fmt.Sprintf("business_id=30068&from_group_id=%s&count=5", url.QueryEscape(videoID)), &r); err != nil {
+	if err := c.commentResource("/aweme/v1/web/api/suggest_words/", fmt.Sprintf("business_id=30068&from_group_id=%s&count=5", url.QueryEscape(videoID)), &r); err != nil {
 		return SearchPrompt{}, err
 	}
 	for _, d := range r.Data {
@@ -2730,7 +2727,7 @@ func (c *Client) EmojiList() ([]Emoji, error) {
 			URL  addr   `json:"emoji_url"`
 		} `json:"emoji_list"`
 	}
-	if err := c.getJSON("/aweme/v1/web/emoji/list", "", &r); err != nil {
+	if err := c.commentResource("/aweme/v1/web/emoji/list", "", &r); err != nil {
 		return nil, err
 	}
 	out := make([]Emoji, 0, len(r.List))

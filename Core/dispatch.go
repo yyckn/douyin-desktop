@@ -12,7 +12,6 @@ import (
 )
 
 type args struct {
-	Prefetch                                               bool
 	Request                                                int64
 	ID, URL, Keyword, SecUID, UID, AuthorUID               string
 	Text, Name, CommentID, ReplyID, ReplyToReplyID, Target string

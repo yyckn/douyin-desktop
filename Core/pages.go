@@ -14,47 +14,30 @@ type pageKey struct {
 	Tab                                                       int
 }
 type cursor struct {
-	mu      sync.Mutex
-	used    time.Time
-	index   int
-	blocked bool
-	read    func(context.Context) (any, error)
+	mu    sync.Mutex
+	used  time.Time
+	index int
+	read  func(context.Context) (any, error)
 }
 type pageCache struct {
 	mu      sync.Mutex
 	cursors map[pageKey]*cursor
-	resume  map[pageKey]int
-	// Only a reply challenge should affect other threads. The client also
-	// checks the post-verification deadline before using the official page.
-	replyPage bool
 }
 
 func (p *pageCache) clear() {
 	p.mu.Lock()
 	p.cursors = nil
-	p.resume = nil
-	p.replyPage = false
 	p.mu.Unlock()
 }
 
-// Called with the worker profile exclusively locked. Retain only public
-// pagination positions, not results. A login, logout or switch clears all.
+// An account operation may invalidate private lists, not guest pagination.
+// Do not replay a blocked read or give it a verified browser session.
 func (p *pageCache) afterVerification() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.resume = make(map[pageKey]int)
-	p.replyPage = false
-	for k, cur := range p.cursors {
+	for k := range p.cursors {
 		if k.Method != "comments" && k.Method != "replies" {
 			delete(p.cursors, k)
-			continue
-		}
-		if cur.blocked {
-			p.resume[k] = cur.index
-			if k.Method == "replies" {
-				p.replyPage = true
-			}
-			cur.blocked = false
 		}
 	}
 }
@@ -76,15 +59,6 @@ func (p *pageCache) takeContext(ctx context.Context, k pageKey, n int, read func
 		p.cursors = make(map[pageKey]*cursor)
 	}
 	cur := p.cursors[k]
-	if trace := dy.CommentTrace(ctx); trace != nil && k.Method == "replies" {
-		trace.ReplyPage = p.replyPage
-	}
-	if index, ok := p.resume[k]; ok {
-		delete(p.resume, k)
-		if trace := dy.CommentTrace(ctx); trace != nil && n == index {
-			trace.Resume = true
-		}
-	}
 	if n == 0 {
 		if cur == nil && len(p.cursors) >= 64 {
 			var oldest pageKey
@@ -96,7 +70,6 @@ func (p *pageCache) takeContext(ctx context.Context, k pageKey, n int, read func
 				}
 			}
 			delete(p.cursors, oldest)
-			delete(p.resume, oldest)
 		}
 		cur = &cursor{read: read}
 		p.cursors[k] = cur
@@ -117,7 +90,6 @@ func (p *pageCache) takeContext(ctx context.Context, k pageKey, n int, read func
 		return nil, err
 	}
 	value, err := cur.read(ctx)
-	cur.blocked = errors.Is(err, dy.ErrVerify)
 	if err == nil {
 		cur.index++
 	}
@@ -158,16 +130,10 @@ func (s *server) page(ctx context.Context, method string, a args) (any, error) {
 			return nil, errors.New("无效的评论请求")
 		}
 		parent := ""
-		pages := c.CommentPages
 		if method == "replies" {
 			parent = a.CommentID
-			// Use service-supplied visibility, never an RPC flag or a failed
-			// request. Capture it for the lifetime of this pagination cursor.
-			if v, ok := s.videos.get(a.ID); ok && v.Public {
-				pages = c.PublicReplyPages
-			}
 		}
-		read := pages(a.ID, parent, a.Target)
+		read := c.CommentPages(a.ID, parent, a.Target)
 		return s.pages.takeContext(ctx, k, 0, func(page context.Context) (any, error) {
 			items, err := read(page)
 			if items == nil {

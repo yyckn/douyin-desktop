@@ -19,7 +19,7 @@ pwsh -NoProfile -File "$test/Measure.ps1" -Output $to -Reuse -Label hdr -Runs 1 
 pwsh -NoProfile -File "$test/Measure.ps1" -Output $to -Reuse -Label hdrNative -Runs 1 -Stress -Hdr -WindowsEngine
 ```
 
-带视频夹具的压力测试还会展开一级评论附带的回复、普通回复和返回验证的回复，确认最后一种只保留手动入口。可选的 `-Hdr` 需要 ffmpeg 的 libx265 和所选引擎的 HEVC Main 10 解码支持。它在本地合成 4K PQ、竖屏 HLG 和 10 位 SDR 片段，检查单档、重复档、多档切换及清晰度菜单；不检测显示器的输出亮度或色彩。
+带视频夹具的压力测试覆盖附带回复、普通回复、受限回复及其分页、预加载受限后重开侧栏和手动重试。测试确认读取不会弹出验证、改变登录状态或清空已加载内容；发布验证只用模拟服务返回，不实际发评论。可选的 `-Hdr` 需要 ffmpeg 的 libx265 和所选引擎的 HEVC Main 10 解码支持。它在本地合成 4K PQ、竖屏 HLG 和 10 位 SDR 片段，检查单档、重复档、多档切换及清晰度菜单；不检测显示器的输出亮度或色彩。
 
 - 用当前源码的副本构建框架依赖的 Release；测试代码**只注入副本**。脚本遇到已失效的替换点直接报错。单实例、配置和诊断按每次运行的 Sandbox 隔离；不注册系统通知。Go 进程、管道、序列化、视图模型、WinUI 布局、播放及图文缓存均保留。只用确定性数据替换 Go 业务分发；不访问抖音账号。测试目录中的 MyDouyin.exe 不是发行版。
 - 记录每次的 trace.txt、results.json、诊断日志和退出码。首轮会用 RenderTargetBitmap 保存离屏 XAML 截图，窗口材质区域可能透明，合成器或硬件视频平面可能为空。图片与压力测试会影响时延和占用，不能混入正式样本。

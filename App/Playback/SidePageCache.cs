@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     }
     private readonly Dictionary<(Type,string,string),Task> sidePages = new();
 
-    private async Task<T> ReadSidePage<T>(string method, object? args = null, CancellationToken ct = default, Task<T>? preload=null)
+    private async Task<T> ReadSidePage<T>(string method, object? args = null, CancellationToken ct = default, Task<T>? preload=null, bool retry=false)
     {
         ct.ThrowIfCancellationRequested();
         var owner = videoToken.Token;
@@ -33,8 +33,12 @@ public sealed partial class MainWindow
         var key = (typeof(T), method, JsonSerializer.Serialize(args));
         var start=Environment.TickCount64;
         var trace=playbackId;
-        var miss=!sidePages.TryGetValue(key, out var request) || request.IsCanceled || request.IsFaulted;
-        var cache=miss?"miss":request!.IsCompletedSuccessfully?"hit":"pending";
+        // A restricted root page is not a reason to poll each time the panel
+        // reopens. Only the inline retry action can repeat it for this video.
+        bool miss=!sidePages.TryGetValue(key, out var request) || request.IsCanceled ||
+            (request.IsFaulted && (retry || method!="Comments" ||
+                request.Exception?.InnerException is not ApiException {GuestRestricted:true}));
+        var cache=miss?"miss":request!.IsFaulted?"restricted":request.IsCompletedSuccessfully?"hit":"pending";
         if (miss)
         {
             // Observe speculative failures once as well. Dropping a completed
@@ -42,7 +46,7 @@ public sealed partial class MainWindow
             if (preload is { IsCanceled:false } warmed)
             {
                 request=warmed;
-                cache=warmed.IsCompletedSuccessfully ? "preloaded" : "preloading";
+                cache=warmed.IsFaulted ? "preload_failed" : warmed.IsCompletedSuccessfully ? "preloaded" : "preloading";
             }
             else request = Api.Call<T>(method, args, owner, trace);
             sidePages[key] = request;

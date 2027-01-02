@@ -433,7 +433,7 @@ func TestPageGetCaptchaFlagReturnsVerify(t *testing.T) {
 	c := &Client{signer: sign.New(ua)}
 	w := &fakeWeb{replies: []string{`{"http":200,"text":"","verify":true}`}}
 	c.SetWeb(w)
-	if _, err := c.pageGet("/aweme/v1/web/comment/list/reply/", "item_id=1"); !errors.Is(err, ErrVerify) {
+	if _, err := c.pageGet("/aweme/v1/web/general/search/single/", "keyword=test"); !errors.Is(err, ErrVerify) {
 		t.Fatalf("pageGet with verify flag: got %v, want ErrVerify", err)
 	}
 	if len(w.scripts) != 1 || !strings.Contains(w.scripts[0], "captcha_container") {
@@ -441,22 +441,22 @@ func TestPageGetCaptchaFlagReturnsVerify(t *testing.T) {
 	}
 }
 
-func TestCommentsFallsBackToPageOnVerifyOrEmpty(t *testing.T) {
-	c := &Client{
-		http: &http.Client{Transport: funcRT(func(r *http.Request) (*http.Response, error) {
-			return &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
-		})},
-		signer: sign.New(ua),
-	}
-	c.login.Store(&login{cookie: "sessionid=s"})
-	w := &fakeWeb{
-		replies: []string{reply(`{"status_code":0,"comments":[{"cid":"c1","text":"页面评论"}],"cursor":1,"has_more":0}`)},
-	}
+func TestCommentReadsNeverOpenTheAccountPage(t *testing.T) {
+	c, reqs := fakeDouyin(func(*http.Request) string { return "" })
+	c.login.Store(&login{cookie: "sessionid=s", signedIn: true})
+	w := &fakeWeb{}
 	c.SetWeb(w)
-
-	cs, err := c.Comments("v1")()
-	if err != nil || len(cs) != 1 || cs[0].Text != "页面评论" || len(w.scripts) != 1 {
-		t.Fatalf("comments fallback: cs=%+v err=%v scripts=%d", cs, err, len(w.scripts))
+	c.KeepReplyPage()
+	if _, err := c.Comments("v1")(); !errors.Is(err, ErrGuestUnavailable) || len(*reqs) != 1 {
+		t.Fatal("unexpected empty response", err)
+	}
+	for _, path := range []string{commentsPath, repliesPath} {
+		if _, err := c.pageGet(path, ""); !errors.Is(err, ErrGuestUnavailable) {
+			t.Fatal("unexpected WebView comment read", err)
+		}
+	}
+	if len(w.scripts) != 0 {
+		t.Fatal("guest reads touched the account browser")
 	}
 }
 

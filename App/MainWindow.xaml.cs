@@ -454,7 +454,7 @@ public sealed partial class MainWindow : Window
         if (closing) return;
         if (verify && automatic) RequireVerification(retryRead,source);
         else if (verify) DiagnosticsLog.Log($"verification.prompt mode=manual source={DiagnosticsLog.Name(source)}");
-        if (authActive || (verify && waitingForCommentPanel)) return;
+        if (authActive) return;
         Notice.Message = text;
         Notice.Severity = severity;
         Notice.ActionButton = verify ? ActionButton("去验证", () => ShowAccountOverlay(true,null,retryRead)) : null;
@@ -481,7 +481,6 @@ public sealed partial class MainWindow : Window
             return;
         }
         // A failed auxiliary request must not pause an otherwise playable video.
-        // Blocking comment reads opt into a modal explicitly at the call site.
         Toast(e.Message, InfoBarSeverity.Warning, e is ApiException { Verify: true }, automatic:current==null);
     }
     async void Run(Func<Task> action)

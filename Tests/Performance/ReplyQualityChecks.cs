@@ -10,50 +10,109 @@ public sealed partial class MainWindow
 {
     async Task CheckReplyAccess(Video video)
     {
-        // The same local clip keeps playing. Only the test worker supplies comments.
+        // The clip is local; all RPCs go to Fixture.go.txt, not a real account.
+        var original=video.ID;
+        bool accountBefore=signedIn;
+        int generation=authGeneration;
         video.Local=false;
+        Notice.IsOpen=false;
+        void CheckNoPrompt()
+        {
+            if (authActive || authGeneration!=generation || Notice.IsOpen || signedIn!=accountBefore ||
+                AccountOverlay.Visibility==Visibility.Visible || pendingReplyLoads!=0 ||
+                CommentProgress.Visibility!=Visibility.Collapsed)
+                throw new Exception("A read opened an account UI, changed login, or left a spinner");
+        }
+        static void Invoke(Button button) =>
+            ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
+        StackPanel Body(int i) => (StackPanel)((ContentControl)Thread.Items[i]).Content;
+        Button Find(int i,string title) => ((Grid)Body(i).Children.Last()).Children.OfType<Button>()
+            .Single(b=>b.Visibility==Visibility.Visible && AutomationProperties.GetName(b)==title);
+        async Task Click(int i,string title)
+        {
+            var slot=(ContentControl)Thread.Items[i];
+            Thread.ScrollIntoView(slot);
+            await Measurement.Until(()=>slot.IsLoaded && slot.Content!=null,"Realized reply row");
+            Invoke(Find(i,title));
+        }
+        async Task<Button> FooterRetry()
+        {
+            await Measurement.Until(()=>!commentLoading && Thread.Footer is StackPanel,"Inline root failure");
+            var panel=(StackPanel)Thread.Footer;
+            if (!panel.Children.OfType<TextBlock>().Single().Text.Contains("游客"))
+                throw new Exception("Guest status missing");
+            CheckNoPrompt();
+            return panel.Children.OfType<Button>().Single();
+        }
         try
         {
             ShowThread();
-            await Measurement.Until(()=>Thread.Items.Count==3 && !commentLoading,"Reply fixture");
+            await Measurement.Until(()=>Thread.Items.Count==4 && !commentLoading,"Reply fixture");
             var roots=await activeComments!.Rows;
             Root.UpdateLayout();
-            Button Toggle(int index)
-            {
-                var body=(StackPanel)((ContentControl)Thread.Items[index]).Content;
-                var bar=(Grid)body.Children.Last();
-                return bar.Children.OfType<Button>().Single(b=>b.Visibility==Visibility.Visible);
-            }
-            async Task Expand(int index)
-            {
-                // Only the first two roots are built eagerly. Let the ListView
-                // realize later rows before invoking the actual button.
-                var slot=(ContentControl)Thread.Items[index];
-                Thread.ScrollIntoView(slot);
-                await Measurement.Until(()=>slot.IsLoaded && slot.Content!=null,"Realized reply row");
-                var button=Toggle(index);
-                if (AutomationProperties.GetName(button)!="展开1条回复")
-                    throw new Exception("Unexpected reply count");
-                ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
-            }
             for(int i=0;i<2;i++)
             {
-                await Expand(i);
-                await Measurement.Until(()=>AutomationProperties.GetName(Toggle(i))=="收起回复","Missing replies");
+                await Click(i,"展开1条回复");
+                await Measurement.Until(()=>roots[i].ThreadState?.Expanded==true && pendingReplyLoads==0,"Missing replies");
             }
-            Notice.IsOpen=false;
-            await Expand(2);
-            await Measurement.Until(()=>Notice.IsOpen || authActive || waitingForCommentPanel,"No challenge action");
-            if (authActive || waitingForCommentPanel || Notice.ActionButton is not Button { Content:"去验证" } ||
-                pendingReplyLoads!=0 || roots[0].ThreadState?.Items.Single().ID!="one" ||
-                roots[1].ThreadState?.Items.Single().ID!="two")
-                throw new Exception("Challenge opened a modal or removed previously loaded replies");
+            await Click(2,"展开1条回复");
+            await Measurement.Until(()=>roots[2].ThreadState?.ReadError!=null && pendingReplyLoads==0,"Inline reply error");
+            if (roots[0].ThreadState?.Items.Single().ID!="one" ||
+                roots[1].ThreadState?.Items.Single().ID!="two" || !Find(2,"重试").IsEnabled)
+                throw new Exception("First reply restriction destroyed earlier threads");
+            CheckNoPrompt();
             Measurement.Mark("replyAccess",3);
+
+            // A blocked next page must not erase or duplicate the first page.
+            await Click(3,"展开2条回复");
+            await Measurement.Until(()=>roots[3].ThreadState?.NextPage==1 && pendingReplyLoads==0,"Partial reply thread");
+            await Click(3,"展开1条回复");
+            await Measurement.Until(()=>roots[3].ThreadState?.ReadError!=null && pendingReplyLoads==0,"Restricted continuation");
+            if (roots[3].ThreadState is not {NextPage:1,Items:[{ID:"kept"}]} ||
+                !Find(3,"收起回复").IsEnabled || !Find(3,"重试").IsEnabled)
+                throw new Exception("Reply pagination lost its cursor or rows");
+            CheckNoPrompt();
+            await Snapshot("guest-replies",Aside);
+            EndThread();
+
+            // Failed speculative reads are observed once and not replayed by
+            // the foreground pane. Neither closing nor reopening is a retry.
+            video.ID="guest-limited";
+            var lead=QueueComments(video,1);
+            try { await lead.Rows; throw new Exception("Expected a guest restriction"); }
+            catch (ApiException ex) when (ex.GuestRestricted && !ex.Verify && !ex.NeedLogin) { }
+            AdvanceComments(video,selected);
+            ShowThread();
+            await FooterRetry();
+            EndThread();
+            ShowThread();
+            var retry=await FooterRetry();
+            if (commentPage!=0 || Thread.Items.Count!=0)
+                throw new Exception("Automatic retry on open");
+            await Snapshot("guest-comments",Aside);
+            Invoke(retry);
+            await Measurement.Until(()=>Thread.Items.Count==1 && !commentLoading,"Manual retry");
+            LoadNextCommentPage();
+            await FooterRetry();
+            if (commentPage!=1 || Thread.Items.Count!=1 || !commentIds.Contains("recovered"))
+                throw new Exception("Guest restriction lost an existing page");
+            await Snapshot("guest-page",Aside);
+            // The same fixture must still route a publish challenge to the
+            // interactive flow, but never actually open a web page in tests.
+            try
+            {
+                await Api.Call<Comment>("PublishComment",new {video.ID,text="offline fixture"});
+                throw new Exception("Lost publish verification");
+            }
+            catch (ApiException ex) when (ex.Verify && !ex.GuestRestricted) { }
+            CheckNoPrompt();
+            Measurement.Mark("guestRestrictions",5);
         }
         finally
         {
             Notice.IsOpen=false;
             EndThread();
+            video.ID=original;
             video.Local=true;
         }
     }

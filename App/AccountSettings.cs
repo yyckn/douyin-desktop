@@ -158,7 +158,6 @@ public sealed partial class MainWindow
     bool syncingAccount;
     long nextAutomaticVerification;
     Action? resumeVerifiedRead;
-    bool waitingForCommentPanel;
     void RequireVerification(Action? retryRead=null,
         [System.Runtime.CompilerServices.CallerMemberName] string source="")
     {
@@ -168,13 +167,6 @@ public sealed partial class MainWindow
             DiagnosticsLog.Log($"verification.prompt mode=cooldown source={DiagnosticsLog.Name(source)}");
             return;
         }
-        if (retryRead!=null && discussion!=null && current is {Live:null} && SideTabs.SelectedIndex==0)
-        {
-            if (waitingForCommentPanel) return;
-            DiagnosticsLog.Log($"verification.prompt mode=checking source={DiagnosticsLog.Name(source)}");
-            ShowAccountOverlay(true,null,retryRead,waitForPanel:true);
-            return;
-        }
         DiagnosticsLog.Log($"verification.prompt mode=auto source={DiagnosticsLog.Name(source)}");
         ShowAccountOverlay(true,null,retryRead);
     }
@@ -182,72 +174,12 @@ public sealed partial class MainWindow
     Profile? blockTarget;
     void ShowLogin(bool verify) => ShowAccountOverlay(verify,null);
 
-    // Several independent reply fetches can finish together. Join only
-    // requests already in flight, with one continuation per thread.
-    readonly Dictionary<ReplyThread,Action> joinedReplyReads=new();
-    bool JoinCommentVerification(ReplyThread thread,Action resume)
-    {
-        if (!(waitingForCommentPanel || (authActive && verifying)) || resumeVerifiedRead==null)
-            return false;
-        joinedReplyReads.TryAdd(thread,resume);
-        return true;
-    }
-
-    // An API verification flag alone does not mean the site has presented
-    // anything the user can interact with. Keep playback and navigation live.
-    void CancelCommentPanelCheck()
-    {
-        if (!waitingForCommentPanel) return;
-        authGeneration++;
-        waitingForCommentPanel=false;
-        UpdateCommentProgress();
-        CancelAccount.IsEnabled=true;
-        joinedReplyReads.Clear();
-        resumeVerifiedRead=null;
-        account.Hide();
-        AccountOverlay.Visibility=Visibility.Collapsed;
-    }
-
-    void NoCommentPanel()
-    {
-        var retry=resumeVerifiedRead;
-        CancelCommentPanelCheck();
-        nextAutomaticVerification=Environment.TickCount64+300_000;
-        DiagnosticsLog.Log("verification.panel result=unavailable");
-        if (!closing && discussion!=null && SideTabs.SelectedIndex==0)
-            Toast("抖音要求验证，但网页暂未显示验证内容。可手动打开验证页，或稍后重试。",
-                InfoBarSeverity.Warning,verify:true,automatic:false,retryRead:retry);
-    }
-
-    void ShowAccountOverlay(bool verify, Profile? author, Action? retryRead=null, bool waitForPanel=false)
+    void ShowAccountOverlay(bool verify, Profile? author, Action? retryRead=null)
     {
         if (authActive || closing) return;
-        CancelCommentPanelCheck();
         resumeVerifiedRead=verify ? retryRead : null;
         blockTarget=author;
         verifying=verify;
-        waitingForCommentPanel=waitForPanel;
-        if (waitForPanel)
-        {
-            // WebView2 needs the final dimensions to lay out the challenge.
-            // Do not capture input or pause until a real panel is visible.
-            CancelAccount.IsEnabled=false;
-            UpdateCommentProgress();
-            AccountOverlay.IsHitTestVisible=false;
-            AccountOverlay.Opacity=0;
-            AccountOverlay.Visibility=Visibility.Visible;
-        }
-        else PresentAccountOverlay();
-        LoadLogin();
-    }
-
-    void PresentAccountOverlay()
-    {
-        if (waitingForCommentPanel)
-        {
-            waitingForCommentPanel=false;
-            UpdateCommentProgress();
-        }
         authActive=true;
         authResume=player?.IsPlaying==true;
         if (authResume) player?.Handle("pause");
@@ -262,12 +194,7 @@ public sealed partial class MainWindow
         CancelAccount.IsEnabled=true;
         CancelAccount.Content=blockTarget!=null?"关闭":"取消";
         CancelAccount.Focus(FocusState.Programmatic);
-    }
-    async Task LimitCommentPanelWait(int generation)
-    {
-        await Task.Delay(12000);
-        if (generation==authGeneration && waitingForCommentPanel && !closing)
-            NoCommentPanel();
+        LoadLogin();
     }
 
     async void LoadLogin()
@@ -285,38 +212,20 @@ public sealed partial class MainWindow
                     AccountHint.Text=$"请在 @{target.Name} 主页的「…」菜单中查看拉黑状态或手动拉黑。";
                 return;
             }
-            bool staged=waitingForCommentPanel;
-            if (staged) _=LimitCommentPanelWait(generation);
             var passed=await account.Show(verifying, () =>
             {
                 if (generation!=authGeneration || closing || syncingAccount) return;
-                if (waitingForCommentPanel)
-                {
-                    DiagnosticsLog.Log("verification.panel result=presented");
-                    PresentAccountOverlay();
-                }
                 LoginDone.IsEnabled=ReloadAccount.IsEnabled=true;
                 AccountHint.Text="请在官方页面完成验证。通过后将自动返回，未返回时可点击「完成验证」。";
-            },waitForPanel:staged);
+            });
             if (generation!=authGeneration || closing || syncingAccount) return;
-            if (waitingForCommentPanel)
-            {
-                if (!passed) { NoCommentPanel(); return; }
-                // An explicit official success callback needs no visible dialog.
-                waitingForCommentPanel=false;
-                UpdateCommentProgress();
-                authActive=true;
-                authResume=false;
-            }
             if (passed && verifying) { await FinishLogin(); return; }
             AccountHint.Text=verifying?"请在下方完成验证。若未自动返回，请点击「完成验证」。":"请扫码或使用抖音提供的登录方式，成功后点击「完成登录」。";
         }
         catch(OperationCanceledException) when (generation!=authGeneration || closing || syncingAccount) { }
         catch(Exception e)
         {
-            if (generation==authGeneration && !closing && !syncingAccount && waitingForCommentPanel)
-                NoCommentPanel();
-            else if (generation==authGeneration && !closing && !syncingAccount)
+            if (generation==authGeneration && !closing && !syncingAccount)
                 AccountHint.Text=e is TimeoutException && verifying ? "请在官方页面完成验证后，点击「完成验证」。" : e.Message;
         }
         finally
@@ -334,7 +243,6 @@ public sealed partial class MainWindow
     {
         if (!authActive || syncingAccount) return;
         authGeneration++;
-        joinedReplyReads.Clear();
         resumeVerifiedRead=null;
         if (verifying)
         {
@@ -372,7 +280,6 @@ public sealed partial class MainWindow
             signedIn=online;
             UpdateAccount();
             var retry=viewerChanged ? null : resumeVerifiedRead;
-            var joined=viewerChanged || !verifying ? Array.Empty<Action>() : joinedReplyReads.Values.ToArray();
             syncingAccount=false;
             EndLogin();
             if (verifying) deferWarmupUntil=0;
@@ -385,7 +292,6 @@ public sealed partial class MainWindow
             {
                 DiagnosticsLog.Log("verification.resume type=read");
                 retry();
-                foreach (var read in joined) read();
                 return;
             }
             if (current==null && (!verifying || !page.IsInbox)) Navigate(page,false);
@@ -394,13 +300,7 @@ public sealed partial class MainWindow
         }
         catch(Exception e)
         {
-            if (!closing && authActive && AccountOverlay.Opacity==0)
-            {
-                syncingAccount=false;
-                EndLogin();
-                Toast("未能同步验证结果，请稍后重试。",InfoBarSeverity.Warning);
-            }
-            else if (!closing) AccountHint.Text=e.Message;
+            if (!closing) AccountHint.Text=e.Message;
         }
         finally
         {

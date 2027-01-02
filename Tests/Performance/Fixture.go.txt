@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,6 +28,10 @@ var chatMedia = sync.OnceValues(func() (string, []byte) {
 	}))
 	return server.URL, png
 })
+
+// Model a guest restriction, then a successful explicit retry. No timer,
+// panel toggle or swipe should consume the second response.
+var guestReadCount atomic.Int32
 
 // Test copy only: replace the dispatch boundary, not the JSON transport, process,
 // view models, XAML or controls. No calls to a real account or public service.
@@ -69,6 +74,15 @@ func fixture(method string, a args) (any, error) {
 	case "unread":
 		return 0, nil
 	case "comments":
+		if a.ID == "guest-limited" {
+			if a.Page > 0 {
+				return nil, dy.ErrNeedLogin
+			}
+			if guestReadCount.Add(1) == 1 {
+				return nil, dy.ErrVerify
+			}
+			return []dy.Comment{{ID: "recovered", Text: "已收到的评论", Author: "甲", Time: at}}, nil
+		}
 		if a.Page != 0 {
 			return []dy.Comment{}, nil
 		}
@@ -76,12 +90,21 @@ func fixture(method string, a args) (any, error) {
 			{ID: "inline", Text: "自带回复", Author: "甲", Replies: 1, Time: at,
 				IncludedReplies: []dy.Comment{{ID: "one", Text: "已附带", Author: "乙", Time: at}}},
 			{ID: "open", Text: "公开回复", Author: "丙", Replies: 1, Time: at},
-			{ID: "challenge", Text: "需要验证", Author: "丁", Replies: 1, Time: at},
+			{ID: "challenge", Text: "这组回复暂时不可用", Author: "丁", Replies: 1, Time: at},
+			{ID: "partial", Text: "这组回复有下一页", Author: "戊", Replies: 2, Time: at},
 		}, nil
 	case "replies":
+		if a.CommentID == "partial" {
+			if a.Page != 0 {
+				return nil, dy.ErrNeedLogin
+			}
+			return []dy.Comment{{ID: "kept", Text: "已经加载的回复", Author: "乙", Time: at}}, nil
+		}
 		if a.CommentID == "open" {
 			return []dy.Comment{{ID: "two", Text: "公开内容", Author: "乙", Time: at}}, nil
 		}
+		return nil, dy.ErrVerify
+	case "publishcomment":
 		return nil, dy.ErrVerify
 	case "emojilist":
 		return []dy.Emoji{}, nil

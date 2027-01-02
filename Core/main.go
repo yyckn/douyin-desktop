@@ -28,15 +28,15 @@ type envelope struct {
 }
 
 type response struct {
-	Deferred  bool              `json:"deferred,omitempty"`
-	Comments  *dy.CommentTiming `json:"commentsTiming,omitempty"`
-	QueueMs   int64             `json:"queueMs"`
-	WorkMs    int64             `json:"workMs"`
-	ID        int64             `json:"id"`
-	Result    any               `json:"result"`
-	Error     string            `json:"error"`
-	Verify    bool              `json:"verify"`
-	NeedLogin bool              `json:"needLogin,omitempty"`
+	GuestRestricted bool              `json:"guestRestricted,omitempty"`
+	Comments        *dy.CommentTiming `json:"commentsTiming,omitempty"`
+	QueueMs         int64             `json:"queueMs"`
+	WorkMs          int64             `json:"workMs"`
+	ID              int64             `json:"id"`
+	Result          any               `json:"result"`
+	Error           string            `json:"error"`
+	Verify          bool              `json:"verify"`
+	NeedLogin       bool              `json:"needLogin,omitempty"`
 }
 
 type server struct {
@@ -148,12 +148,7 @@ func (s *server) handle(ctx context.Context, cancel context.CancelFunc, m envelo
 	work := time.Now()
 	var timing *dy.CommentTiming
 	if m.Method == "comments" || m.Method == "replies" {
-		// The profile selects the default read scope. A public reply cursor
-		// can narrow it before the first request, never as a denial fallback.
-		timing = &dy.CommentTiming{
-			Request: m.ID, Guest: !s.client.SignedIn(),
-			Prefetch: m.Method == "comments" && m.Args.Prefetch,
-		}
+		timing = &dy.CommentTiming{Guest: true}
 		ctx = dy.TraceComments(ctx, timing)
 	}
 	v, err := s.dispatch(ctx, m.Method, m.Args)
@@ -172,12 +167,24 @@ func (s *server) handle(ctx context.Context, cancel context.CancelFunc, m envelo
 	if err != nil {
 		r.Result = nil
 		r.Error = publicError(err)
-		r.NeedLogin = errors.Is(err, dy.ErrNeedLogin)
-		if timing != nil && timing.Prefetch {
-			// Speculative reads must not displace a pending user challenge.
-			r.Verify = errors.Is(err, dy.ErrVerify) || errors.Is(err, dy.ErrVerifyPassport)
-			r.Deferred = errors.Is(err, dy.ErrCommentDeferred) || r.Verify
-		} else {
+		// A guest failure must not trigger account expiry or take the single
+		// verification slot reserved for an interactive account operation.
+		needsLogin := errors.Is(err, dy.ErrNeedLogin)
+		challenge := errors.Is(err, dy.ErrVerify) || errors.Is(err, dy.ErrVerifyPassport)
+		switch m.Method {
+		case "comments", "replies", "emojilist", "emojis", "commentsearchprompt":
+			if needsLogin || challenge || errors.Is(err, dy.ErrGuestUnavailable) {
+				r.GuestRestricted = true
+				r.Error = dy.ErrGuestUnavailable.Error()
+			}
+		case "setcommentliked", "collectcommentsticker":
+			// These remain authenticated writes. Report rejection without
+			// automatically opening a login or verification flow in the pane.
+			if needsLogin || challenge {
+				r.Error = "操作未完成，请稍后再试"
+			}
+		default:
+			r.NeedLogin = needsLogin
 			r.Verify = s.rememberChallenge(err)
 		}
 	}
@@ -239,9 +246,6 @@ func (s *server) Load(ctx context.Context, address string, layout bool) error {
 }
 
 func (s *server) Eval(ctx context.Context, script string) ([]byte, error) {
-	if t := dy.CommentTrace(ctx); t != nil {
-		return s.invoke(ctx, "Eval", map[string]any{"js": script, "commentRequest": t.Request})
-	}
 	return s.invoke(ctx, "Eval", map[string]string{"js": script})
 }
 
@@ -354,7 +358,7 @@ func (s *server) syncCookies(verified bool) (bool, error) {
 	if err = s.client.SaveCookies(cs); err != nil {
 		return false, err
 	}
-	// Signing in during verification starts a different comment scope.
+	// Only retain guest cursors when the account itself did not change.
 	resume := verified && wasSignedIn == s.client.SignedIn()
 	s.resetState(resume)
 	if resume {

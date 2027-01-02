@@ -17,13 +17,8 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
     private CancellationTokenSource? idle;
     private bool visible, retired, minimized;
     private bool lowMemory;
-    private bool readingReplies;
-    private long lastCommentPage, lastScrollRenewal;
-    private bool RecentCommentPage => lastCommentPage!=0 && Environment.TickCount64-lastCommentPage<120_000;
-    private bool KeepCommentPage => readingReplies && !minimized && RecentCommentPage && !UnderMemoryPressure();
-
     private int IdleDelay(bool needsLayout) => minimized || UnderMemoryPressure() ? 2000 :
-        readingReplies && RecentCommentPage ? 45000 : needsLayout ? 15000 : 9000;
+        needsLayout ? 15000 : 9000;
 
     private static bool UnderMemoryPressure()
     {
@@ -47,13 +42,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
                     if (retired) throw new OperationCanceledException();
                     var wait=Environment.TickCount64-queued;
                     if (wait>=100) DiagnosticsLog.Log($"browser.queue method={DiagnosticsLog.Name(method)} ms={wait}");
-                    long request=method=="Eval" && args.TryGetProperty("commentRequest",out var r) ? r.GetInt64() : 0;
-                    if (request!=0)
-                    {
-                        if (!Api.IsPending(request)) throw new OperationCanceledException();
-                        lastCommentPage=Environment.TickCount64;
-                    }
-                    t.TrySetResult(await Execute(method, args, request, wait));
+                    t.TrySetResult(await Execute(method, args, wait));
                 }
                 finally { gate.Release(); ScheduleClose(); }
             }
@@ -185,7 +174,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
             return sdk.frontierSign({"X-MS-STUB":"STUB_VALUE"})?.["X-Bogus"] || "";
         })()
         """;
-    private async Task<object?> Execute(string method, JsonElement args, long request, long wait)
+    private async Task<object?> Execute(string method, JsonElement args, long wait)
     {
         if (method=="LiveSDK") return await LiveSDK(args.GetProperty("stub").GetString()!);
         long beginning=Environment.TickCount64;
@@ -213,13 +202,11 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
                 }).ToArray();
             case "Eval":
                 var cold=loaded=="";
-                if (request!=0 && !Api.IsPending(request)) throw new OperationCanceledException();
                 if (cold) await Load(web, LoginUrl);
-                if (request!=0 && !Api.IsPending(request)) throw new OperationCanceledException();
                 if (!Official(web.Source)) throw new ApiException("请重新登录抖音。");
                 var started=Environment.TickCount64;
                 try { return await Evaluate(web, args.GetProperty("js").GetString()!, verificationWait?.Token ?? default); }
-                finally { DiagnosticsLog.Log($"browser.eval cold={cold} script_ms={Environment.TickCount64-started} req={request} queue_ms={wait} setup_ms={ready-beginning} load_ms={started-ready}"); }
+                finally { DiagnosticsLog.Log($"browser.eval cold={cold} script_ms={Environment.TickCount64-started} queue_ms={wait} setup_ms={ready-beginning} load_ms={started-ready}"); }
             default: throw new ApiException("不支持的账户操作");
         }
     }
@@ -302,7 +289,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         (!reply.TryGetProperty("is_block",out var flag) || flag.ValueKind==JsonValueKind.True ||
             flag.ValueKind==JsonValueKind.Number && flag.TryGetInt32(out var bit) && bit==1);
 
-    // A separate control keeps the account page available for comments and login.
+    // A separate control keeps the account page available for publishing and login.
     // One invocation owns one author page and can submit at most one confirmation.
     public static async Task<string> BlockAuthor(Grid root,string profile,string id,Func<bool> stillActive)
     {
@@ -451,7 +438,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         })()
         """;
 
-    public async Task<bool> Show(bool verify, Action ready, bool waitForPanel=false)
+    public async Task<bool> Show(bool verify, Action ready)
     {
         var attempt = ++generation;
         visible = true;
@@ -481,15 +468,10 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
                     return false;
                 }
             }
-            // A page-originated read may already have displayed the real
-            // prompt. Do not relaunch it or navigate away from that prompt.
-            bool existing = waitForPanel && view?.CoreWebView2 is { } opened && Official(opened.Source) &&
-                await opened.ExecuteScriptAsync(VerificationStatus)=="\"shown\"";
             token.ThrowIfCancellationRequested();
-            var request = existing ? Task.FromResult(false) : Callback();
-            if (existing || !waitForPanel) ready();
-            long panelDeadline=Environment.TickCount64+6000;
-            bool seenPanel=existing, callbackRead=false;
+            var request = Callback();
+            ready();
+            bool seenPanel=false, callbackRead=false;
             long until = Environment.TickCount64 + 180_000;
             while (visible && attempt==generation && !retired && Environment.TickCount64<until)
             {
@@ -509,19 +491,13 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
                     var status = await web.ExecuteScriptAsync(VerificationStatus);
                     token.ThrowIfCancellationRequested();
                     if (!visible || attempt!=generation || retired || !Official(web.Source)) return false;
-                    if (!seenPanel && status=="\"shown\"")
-                    {
-                        seenPanel=true;
-                        if (waitForPanel) ready();
-                    }
+                    if (status=="\"shown\"") seenPanel=true;
                     if (seenPanel && status=="\"passed\"" && Official(web.Source) && visible && attempt==generation)
                     {
                         DiagnosticsLog.Log("verification.completed source=visibleStatus");
                         return true;
                     }
                 }
-                if (waitForPanel && !seenPanel && Environment.TickCount64>=panelDeadline)
-                    return false;
                 var delay = Task.Delay(350,token);
                 if (callbackRead) await delay;
                 else await Task.WhenAny(request,delay);
@@ -541,23 +517,6 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         generation++;
         visible = false;
         ScheduleClose();
-    }
-
-    // Don't launch a browser speculatively for each video: a normal comment
-    // read needs none. Only extend the lease of a recently used comment page.
-    public void SetReplyInterest(bool active)
-    {
-        if (readingReplies==active) return;
-        readingReplies=active;
-        if (!visible && view!=null && gate.CurrentCount!=0 && RecentCommentPage) ScheduleClose();
-    }
-
-    public void ReadingComments()
-    {
-        if (!readingReplies || minimized || visible || view==null || gate.CurrentCount==0 ||
-            lastCommentPage==0 || Environment.TickCount64-lastScrollRenewal<5000) return;
-        lastScrollRenewal=Environment.TickCount64;
-        if (KeepCommentPage) ScheduleClose();
     }
 
     public void SetMinimized(bool value)
@@ -591,14 +550,7 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
                 }
             }
             finally { gate.Release(); }
-            // Recheck pressure without keeping the page alive indefinitely.
-            if (closeAfter==45000)
-            {
-                await Task.Delay(8000,token);
-                if (KeepCommentPage) await Task.Delay(closeAfter-9000,token);
-                else closeAfter=9000;
-            }
-            else await Task.Delay(closeAfter-1000,token);
+            await Task.Delay(closeAfter-1000,token);
             await gate.WaitAsync(token);
             try
             {
@@ -645,7 +597,6 @@ internal sealed class OfficialAccount(Grid host, Grid Overlay, string? profileKe
         }
         if (!visible) Overlay.Visibility=Visibility.Collapsed;
         view = null;
-        lastCommentPage=0;
         lowMemory=false;
         loaded = "";
     }

@@ -212,7 +212,7 @@ public sealed partial class MainWindow
                 Toast("此直播没有预览流，点击进入直播间即可观看。");
                 return;
             }
-            if(reopen)ShowThread(tab:sideTab,waitForLive:needsLive,inherited:true);
+            if(reopen)ShowThread(tab:sideTab,waitForLive:needsLive);
         }
         Run(async () =>
         {
@@ -284,7 +284,7 @@ public sealed partial class MainWindow
                 else if (prefs.Positions.TryGetValue(v.ID,out double position)) player.Seek(position);
             }
             BeginBullets();
-            if (openComments || (reopen && !needsDetail && !needsLive)) ShowThread(tab:sideTab,inherited:!openComments);
+            if (openComments || (reopen && !needsDetail && !needsLive)) ShowThread(tab:sideTab);
             else if(discussion!=null && (needsDetail || needsLive))
                 SetPanelContent(ActivePage,v,Math.Max(SideTabs.SelectedIndex,0));
         });

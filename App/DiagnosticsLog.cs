@@ -38,6 +38,7 @@ internal static class DiagnosticsLog
     {
         OperationCanceledException => "cancelled",
         TimeoutException => "timeout",
+        ApiException { GuestRestricted:true } => "guest_restricted",
         ApiException { Verify:true } => "verification",
         ApiException { NeedLogin:true } => "login_required",
         ApiException api when api.Message.Contains("403",StringComparison.Ordinal) => "forbidden",

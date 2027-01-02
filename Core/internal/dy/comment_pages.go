@@ -15,17 +15,14 @@ const (
 	repliesPath  = "/aweme/v1/web/comment/list/reply/"
 )
 
-var ErrCommentDeferred = errors.New("等待前台加载评论")
+// ErrGuestUnavailable is a read restriction, not an instruction to authenticate.
+var ErrGuestUnavailable = errors.New("游客暂时无法查看，请稍后再试")
 
-// Report only timings, route and guest status, never content or account identifiers.
+// Diagnostics are output only. They must never select a profile or transport.
 type CommentTiming struct {
-	Guest                              bool
-	ReplyPage                          bool  `json:"-"`
-	Prefetch                           bool  `json:"-"`
-	Request                            int64 `json:"-"`
-	Resume                             bool  `json:"-"`
-	Direct, Page                       int
-	DirectMs, GateMs, PageMs, DecodeMs int64
+	Guest              bool
+	Direct             int
+	DirectMs, DecodeMs int64
 }
 
 type commentTraceKey struct{}
@@ -84,29 +81,40 @@ func decodeComments(data []byte) (commentResult, error) {
 	}
 }
 
-// CommentPages shares the normal read-only client between roots and replies.
-// Only a successful HTTP response with no body can require one page read.
-// A challenge, denial, login error or timeout ends this attempt immediately.
+// guestCommentSession deliberately starts from an empty login, even when the
+// current profile is signed out but still has other cookies. The only allowed
+// cookie is the existing anonymous device ID. Never change the account or
+// rotate the device in response to a rejected request.
+func (c *Client) guestCommentSession(ctx context.Context) login {
+	c.ensureAnonymous(ctx)
+	return login{cookie: extractCookiePair(c.cookies().cookie, "ttwid")}
+}
+
+// Keep the public emoji catalogue and the optional comment-search hint in
+// the same read scope as the comments that caused them to be requested.
+func (c *Client) commentResource(path, query string, v interface{ code() int }) error {
+	ctx := context.Background()
+	b, err := c.callWithLoginContext(ctx, c.guestCommentSession(ctx), "GET", path, query, "")
+	return decodeReply(path, b, err, v)
+}
+
+// CommentPages has one read-only route for every root, reply and page.
+// It never borrows the account browser, even after a verified write.
 func (c *Client) CommentPages(videoID, parent, target string) func(context.Context) ([]Comment, error) {
-	return c.commentPages(videoID, parent, target, false)
-}
-
-// PublicReplyPages selects a read-only scope before I/O, independently of
-// diagnostics. Do not switch identity after a failed read.
-func (c *Client) PublicReplyPages(videoID, parent, target string) func(context.Context) ([]Comment, error) {
-	return c.commentPages(videoID, parent, target, parent != "")
-}
-
-func (c *Client) commentPages(videoID, parent, target string, publicReply bool) func(context.Context) ([]Comment, error) {
 	path := commentsPath
 	if parent != "" {
 		path = repliesPath
 	}
-	cursor, done, preferPage := 0, false, false
+	var reader *login
+	cursor, done := 0, false
 	return func(ctx context.Context) ([]Comment, error) {
 		trace := CommentTrace(ctx)
-		guest := publicReply || trace != nil && trace.Guest
-		for !done {
+		for emptyPages := 0; !done; emptyPages++ {
+			// Skip an empty intermediate page, but never spin through a
+			// service returning only empty pages with advancing cursors.
+			if emptyPages >= 3 {
+				return nil, errors.New("暂时没有可显示的评论，请稍后重试")
+			}
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
@@ -123,80 +131,30 @@ func (c *Client) commentPages(videoID, parent, target string, publicReply bool) 
 					q += "&insert_ids=" + url.QueryEscape(id)
 				}
 			}
-
-			// Once a signed-in viewer has explicitly verified reply access, do
-			// not discard that verified session just because the next work is
-			// public. A fresh challenge still stops the read immediately.
-			useVerifiedPage := trace != nil && c.onPage() &&
-				(trace.Resume || (parent != "" && trace.ReplyPage && (!guest || c.SignedIn())))
-			// As in RepliesAt, reuse a recently successful official reader
-			// across adjacent threads. A cold reader still starts directly.
-			accountReply := parent != "" && !guest && c.SignedIn()
-			warm := accountReply && c.now().UnixNano() < c.warmRepliesUntil.Load()
-			page := c.web != nil && (preferPage || useVerifiedPage || warm)
-			var b []byte
-			var err error
-			if !page {
-				start := time.Now()
-				c.ensureAnonymous(ctx)
-				reader := c.cookies()
-				if publicReply && reader.signedIn {
-					// Same device, public data only. Never mutate the profile,
-					// create another device, or retry with different credentials.
-					reader = login{cookie: extractCookiePair(reader.cookie, "ttwid")}
-				}
-				b, err = c.callWithLoginContext(ctx, reader, "GET", path, q, "")
-				if trace != nil {
-					trace.Guest = guest
-					trace.Direct++
-					trace.DirectMs += time.Since(start).Milliseconds()
-				}
-				if err != nil {
-					return nil, heldBack(err, path, q)
-				}
-				// Public reads must not open the account browser on an empty
-				// response. Only the explicitly verified page may be resumed.
-				if len(bytes.TrimSpace(b)) == 0 {
-					if guest {
-						return nil, errors.New("游客暂时无法读取这页评论或回复，请稍后重试")
-					}
-					page = c.web != nil
-				}
+			start := time.Now()
+			if reader == nil {
+				session := c.guestCommentSession(ctx)
+				reader = &session
 			}
-			if page {
-				if trace != nil && trace.Prefetch {
-					return nil, ErrCommentDeferred
-				}
-				if err = ctx.Err(); err != nil {
-					return nil, err
-				}
-				start := time.Now()
-				if trace != nil {
-					trace.Guest = !c.SignedIn()
-				}
-				b, err = c.pageReadContext(ctx, path, q, "")
-				if trace != nil {
-					trace.Page++
-					trace.PageMs += time.Since(start).Milliseconds()
-				}
-				if err != nil {
-					return nil, heldBack(err, path, q)
-				}
+			b, err := c.callWithLoginContext(ctx, *reader, "GET", path, q, "")
+			if trace != nil {
+				trace.Guest = true
+				trace.Direct++
+				trace.DirectMs += time.Since(start).Milliseconds()
+			}
+			if err != nil {
+				return nil, err
 			}
 			if err = ctx.Err(); err != nil {
 				return nil, err
 			}
 			if len(bytes.TrimSpace(b)) == 0 {
-				return nil, errors.New("没有收到评论数据，请稍后重试")
+				return nil, ErrGuestUnavailable
 			}
-			start := time.Now()
+			start = time.Now()
 			r, err := decodeComments(b)
 			if err != nil {
-				if publicReply && !page && c.SignedIn() && errors.Is(err, ErrNeedLogin) {
-					// A public-read restriction says nothing about account expiry.
-					return nil, errors.New("这组回复不支持游客查看，请在抖音中查看")
-				}
-				return nil, heldBack(err, path, q)
+				return nil, err
 			}
 			out := make([]Comment, len(r.List))
 			for i, x := range r.List {
@@ -211,10 +169,6 @@ func (c *Client) commentPages(videoID, parent, target string, publicReply bool) 
 			if err = ctx.Err(); err != nil {
 				return nil, err
 			}
-			if accountReply && page && len(out) != 0 {
-				c.warmRepliesUntil.Store(c.now().Add(c.cooldown()).UnixNano())
-			}
-			preferPage = page
 			done = r.HasMore == 0 || r.Cursor <= cursor
 			cursor = r.Cursor
 			if len(out) > 0 {

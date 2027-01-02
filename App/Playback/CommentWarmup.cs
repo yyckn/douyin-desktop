@@ -46,8 +46,8 @@ public sealed partial class MainWindow
 
     bool commentOwnerSignedIn;
 
-    // Do not reuse guest rows, inline replies or cursors after signing in.
-    // On expiry close the old thread; never retry it as a different viewer.
+    // Reads stay anonymous. Rows can still contain locally posted replies,
+    // like state, and account-specific controls, so discard them on sign-in/out.
     void UpdateCommentScope()
     {
         if (commentOwnerSignedIn==signedIn) return;
@@ -99,8 +99,12 @@ public sealed partial class MainWindow
         commentDirection=(index<selected ? -1 : 1)*(player?.Reverse==true ? -1 : 1);
     }
 
-    bool MayPrimeComments => !closing && !authActive && !waitingForCommentPanel && !browserMinimized && pendingReplyLoads==0 && discussion!=null && SideTabs.SelectedIndex==0 &&
-        (signedIn || commentPage>0) && Thread.Footer is not Button &&
+    // Keep a guest restriction separate from account and playback warmup.
+    long guestPreloadPausedUntil;
+    void PauseGuestPreload() => guestPreloadPausedUntil=Environment.TickCount64+300_000;
+
+    bool MayPrimeComments => !closing && !authActive && !browserMinimized && pendingReplyLoads==0 && discussion!=null && SideTabs.SelectedIndex==0 &&
+        commentPage>0 && (Thread.Footer==null || !commentHasMore) && Environment.TickCount64>=guestPreloadPausedUntil &&
         selected>=0 && current!=null && player?.OpeningBuffered==true &&
         Environment.TickCount64>=Math.Max(deferWarmupUntil,nextBackgroundVerification);
 
@@ -139,7 +143,7 @@ public sealed partial class MainWindow
         if(aheadComments.Remove(item.ID,out var stale))stale.Dispose();
         var entry=new FirstComments(item.ID);
         aheadComments.Add(item.ID,entry);
-        entry.Rows=Api.Call<Comment[]>("Comments",new {item.ID,page=0,prefetch=true},entry.Lifetime.Token,playbackId);
+        entry.Rows=Api.Call<Comment[]>("Comments",new {item.ID,page=0},entry.Lifetime.Token,playbackId);
         _=FinishCommentLead(entry,rank,playbackId);
         return entry;
     }
@@ -161,9 +165,9 @@ public sealed partial class MainWindow
         catch(Exception ex)
         {
             if(entry.Lifetime.IsCancellationRequested)return;
-            if(ex is ApiException {Verify:true} or ApiException {NeedLogin:true} ||
+            if(ex is ApiException {GuestRestricted:true} or ApiException {Verify:true} or ApiException {NeedLogin:true} ||
                ex.Message.Contains("403") || ex.Message.Contains("429"))
-                deferWarmupUntil=Environment.TickCount64+300_000;
+                PauseGuestPreload();
             DiagnosticsLog.Log($"warm.comments play={trace} rank={rank} result={DiagnosticsLog.Outcome(ex)}");
         }
     }
