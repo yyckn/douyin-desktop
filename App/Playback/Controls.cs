@@ -1,5 +1,8 @@
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Hosting;
@@ -398,7 +401,7 @@ public sealed partial class PlayerView
     private void ChromeTick(long now)
     {
         if (now > chromeUntil && !hovering && !dragging && !editingSearch && (!paused || hasOverlay || miniMode) &&
-            !failed && !hidingChrome && Chrome.Visibility == Visibility.Visible)
+            pictureFlyout?.IsOpen != true && !failed && !hidingChrome && Chrome.Visibility == Visibility.Visible)
         {
             AnimateChrome(false);
         }
@@ -585,22 +588,91 @@ public sealed partial class PlayerView
     private void ChapterMenu(object sender, RoutedEventArgs e) => Menu(sender, ChapterItems());
     private void QualityMenu(object sender, RoutedEventArgs e) => Menu(sender, QualityItems());
     private void SpeedMenu(object sender, RoutedEventArgs e) => Menu(sender, RateItems());
-    private IEnumerable<MenuFlyoutItemBase> ModeItems()
+    private MenuFlyout? pictureFlyout;
+
+    private void AddPictureItems(MenuFlyout menu, bool nested)
     {
-        yield return Entry("自由移动视频", () => SetFreeMove(!freeMove), freeMove);
-        yield return new MenuFlyoutSeparator();
+        var sub = nested ? new MenuFlyoutSubItem { Text = ModeText.Text } : null;
+        if (sub != null) menu.Items.Add(sub);
+        var items = sub?.Items ?? menu.Items;
+        MenuFlyoutItem? rotating = null;
+
+        void AddTurn(string text, int step)
+        {
+            var icon = new FontIcon { Glyph = "\uE7AD" };
+            if (step < 0)
+            {
+                icon.RenderTransformOrigin = new(.5, .5);
+                icon.RenderTransform = new ScaleTransform { ScaleX = -1 };
+            }
+            var item = new MenuFlyoutItem { Text = text, Icon = icon };
+            item.Click += (sender, _) =>
+            {
+                rotating = (MenuFlyoutItem)sender;
+                TurnPicture(step);
+            };
+            items.Add(item);
+        }
+
+        items.Add(Entry("自由移动视频", () => SetFreeMove(!freeMove), freeMove));
+        items.Add(new MenuFlyoutSeparator());
+        AddTurn("向左旋转", -1);
+        AddTurn("向右旋转", 1);
+        items.Add(new MenuFlyoutSeparator());
         foreach (var (name,index) in Modes.Select((name,i)=>(name,i)))
-            yield return Entry(name, () => {
+            items.Add(Entry(name, () => {
                 mode=index;
                 SetFreeMove(false);
                 saveAt=Now+300;
-            }, !freeMove && mode==index);
+            }, !freeMove && mode==index));
+
+        // Cancel only the automatic dismissal caused by a rotation, never
+        // Escape, an outside click, a mode change or a new video.
+        menu.Closing += (flyout, args) =>
+        {
+            if (rotating is not { } item) return;
+            rotating = null;
+            args.Cancel = true;
+            if (sub == null) return;
+            // WinUI collapses a submenu before the parent raises Closing.
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!flyout.IsOpen || !sub.IsLoaded) return;
+                // An item can stay loaded during the submenu's closing animation.
+                var peer = FrameworkElementAutomationPeer.CreatePeerForElement(sub);
+                if (peer?.GetPattern(PatternInterface.ExpandCollapse) is IExpandCollapseProvider branch &&
+                    branch.ExpandCollapseState == ExpandCollapseState.Collapsed)
+                {
+                    branch.Expand();
+                    item.Focus(FocusState.Programmatic);
+                }
+            });
+        };
     }
-    private void ModeMenu(object sender, RoutedEventArgs e) => Menu(sender, ModeItems());
+
+    private void ShowPictureMenu(object sender, MenuFlyout menu)
+    {
+        pictureFlyout = menu;
+        menu.Closed += (flyout, _) =>
+        {
+            if (!ReferenceEquals(pictureFlyout, flyout)) return;
+            pictureFlyout = null;
+            chromeUntil = Now + ChromeHideDelayMs;
+        };
+        menu.ShowAt((FrameworkElement)sender);
+    }
+
+    private void ModeMenu(object sender, RoutedEventArgs e)
+    {
+        var menu = new MenuFlyout { Placement = FlyoutPlacementMode.Top };
+        AddPictureItems(menu, nested:false);
+        ShowPictureMenu(sender, menu);
+    }
 
     private void Options(object sender, RoutedEventArgs e)
     {
-        var options = new List<MenuFlyoutItemBase>();
+        var menu = new MenuFlyout { Placement = FlyoutPlacementMode.Top };
+        var options = menu.Items;
         if (LiveNow && RefreshLive.Visibility == Visibility.Collapsed)
             options.Add(Entry("刷新直播", () => Dispatch("refreshLive")));
         if (Chapters.Visibility == Visibility.Collapsed && current?.Chapters.Length > 0)
@@ -610,7 +682,7 @@ public sealed partial class PlayerView
         if (Definition.Visibility == Visibility.Collapsed && ShowDefinition)
             options.Add(Sub($"清晰度 · {DefinitionText.Text}", QualityItems()));
         if (ModeButton.Visibility == Visibility.Collapsed)
-            options.Add(Sub("画面比例", ModeItems()));
+            AddPictureItems(menu, nested:true);
         if (AudioButton.Visibility == Visibility.Collapsed)
             options.Add(Entry("听抖音", () => Handle("audio"), listening));
         if (Loop.Visibility == Visibility.Collapsed && !LiveNow)
@@ -631,6 +703,6 @@ public sealed partial class PlayerView
             options.Add(Sub("音量", new[] { Entry("静音", () => Handle("mute"), muted),
                 Entry("增加音量", () => Volume.Value = Math.Min(100,Volume.Value+10)),
                 Entry("降低音量", () => Volume.Value = Math.Max(0,Volume.Value-10)) }));
-        if (options.Count > 0) Menu(sender, options);
+        if (options.Count > 0) ShowPictureMenu(sender, menu);
     }
 }

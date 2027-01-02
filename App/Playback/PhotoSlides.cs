@@ -12,14 +12,17 @@ public sealed partial class PlayerView
     // visible source with an undecoded bitmap, even when scrubbing backwards.
     private sealed class PhotoFrame
     {
-        internal readonly TranslateTransform Offset = new();
+        internal readonly CompositeTransform Transform = new();
+        // The swipe stays horizontal even when the image itself is rotated.
+        internal double Offset { get => Canvas.GetLeft(View); set => Canvas.SetLeft(View, value); }
         internal readonly Image View;
         internal bool Ready, TriedFallback, Failed;
         internal readonly CancellationTokenSource Lifetime = new();
 
         internal PhotoFrame(Stretch stretch)
         {
-            View = new Image { Stretch = stretch, RenderTransform = Offset, Opacity = 0 };
+            View = new Image { Stretch = stretch, RenderTransform = Transform, Opacity = 0 };
+            Offset = 0;
         }
     }
 
@@ -38,7 +41,7 @@ public sealed partial class PlayerView
         foreach (var (key, frame) in photoFrames)
         {
             if (!frame.Ready || frame.View.Opacity == 0) continue;
-            double offset = Math.Abs(frame.Offset.X + PhotoOffset.X);
+            double offset = Math.Abs(frame.Offset + PhotoOffset.X);
             if (offset >= distance) continue;
             index = key;
             distance = offset;
@@ -64,6 +67,7 @@ public sealed partial class PlayerView
         var frame = new PhotoFrame(Still.Stretch);
         photoFrames.Add(index, frame);
         var view = frame.View;
+        SizePicture(view, frame.Transform, Stage.ActualWidth, Math.Max(0, Stage.ActualHeight - DrawerInset.Y));
         view.Tag = index;
         view.ImageOpened += PhotoOpened;
         view.ImageFailed += PhotoFailed;
@@ -223,7 +227,7 @@ public sealed partial class PlayerView
         PhotoOffset.X = 0;
         foreach (var (index, frame) in photoFrames)
         {
-            frame.Offset.X = 0;
+            frame.Offset = 0;
             frame.View.Opacity = index == visiblePhoto ? 1 : 0;
         }
     }
@@ -258,7 +262,7 @@ public sealed partial class PlayerView
     private void PlaceNeighbor(int index, int direction)
     {
         var frame = photoFrames[index];
-        frame.Offset.X = direction * Stage.ActualWidth;
+        frame.Offset = direction * Stage.ActualWidth;
         frame.View.Opacity = 1;
     }
 

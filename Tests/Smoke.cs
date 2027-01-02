@@ -236,11 +236,14 @@ public sealed partial class MainWindow
                 Math.Abs(PlayerView.LoudnessGainDb(new(true,-24,.5))-5.0206)>.001)
                 throw new Exception("Loudness target, boost limit or peak headroom");
             var quickReturn = new Video { ID="quick-return" };
-            swipePositions[quickReturn.ID]=(2.5,1000);
-            if (SwipePosition(quickReturn,6000)!=2.5 || SwipePosition(quickReturn,6000)!=0)
+            var bookmark=new SwipeState(2.5,3,1000);
+            swipePositions[quickReturn.ID]=bookmark;
+            if (PreviewTurns(quickReturn,6000)!=3 || TakeSwipeState(quickReturn,6000)!=bookmark ||
+                TakeSwipeState(quickReturn,6000)!=default)
                 throw new Exception("Five-second swipe resume boundary or consumption");
-            swipePositions[quickReturn.ID]=(2.5,1000);
-            if (SwipePosition(quickReturn,6001)!=0) throw new Exception("Expired swipe position");
+            swipePositions[quickReturn.ID]=bookmark;
+            if (PreviewTurns(quickReturn,6001)!=0 || TakeSwipeState(quickReturn,6001)!=default)
+                throw new Exception("Expired swipe position or rotation");
             Navigate(new("Picks","精选"),false);
             await CheckPreview();
             Log("Image preview decode, zoom, replacement and close OK");

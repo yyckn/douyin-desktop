@@ -51,7 +51,7 @@ public sealed partial class MainWindow
         Navigate(new("Picks", "精选"));
         await Measurement.Until(() => !busy && items.Count == 36, "Return to Picks");
         var rows = new[] { "A", "B", "C" }.Select(t => new Video {
-            Local = true, Desc = t, ID = file, PlayURL = new Uri(file).AbsoluteUri
+            Local = true, Desc = t, ID = "swipe-" + t, PlayURL = new Uri(file).AbsoluteUri
         }).ToArray();
         items.Clear();
         foreach (var v in rows) items.Add(new Card { Video = v });
@@ -75,6 +75,7 @@ public sealed partial class MainWindow
             if (i % 4 == 0) await Task.Delay(35);
         }
         Measurement.Mark("swipePasses", 12);
+        await CheckPictureRotation(rows);
         await CheckReplyAccess(rows[1]);
         if (File.Exists("hdr-checks")) await CheckHdrPlayback();
     }

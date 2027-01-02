@@ -38,7 +38,7 @@ public sealed partial class PlayerView
     // Populate the real transport controls without opening media, starting clocks
     // or registering another Windows media session.
     internal void ShowPreview(Video item, BitmapImage? cover, PlayerView source, string qualityPreference,
-        bool previous, bool next, double inset, bool mini)
+        bool previous, bool next, double inset, bool mini, int quarterTurns)
     {
         current=item;
         // The active page may still be resolving stream metadata.
@@ -61,7 +61,8 @@ public sealed partial class PlayerView
         position=0;
         Still.Source=cover;
         Surface.Visibility=Visibility.Visible;
-        Still.Margin=new(0,0,0,inset);
+        QuarterTurns=quarterTurns;
+        SetDrawerInset(inset);
         if(Album)PhotoIndex.Text=$"1 / {item.Album!.Photos.Length}";
         definitions.Clear();
         if(item.Live is {} live)
@@ -89,7 +90,7 @@ public sealed partial class PlayerView
     {
         current=null;
         Still.Source=null;
-        Still.Margin=new(0);
+        QuarterTurns=0;
         definitions.Clear();
         liveVariants=[];
     }
@@ -202,7 +203,7 @@ public sealed partial class MainWindow
         preview.Prev.IsEnabled=active.Reverse?after:before;
         preview.Next.IsEnabled=active.Reverse?before:after;
         controls.ShowPreview(item,cover,active,prefs.DefaultQuality,preview.Prev.IsEnabled,preview.Next.IsEnabled,
-            showPanel && bottomDrawer?Aside.Height:0,mini);
+            showPanel && bottomDrawer?Aside.Height:0,mini,PreviewTurns(item,Environment.TickCount64));
         controls.RailHost.Margin=active.RailHost.Margin;
         preview.Rail.Visibility=Rail.Visibility;
         preview.StepGroup.Visibility=StepGroup.Visibility;

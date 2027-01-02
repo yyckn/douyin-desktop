@@ -36,10 +36,12 @@
                     <SwapChainPanel.RenderTransform><CompositeTransform x:Name="MpvTransform"/></SwapChainPanel.RenderTransform>
                 </SwapChainPanel>
             </Canvas>
-            <Image x:Name="Still" Stretch="Uniform"/>
-            <Grid x:Name="PhotoStrip">
-                <Grid.RenderTransform><TranslateTransform x:Name="PhotoOffset"/></Grid.RenderTransform>
-            </Grid>
+            <Canvas x:Name="PhotoStrip">
+                <Canvas.RenderTransform><TranslateTransform x:Name="PhotoOffset"/></Canvas.RenderTransform>
+                <Image x:Name="Still" Stretch="Uniform">
+                    <Image.RenderTransform><CompositeTransform x:Name="StillTransform"/></Image.RenderTransform>
+                </Image>
+            </Canvas>
         </Grid>
 
         <StackPanel x:Name="Listening" Visibility="Collapsed" Spacing="14"
@@ -242,13 +244,13 @@
                     <Button x:Name="Rate" Style="{StaticResource Transport}" Click="SpeedMenu" ToolTipService.ToolTip="播放速度">
                         <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon x:Name="RateIcon" Glyph="&#xE8AB;" FontSize="16"/><TextBlock x:Name="RateText" Text="1x"/></StackPanel>
                     </Button>
-                    <Button x:Name="ModeButton" Style="{StaticResource Transport}" Click="ModeMenu" ToolTipService.ToolTip="画面比例">
+                    <Button x:Name="ModeButton" Style="{StaticResource Transport}" Click="ModeMenu" AutomationProperties.Name="画面" ToolTipService.ToolTip="画面">
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <Grid Width="16" Height="16">
                                 <Rectangle Height="12" Stroke="White" RadiusX="1.5" RadiusY="1.5" StrokeThickness="1.3"/>
                                 <Path Stroke="White" StrokeThickness="1.2" Data="M3,8 H13 M5.5,5.5 L3,8 L5.5,10.5 M10.5,5.5 L13,8 L10.5,10.5"/>
                             </Grid>
-                            <TextBlock x:Name="ModeText" Text="画面比例"/>
+                            <TextBlock x:Name="ModeText" Text="画面"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="AudioButton" Style="{StaticResource Transport}" Tag="audio" Click="Act" ToolTipService.ToolTip="听抖音">

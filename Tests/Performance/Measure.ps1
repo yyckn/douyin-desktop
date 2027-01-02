@@ -35,7 +35,7 @@ if(!$Reuse){
     Copy-Item "$Source/LICENSE","$Source/NOTICE" $Output
     Copy-Item "$PSScriptRoot/Scenario.cs" "$Output/App/Scenario.cs"
     if((Test-Path "$PSScriptRoot/Checks.cs") -and (Test-Path "$Source/App/JsonFrames.cs")){
-        Copy-Item "$PSScriptRoot/Checks.cs","$PSScriptRoot/MediaChecks.cs","$PSScriptRoot/MoreChecks.cs","$PSScriptRoot/Frames.cs","$PSScriptRoot/ReplyQualityChecks.cs" "$Output/App"
+        Copy-Item "$PSScriptRoot/Checks.cs","$PSScriptRoot/MediaChecks.cs","$PSScriptRoot/MoreChecks.cs","$PSScriptRoot/Frames.cs","$PSScriptRoot/ReplyQualityChecks.cs","$PSScriptRoot/RotationChecks.cs" "$Output/App"
     }
     Copy-Item "$PSScriptRoot/Fixture.go.txt" "$Output/Core/perf_fixture.go"
     Patch Core/main.go 's.dispatch(ctx, m.Method, m.Args)' 'fixture(m.Method, m.Args)'
@@ -53,7 +53,8 @@ if(!$Reuse){
     if($LASTEXITCODE){Get-Content "$Output/build.txt" -Tail 15;throw 'WinUI test build failed'}
     if($Mpv){Copy-Item "$Mpv/DouyinMpv.dll","$Mpv/libmpv-2.dll" "$Output/bin"}
     if(Get-Command ffmpeg.exe -ErrorAction SilentlyContinue){
-        & ffmpeg.exe -loglevel error -f lavfi -i testsrc2=s=320x180:r=30:d=8 -c:v libx264 -pix_fmt yuv420p -threads 2 "$Output/bin/test.mp4"
+        & ffmpeg.exe -loglevel error -f lavfi -i testsrc2=s=320x180:r=30:d=8 -c:v libx264 -pix_fmt yuv420p -threads 2 "$Output/bin/test.mp4" `
+            -frames:v 1 -threads 1 "$Output/bin/landscape.png" -vf transpose=1 -frames:v 1 -threads 1 "$Output/bin/portrait.png"
         if($LASTEXITCODE){throw 'Video fixture generation failed'}
     }
     Set-Content "$Output/isolated.txt" 'offline-fixture'
@@ -108,7 +109,8 @@ for($n=1;$n -le $Runs;$n++){
         if ($check.extraSuites -ne 8 -or $check.panelsRetained -ne 0 -or $check.workerRestart -ne 1 -or
             $check.messageBodies -ne 8 -or $check.messageScrollChecks -lt 12 -or
             ($Hdr -and $check.qualityTracks -ne 5) -or
-            ((Test-Path "$Output/bin/test.mp4") -and ($check.replyAccess -ne 3 -or $check.guestRestrictions -ne 5 -or $check.guestThreadRows -ne 8)) -or
+            ((Test-Path "$Output/bin/test.mp4") -and ($check.replyAccess -ne 3 -or $check.guestRestrictions -ne 5 -or $check.guestThreadRows -ne 8 -or
+                $check.pictureTurns -ne 8 -or $check.rotationRestored -ne 1 -or $check.rotationExpired -ne 1 -or $check.albumTurn -ne 1)) -or
             ((Test-Path "$Output/bin/test.mp4") -and $check.messagePlayback -ne 1)) {
             throw "Incomplete stress coverage or retained panels: $folder"
         }

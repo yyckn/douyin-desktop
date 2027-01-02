@@ -51,10 +51,11 @@ public sealed partial class PlayerView
         double w=Surface.ActualWidth, h=Surface.ActualHeight;
         double x=focus.X-w/2, y=focus.Y-h/2;
         double limitX=w*.45, limitY=h*.45;
-        if (videoAspect>0 && mode==0)
+        var aspect=DisplayAspect;
+        if (aspect>0 && mode==0)
         {
-            limitX+=Math.Min(w,h*videoAspect)*scale*.45;
-            limitY+=Math.Min(h,w/videoAspect)*scale*.45;
+            limitX+=Math.Min(w,h*aspect)*scale*.45;
+            limitY+=Math.Min(h,w/aspect)*scale*.45;
         }
         else if (mode!=0)
         {

@@ -61,10 +61,11 @@ public sealed partial class PlayerView : UserControl
     }
 
     public void Play(Video video, BitmapImage? preview = null, string? prefetched = null, bool feed = false, string preference = "智能", long trace = 0,
-        double startPosition = 0)
+        double startPosition = 0, int quarterTurns = 0)
     {
         Stop();
         current = video;
+        QuarterTurns = quarterTurns & 3;
         playbackTrace = trace;
         mpvSelected=UseMpv && !Album && video.ReplayAudioURLs.Length==0 && MpvBridge.Available;
         DiagnosticsLog.Log($"play.engine play={trace} selected={(UseMpv?"libmpv":"windows")} actual={(mpvSelected?"libmpv":"windows")}");
@@ -129,7 +130,8 @@ public sealed partial class PlayerView : UserControl
 
     public void Stop()
     {
-        Still.Margin=new(0);
+        pictureFlyout?.Hide();
+        QuarterTurns = 0;
         Chrome.IsHitTestVisible=true;
         pulse.Stop();
         liveRetryPending=false;

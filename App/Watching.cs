@@ -116,30 +116,42 @@ public sealed partial class MainWindow
         return current.Live == null ? discussion != null : videoCommentsOpen;
     }
 
-    readonly Dictionary<string, (double Position, long LeftAt)> swipePositions = new();
+    // Valid only for a short return through the current swipe list. Never
+    // copy the rotation into Preferences, history or the underlying Video.
+    readonly record struct SwipeState(double Position, int QuarterTurns, long LeftAt)
+    {
+        public bool Expired(long requestedAt) => requestedAt - LeftAt > 5_000;
+    }
+    readonly Dictionary<string, SwipeState> swipePositions = new();
 
-    double SwipePosition(Video next, long requestedAt)
+    int PreviewTurns(Video next, long now) =>
+        swipePositions.TryGetValue(next.ID, out var saved) && !saved.Expired(now) ? saved.QuarterTurns : 0;
+
+    SwipeState TakeSwipeState(Video next, long requestedAt)
     {
         // Judge the return before the transition, but save the outgoing frame after it.
         foreach (var entry in swipePositions)
-            if (requestedAt - entry.Value.LeftAt > 5_000) swipePositions.Remove(entry.Key);
+            if (entry.Value.Expired(requestedAt)) swipePositions.Remove(entry.Key);
 
         swipePositions.Remove(next.ID, out var saved);
-        if (current is { Live:null, Album:null, ID.Length:>0 } previous && player != null)
+        if (current is { ID.Length:>0 } previous && player != null)
         {
-            double position = player.PositionSeconds;
-            if (position > 0 && (player.DurationSeconds <= 0 || position < player.DurationSeconds))
-                swipePositions[previous.ID] = (position, Environment.TickCount64);
+            double position = previous.Live == null && previous.Album == null ? player.PositionSeconds : 0;
+            if (player.DurationSeconds > 0 && position >= player.DurationSeconds) position = 0;
+            // A paused first frame can be rotated even before the clock starts.
+            if (position > 0 || player.QuarterTurns != 0)
+                swipePositions[previous.ID] = new(position, player.QuarterTurns, Environment.TickCount64);
         }
-        return saved.Position;
+        return saved;
     }
 
     void OpenVideo(Video v, int index, BitmapImage? preview = null, int sideTab = 0, PlaybackPoint? resumePoint = null,
         long? swipeRequestedAt = null, bool? guest = null, bool openComments = false)
     {
-        double startPosition = 0;
-        if (swipeRequestedAt is long requestedAt) startPosition = SwipePosition(v, requestedAt);
+        SwipeState returning = default;
+        if (swipeRequestedAt is long requestedAt) returning = TakeSwipeState(v, requestedAt);
         else swipePositions.Clear();
+        double startPosition = returning.Position;
         bool entering = current == null;
         if (entering) videoCommentsOpen = false;
         else if (current is { Live:null, Local:false }) videoCommentsOpen = discussion != null;
@@ -203,7 +215,7 @@ public sealed partial class MainWindow
         {
             preview??=PlayerView.PrepareCover(v,null);
             player.ShowPreview(v,preview,player,prefs.DefaultQuality,Prev.IsEnabled,Next.IsEnabled,
-                reopen && bottomDrawer ? Aside.Height : 0,mini);
+                reopen && bottomDrawer ? Aside.Height : 0,mini,returning.QuarterTurns);
             if(conversation!=null) ActivePage.AuthorButton.Content="正在加载…";
             if(needsLive && livePreviewOnly)
             {
@@ -266,7 +278,8 @@ public sealed partial class MainWindow
             var share=conversation!=null ? ConversationPreview(v.ID) : null;
             var local=warm?.Local ?? (share?.Source==source ? share?.Local : null);
             DiagnosticsLog.Log($"play.resolved play={trace} cache={(local!=null?"hit":warm!=null||share?.Source!=null?"pending":"miss")} ms={Environment.TickCount64-started}");
-            player.Play(v, preview, local, feed: true, preference: prefs.DefaultQuality, trace:trace, startPosition:startPosition);
+            player.Play(v, preview, local, feed: true, preference: prefs.DefaultQuality, trace:trace,
+                startPosition:startPosition, quarterTurns:returning.QuarterTurns);
             if (v.Live==null && !v.Local && v.CoCreators.Length==0 && v.AuthorID.Length>0 &&
                 v.ID.Length>0 && v.ID.All(char.IsAsciiDigit) && inner==null &&
                 (index<0 || page.Method is "Liked" or "Collected" or "History" or "WatchLater" or "Search" or "SearchGeneral"))
@@ -346,6 +359,7 @@ public sealed partial class MainWindow
         if (parents.Count > 0) selected = parents.Last().Index;
         parents.Clear();
         inner = null;
+        swipePositions.Clear();
         StopWatching();
         PrepareFeed();
         clean = false;
