@@ -182,7 +182,7 @@ public sealed partial class MainWindow
 
     private Storyboard? panelMotion;
     private ScrollViewer? commentScroll;
-    private bool commentLoading, commentHasMore = true;
+    private bool commentLoading, commentFillQueued, commentHasMore = true;
     private int pendingReplyLoads;
 
     private void UpdateCommentProgress()
@@ -248,6 +248,8 @@ public sealed partial class MainWindow
     void EndThread(bool animate=false,bool carryComments=false)
     {
         StopRoster();
+        Thread.Loaded -= ThreadLoaded;
+        SetCommentScroll(null);
         var from = Aside.ActualWidth;
         smilePopup?.Hide();
         discussion?.Cancel();
@@ -295,7 +297,6 @@ public sealed partial class MainWindow
         discussion = CancellationTokenSource.CreateLinkedTokenSource(videoToken.Token);
         Thread.Loaded -= ThreadLoaded;
         Thread.Loaded += ThreadLoaded;
-        commentScroll = null;
         bool live = v.Live != null;
         Aside.Visibility = Visibility.Visible;
         Aside.IsHitTestVisible=true;
@@ -314,13 +315,19 @@ public sealed partial class MainWindow
 
     void ThreadLoaded(object sender, RoutedEventArgs args)
     {
-        commentScroll = FindScrollViewer(Thread);
-        if (commentScroll is { } viewer)
-        {
-            viewer.ViewChanged -= CommentsViewChanged;
-            viewer.ViewChanged += CommentsViewChanged;
-            EnsureCommentsFill();
-        }
+        if (discussion != null && ReferenceEquals(sender,Thread) && current is {Live:null} &&
+            SideTabs.SelectedIndex == 0)
+            SetCommentScroll(FindScrollViewer(Thread));
+    }
+
+    void SetCommentScroll(ScrollViewer? viewer)
+    {
+        if (ReferenceEquals(commentScroll, viewer)) return;
+        if (commentScroll != null) commentScroll.ViewChanged -= CommentsViewChanged;
+        commentScroll = viewer;
+        if (viewer == null) return;
+        viewer.ViewChanged += CommentsViewChanged;
+        QueueCommentFill();
     }
 
     internal static ScrollViewer? FindScrollViewer(DependencyObject node)
@@ -333,17 +340,31 @@ public sealed partial class MainWindow
 
     void CommentsViewChanged(object? sender, ScrollViewerViewChangedEventArgs args)
     {
-        if (!ReferenceEquals(sender,commentScroll) || discussion==null || SideTabs.SelectedIndex!=0) return;
-        if (commentScroll is { } viewer &&
-            viewer.ScrollableHeight-viewer.VerticalOffset < Math.Max(100,viewer.ViewportHeight*.25))
-            LoadNextCommentPage();
+        if (!commentFillQueued && ReferenceEquals(sender,commentScroll)) EnsureCommentsFill();
+    }
+
+    // A cached page can arrive before ListView measures the new rows. Do not
+    // treat the previous (often zero) extent as a reason to request more pages.
+    // Coalesce content/layout changes; normal scrolling never forces a layout.
+    void QueueCommentFill()
+    {
+        if (commentFillQueued || commentScroll == null) return;
+        commentFillQueued = DispatcherQueue.TryEnqueue(() =>
+        {
+            try
+            {
+                if (commentScroll == null || discussion == null || SideTabs.SelectedIndex!=0 ||
+                    commentLoading || !commentHasMore || commentPage==0 || Thread.Footer!=null) return;
+                Thread.UpdateLayout();
+            }
+            finally { commentFillQueued=false; }
+            EnsureCommentsFill();
+        });
     }
 
     void EnsureCommentsFill()
     {
-        if (commentScroll is not { ViewportHeight: > 1 } viewer || commentLoading ||
-            !commentHasMore || SideTabs.SelectedIndex!=0) return;
-        if (viewer.ScrollableHeight<=1 ||
+        if (commentScroll is { ViewportHeight: > 1 } viewer && commentPage>0 &&
             viewer.ScrollableHeight-viewer.VerticalOffset < Math.Max(100,viewer.ViewportHeight*.25))
             LoadNextCommentPage();
     }
@@ -391,7 +412,7 @@ public sealed partial class MainWindow
             Thread.Footer = commentHasMore ? null :
                 new TextBlock { Text = Thread.Items.Count == 0 ? "还没有评论" : "已显示全部评论", Opacity = .68, Margin = new(6) };
             DiagnosticsLog.Log($"comments.added play={playbackId} page={commentPage-1} received={list.Length} added={added} wait_ms={received-start} insert_ms={Environment.TickCount64-received}");
-            DispatcherQueue.TryEnqueue(EnsureCommentsFill);
+            QueueCommentFill();
             if (commentPage==1) PrimeComments();
         }
         catch (ApiException ex)
@@ -571,7 +592,7 @@ public sealed partial class MainWindow
                         toggle.IsEnabled = more.IsEnabled = true;
                         if (pendingReplyLoads==0 && !authActive && SideTabs.SelectedIndex==0)
                         {
-                            DispatcherQueue.TryEnqueue(EnsureCommentsFill);
+                            QueueCommentFill();
                             PrimeComments();
                             WarmSideData();
                         }

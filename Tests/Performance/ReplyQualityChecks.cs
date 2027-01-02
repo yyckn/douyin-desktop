@@ -112,6 +112,17 @@ public sealed partial class MainWindow
                 throw new Exception("Reply count or parent mismatch");
             CheckNoPrompt();
             await Snapshot("guest-expanded",Aside);
+            var viewer = commentScroll;
+            if (viewer==null || !ReferenceEquals(viewer,FindScrollViewer(Thread)))
+                throw new Exception("Reopened comments did not rebind the scroll viewer");
+            Measurement.Mark("guestScrollRange",viewer.ScrollableHeight);
+            if (viewer.ScrollableHeight>1)
+            {
+                viewer.ChangeView(null,viewer.ScrollableHeight,null,true);
+                await Measurement.Until(()=>viewer.VerticalOffset>0,"Cannot reach later replies");
+                await Snapshot("guest-bottom",Aside);
+            }
+            Measurement.Mark("guestScrollOffset",viewer.VerticalOffset);
             await Click(0,"收起回复");
             await Measurement.Until(()=>threads[0].ThreadState?.Expanded==false,"Collapse");
             await Click(0,"展开8条回复");
@@ -129,6 +140,22 @@ public sealed partial class MainWindow
             await Measurement.Until(()=>threads[2].ThreadState?.ReadError=="暂时没有收到回复数据" && pendingReplyLoads==0,"Misreported empty response");
             CheckNoPrompt();
             Measurement.Mark("guestThreadRows",threads[0].ThreadState!.Items.Count);
+            EndThread();
+
+            // A long first page must cause a real ViewChanged -> next page
+            // after reopening. Never call LoadNextCommentPage from this test.
+            video.ID="guest-scroll";
+            ShowThread();
+            await Measurement.Until(()=>Thread.Items.Count>=24 && !commentLoading &&
+                commentScroll is {ScrollableHeight: > 100},"Reopened comment list");
+            var scroller=commentScroll!;
+            if (commentIds.Contains("next")) throw new Exception("Fetched page two before scrolling");
+            scroller.ChangeView(null,scroller.ScrollableHeight,null,true);
+            await Measurement.Until(()=>commentIds.Contains("next") && !commentLoading,"Missing automatic comment page");
+            if (Thread.Items.Count!=25 || scroller.VerticalOffset<=0)
+                throw new Exception("Automatic pagination after reopening lost rows");
+            Measurement.Mark("guestScrolledRows",Thread.Items.Count);
+            CheckNoPrompt();
             // The same fixture must still route a publish challenge to the
             // interactive flow, but never actually open a web page in tests.
             try
@@ -139,6 +166,8 @@ public sealed partial class MainWindow
             catch (ApiException ex) when (ex.Verify && !ex.GuestRestricted) { }
             CheckNoPrompt();
             Measurement.Mark("guestRestrictions",5);
+            EndThread();
+            if (commentScroll!=null) throw new Exception("Scroll listener outlived the pane");
         }
         finally
         {

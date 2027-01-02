@@ -74,6 +74,20 @@ func fixture(method string, a args) (any, error) {
 	case "unread":
 		return 0, nil
 	case "comments":
+		if a.ID == "guest-scroll" {
+			switch a.Page {
+			case 0:
+				rows := make([]dy.Comment, 24)
+				for i := range rows {
+					rows[i] = dy.Comment{ID: fmt.Sprint(i + 1), Text: texts[i%len(texts)], Author: names[i%len(names)], Time: at}
+				}
+				return rows, nil
+			case 1:
+				return []dy.Comment{{ID: "next", Text: "下一页", Author: "甲", Time: at}}, nil
+			default:
+				return []dy.Comment{}, nil
+			}
+		}
 		if a.ID == "guest-thread" && a.Page == 0 {
 			return []dy.Comment{
 				{ID: "count", Text: "雪景很漂亮", Author: "南风", Replies: 5, Time: at},

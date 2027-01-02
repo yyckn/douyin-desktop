@@ -119,12 +119,15 @@ public sealed partial class MainWindow
         }
         if (tab == 0)
         {
+            // Collapsing a pane keeps the ListView in the visual tree.
+            // Loaded will not fire again when that same pane is reopened.
+            if (Thread.IsLoaded) SetCommentScroll(FindScrollViewer(Thread));
             if (Thread.Footer == null && commentPage==0)
             {
                 SetCommentHeader(ActivePage,v);
                 Run(() => MoreComments(v, discussion.Token));
             }
-            else DispatcherQueue.TryEnqueue(EnsureCommentsFill);
+            else QueueCommentFill();
             PrimeComments();
             return;
         }
