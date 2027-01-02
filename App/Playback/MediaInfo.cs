@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Windows.Media.MediaProperties;
 using Windows.Media.Playback;
 
 namespace MyDouyin;
@@ -38,35 +39,56 @@ internal sealed class MediaInfo
         _ => null
     };
 
+    // Read the source track, not the display mode or the renderer's output.
+    // Neither a 10-bit pixel format nor BT.2020 primaries alone imply HDR.
+    static readonly Guid TransferFunction = new("5fb0fce9-be5c-4935-a811-ec838f8eed93");
+    static readonly Guid Primaries = new("dbfbe4d7-0740-4ee0-8192-850ab0e21935");
+    static uint Attribute(VideoEncodingProperties track, Guid key) =>
+        track.Properties.TryGetValue(key, out var value) && value is uint n ? n : 0;
+
+    static VideoEncodingProperties? SelectedVideo(MediaPlaybackItem item) =>
+        item.VideoTracks.Count == 0 ? null :
+            item.VideoTracks[Math.Max(0, item.VideoTracks.SelectedIndex)].GetEncodingProperties();
+
+    internal static string? WindowsRange(MediaPlayer? player)
+    {
+        if (player?.Source is not MediaPlaybackItem item || SelectedVideo(item) is not { } track)
+            return null;
+        return Attribute(track, TransferFunction) switch
+        {
+            15 => Attribute(track, Primaries) == 9 ? "HDR10" : "HDR",
+            16 => "HLG",
+            _ => null
+        };
+    }
+
     internal void ReadWindows(MediaPlayer? player,MediaPlayer? audio)
     {
         if (player?.Source is not MediaPlaybackItem item) return;
         var session=player.PlaybackSession;
         Add("视频","分辨率",Dimensions((int)session.NaturalVideoWidth,(int)session.NaturalVideoHeight));
-        if (item.VideoTracks.Count>0)
+        if (SelectedVideo(item) is { } track)
         {
-            var track=item.VideoTracks[Math.Max(0,item.VideoTracks.SelectedIndex)].GetEncodingProperties();
             Add("视频","编解码器",track.Subtype);
             if (track.FrameRate.Denominator>0 && track.FrameRate.Numerator>0)
                 Add("视频","帧率",$"{(double)track.FrameRate.Numerator/track.FrameRate.Denominator:0.###} fps");
             Add("视频","比特率",Bitrate(track.Bitrate));
             // Media Foundation attributes on the selected track, if the decoder exposes them.
-            uint Attr(string key) => track.Properties.TryGetValue(new Guid(key),out var value) && value is uint n ? n : 0;
-            Add("视频","色彩矩阵",Attr("3e23d450-2c75-4d25-a00e-b91670d12327") switch
+            Add("视频","色彩矩阵",Attribute(track,new Guid("3e23d450-2c75-4d25-a00e-b91670d12327")) switch
                 { 1=>"BT.709", 2=>"BT.601", 4 or 5=>"BT.2020", _=>null });
-            Add("视频","原色",Attr("dbfbe4d7-0740-4ee0-8192-850ab0e21935") switch
+            Add("视频","原色",Attribute(track,Primaries) switch
                 { 2=>"BT.709", 9=>"BT.2020", 11=>"DCI-P3", _=>null });
-            Add("视频","传递函数",Attr("5fb0fce9-be5c-4935-a811-ec838f8eed93") switch
+            Add("视频","传递函数",Attribute(track,TransferFunction) switch
                 { 5=>"BT.709", 7=>"sRGB", 12 or 13=>"BT.2020", 15=>"PQ (ST 2084)", 16=>"HLG", _=>null });
         }
         var tracks=(audio?.Source as MediaPlaybackItem ?? item).AudioTracks;
         if (tracks.SelectedIndex>=0)
         {
-            var track=tracks[tracks.SelectedIndex].GetEncodingProperties();
-            Add("音频","编解码器",track.Subtype);
-            if (track.ChannelCount>0) Add("音频","声道",track.ChannelCount.ToString());
-            if (track.SampleRate>0) Add("音频","采样率",$"{track.SampleRate} Hz");
-            Add("音频","比特率",Bitrate(track.Bitrate));
+            var sound=tracks[tracks.SelectedIndex].GetEncodingProperties();
+            Add("音频","编解码器",sound.Subtype);
+            if (sound.ChannelCount>0) Add("音频","声道",sound.ChannelCount.ToString());
+            if (sound.SampleRate>0) Add("音频","采样率",$"{sound.SampleRate} Hz");
+            Add("音频","比特率",Bitrate(sound.Bitrate));
         }
         if (tracks.Count>0 || audio!=null)
         {
@@ -80,7 +102,15 @@ internal sealed class MediaInfo
     [DllImport("libmpv-2.dll")] static extern void mpv_free(nint data);
     [DllImport("libmpv-2.dll")] static extern void mpv_destroy(nint handle);
 
-    internal Task ReadMpvAsync(nint engine)
+    static string? Property(nint client, string key)
+    {
+        var ptr=mpv_get_property_string(client,key);
+        if (ptr==0) return null;
+        try { return Marshal.PtrToStringUTF8(ptr) is { Length:>0 } s ? s : null; }
+        finally { mpv_free(ptr); }
+    }
+
+    static Task WithMpvClient(nint engine, Action<nint> read)
     {
         // Acquire on the dispatcher before ReleaseMpv can detach the current source.
         // Never pass the engine pointer to the background reader.
@@ -88,20 +118,31 @@ internal sealed class MediaInfo
         if (client==0) return Task.CompletedTask;
         return Task.Run(() =>
         {
-            try { ReadMpv(client); }
+            try { read(client); }
             finally { mpv_destroy(client); }
         });
     }
 
+    internal Task ReadMpvAsync(nint engine) => WithMpvClient(engine, ReadMpv);
+
+    internal static async Task<string?> MpvRangeAsync(nint engine)
+    {
+        string? range = null;
+        await WithMpvClient(engine, client =>
+        {
+            var gamma = Property(client, "video-params/gamma");
+            if (gamma is not ("pq" or "hlg")) return;
+            if (int.TryParse(Property(client, "current-tracks/video/dolby-vision-profile"), out int profile) && profile > 0)
+                range = "杜比视界";
+            else if (gamma == "hlg") range = "HLG";
+            else range = Property(client, "video-params/primaries") == "bt.2020" ? "HDR10" : "HDR";
+        }).ConfigureAwait(false);
+        return range;
+    }
+
     void ReadMpv(nint client)
     {
-        string? Get(string key)
-        {
-            var ptr=mpv_get_property_string(client,key);
-            if (ptr==0) return null;
-            try { return Marshal.PtrToStringUTF8(ptr) is { Length:>0 } s ? s : null; }
-            finally { mpv_free(ptr); }
-        }
+        string? Get(string key) => Property(client,key);
         JsonElement Map(string key) => Get(key) is { } json ? JsonSerializer.Deserialize<JsonElement>(json) : default;
         static string? Field(JsonElement map,string name) =>
             map.ValueKind==JsonValueKind.Object && map.TryGetProperty(name,out var field) ? field.ToString() : null;

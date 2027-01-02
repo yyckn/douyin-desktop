@@ -124,6 +124,7 @@ public sealed partial class PlayerView
                     RedrawChapters();
                     SetMpvPause(paused);
                     PlaybackDiagnostic($"first_frame engine=libmpv submit_ms={snapshot.FirstMs} source_ms={Now-sourceStarted} hwdec={Hardware(snapshot)} width={snapshot.Width} height={snapshot.Height}");
+                    if (!LiveNow) _=ReadMpvRange(generation);
                     return;
                 }
                 await Task.Delay(16);
@@ -140,6 +141,22 @@ public sealed partial class PlayerView
     }
 
     private static string Hardware(MpvBridge.Snapshot s) => s.Hardware switch {1=>"d3d11va",2=>"other",_=>"software"};
+    private async Task ReadMpvRange(int generation)
+    {
+        // Probe once after first frame, not on the playback timer. The previous
+        // clip's metadata can arrive after a swipe or a change of rendition.
+        try
+        {
+            var range=await MediaInfo.MpvRangeAsync(mpv);
+            if (generation==mpvGeneration && ready && range!=null)
+                UpdateResolutionLabel(mpvSize.Width,mpvSize.Height,range);
+        }
+        catch (Exception ex)
+        {
+            if (generation==mpvGeneration) PlaybackDiagnostic($"range_unavailable type={DiagnosticsLog.Outcome(ex)}");
+        }
+    }
+
     private void UpdateMpvSize(MpvBridge.Snapshot state)
     {
         if (state.Width<=0 || state.Height<=0 || mpvSize==(state.Width,state.Height)) return;

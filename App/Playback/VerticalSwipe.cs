@@ -73,7 +73,7 @@ public sealed partial class PlayerView
             foreach(var q in item.Qualities)
                 if(!string.IsNullOrWhiteSpace(q.URL))definitions.Add((q.Name,[]));
         }
-        decodedLabel=null;
+        decodedLabel=decodedRange=null;
         quality=Resolution.Resolve(qualityPreference,definitions.Select(d=>d.Name).ToArray(),LiveNow);
         selectedResolution=qualityPreference is "智能" or "最高" ? qualityPreference : definitions[quality].Name;
         DefinitionText.Text=ResolutionLabel(selectedResolution,quality,true);

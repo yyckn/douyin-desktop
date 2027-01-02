@@ -145,7 +145,7 @@ public sealed partial class PlayerView : UserControl
         ReleasePlayer();
         definitions.Clear();
         liveVariants=[];
-        smartLabel = decodedLabel = null;
+        smartLabel = decodedLabel = decodedRange = null;
         remaining.Clear();
         photo = -1;
         earlyEnds = 0;
@@ -161,10 +161,26 @@ public sealed partial class PlayerView : UserControl
         ClearBullets();
     }
 
-    private string? smartLabel, decodedLabel;
+    private string? smartLabel, decodedLabel, decodedRange;
     private string selectedResolution="智能";
+
+    // 智能 is the default route, not a second rendition. Some HDR posts
+    // advertise only that route, or repeat its one tier in the quality list.
+    private bool FixedHdr => !LiveNow && !Album && decodedRange != null &&
+        (definitions.Count == 1 || definitions.Count == 2 && (smartLabel == null || smartLabel == definitions[1].Name));
+    private bool ShowDefinition => !Album && (definitions.Count > 1 || FixedHdr);
+
     private string ResolutionLabel(string choice, int index, bool toolbar=false)
     {
+        // Format only the active stream. Never append HDR to the selection
+        // keys: preferences, preloading and fallback all use the original names.
+        if (index==quality && !LiveNow && decodedRange is { } range)
+        {
+            var size=decodedLabel ?? (index==0 ? smartLabel : definitions[index].Name);
+            var value=size==null ? range : $"{size} {range}";
+            if (FixedHdr || choice is not ("智能" or "最高")) return value;
+            return toolbar ? $"{choice}({value})" : $"{choice}（{value}）";
+        }
         if (choice is not ("智能" or "最高"))
         {
             // Keep resolution/bitrate keys for selection; the room supplies the display tier.
@@ -182,9 +198,10 @@ public sealed partial class PlayerView : UserControl
         return toolbar ? $"{choice}({actual})" : $"{choice}（{actual}）";
     }
 
-    private void UpdateResolutionLabel(int width=0,int height=0)
+    private void UpdateResolutionLabel(int width=0,int height=0,string? range=null)
     {
         if (Album || (uint)quality>=definitions.Count) return;
+        decodedRange=range;
         decodedLabel=LiveNow ? LiveSize(width,height) : Resolution.FromSize(width,height);
         if (LiveNow && decodedLabel!=null) UpdateLiveSize(decodedLabel);
         if (quality==0 && decodedLabel!=null) smartLabel=decodedLabel;

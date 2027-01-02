@@ -24,7 +24,15 @@ public sealed partial class PlayerView
     private void RefreshVideoAspect(MediaPlaybackSession session)
     {
         if (session.NaturalVideoWidth > 0 && session.NaturalVideoHeight > 0)
-            UpdateResolutionLabel((int)session.NaturalVideoWidth,(int)session.NaturalVideoHeight);
+        {
+            string? range = null;
+            if (!LiveNow && !Album)
+            {
+                try { range=MediaInfo.WindowsRange(player); }
+                catch (Exception ex) { PlaybackDiagnostic($"range_unavailable type={DiagnosticsLog.Outcome(ex)}"); }
+            }
+            UpdateResolutionLabel((int)session.NaturalVideoWidth,(int)session.NaturalVideoHeight,range);
+        }
         if (stableScreen && session.NaturalVideoWidth > 0 && session.NaturalVideoHeight > 0)
             videoAspect = (double)session.NaturalVideoWidth / session.NaturalVideoHeight;
         UpdateVideoSurface();

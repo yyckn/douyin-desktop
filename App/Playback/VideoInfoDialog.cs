@@ -11,7 +11,7 @@ public sealed partial class PlayerView
         var info=new MediaInfo();
         info.Add("播放","播放引擎",mpvSelected ? "libmpv" : "Windows 原生");
         if (!ready) info.Add("播放","状态",failed ? "播放失败" : "正在加载");
-        if (!Album && definitions.Count>1) info.Add("播放","清晰度",DefinitionText.Text);
+        if (ShowDefinition) info.Add("播放","清晰度",DefinitionText.Text);
         if (!LiveNow) info.Add("播放","播放进度",$"{Time(position)} / {Time(duration)}");
         if (Album) info.Add("播放","图片",$"{photo+1} / {current!.Album!.Photos.Length}");
         if (!ready && !Album) return info;

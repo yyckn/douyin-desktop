@@ -231,7 +231,7 @@ public sealed partial class PlayerView
         DefinitionText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var definitionSlot = Math.Max(slot, (int)Math.Ceiling(DefinitionText.DesiredSize.Width) + 18);
         Place(RefreshLive, LiveNow);
-        Place(Definition, definitions.Count > 1, definitionSlot);
+        Place(Definition, ShowDefinition, definitionSlot);
         Place(Rate, !LiveNow, rateSlot);
         Place(Sound, true);
         Place(TransportNext, hasNext);
@@ -539,6 +539,13 @@ public sealed partial class PlayerView
             () => Seek(c.At / Nanoseconds)));
     private IEnumerable<MenuFlyoutItem> QualityItems()
     {
+        if (FixedHdr)
+        {
+            yield return new MenuFlyoutItem {
+                Text=DefinitionText.Text, Icon=new SymbolIcon(Symbol.Accept), IsEnabled=false
+            };
+            yield break;
+        }
         var labels=definitions.Select(d=>d.Name).ToArray();
         foreach (var choice in new[] { "智能", "最高" }.Concat(labels.Skip(1)).Distinct())
         {
@@ -600,7 +607,7 @@ public sealed partial class PlayerView
             options.Add(Sub("章节", ChapterItems()));
         if (Rate.Visibility == Visibility.Collapsed && !LiveNow)
             options.Add(Sub(hints.Text("播放速度","rate"), RateItems()));
-        if (Definition.Visibility == Visibility.Collapsed && definitions.Count > 1)
+        if (Definition.Visibility == Visibility.Collapsed && ShowDefinition)
             options.Add(Sub($"清晰度 · {DefinitionText.Text}", QualityItems()));
         if (ModeButton.Visibility == Visibility.Collapsed)
             options.Add(Sub("画面比例", ModeItems()));
