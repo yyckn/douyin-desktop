@@ -13,9 +13,9 @@ namespace MyDouyin;
 
 internal sealed record FrameCapture(TimeSpan Position, Func<Task<FramePixels?>> Read)
 {
-    [DllImport("DouyinMpv.dll")] static extern nint engine_capture(nint engine);
-    [DllImport("DouyinMpv.dll")] static extern nint capture_pixels(nint client, out int width, out int height, out int stride);
-    [DllImport("libmpv-2.dll")] static extern void mpv_destroy(nint client);
+    [DllImport("DouyinMpv.dll",CallingConvention=CallingConvention.Cdecl)] static extern nint engine_capture(nint engine);
+    [DllImport("DouyinMpv.dll",CallingConvention=CallingConvention.Cdecl)] static extern nint capture_pixels(nint client, out int width, out int height, out int stride);
+    [DllImport("libmpv-2.dll",CallingConvention=CallingConvention.Cdecl)] static extern void mpv_destroy(nint client);
 
     internal static FrameCapture? FromMpv(nint engine)
     {

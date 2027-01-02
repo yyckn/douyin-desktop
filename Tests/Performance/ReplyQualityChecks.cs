@@ -325,11 +325,12 @@ public sealed partial class PlayerView
             HdrLabel("1080P","Dolby Vision",true)!="1080P HDR")
             throw new Exception("Dolby Vision label");
         var hdr=new MpvBridge.DisplayInfo{Hdr=1,MaxNits=600};
-        var pq=new MpvBridge.Snapshot{GpuNext=1,Transfer=2};
+        var pq=new MpvBridge.Snapshot{Renderer=MpvBridge.HdrRenderer.GpuNext,Transfer=2};
         if (OutputTarget(HdrPolicy.Auto,hdr,pq)!=600 || OutputTarget(HdrPolicy.Auto,null,pq)!=0 ||
             OutputTarget(HdrPolicy.ToneMap,hdr,pq)!=0 ||
-            OutputTarget(HdrPolicy.Auto,hdr,new(){GpuNext=1,Transfer=1})!=0 ||
-            OutputTarget(HdrPolicy.Auto,hdr,new(){GpuNext=0,Transfer=3})!=0 ||
+            OutputTarget(HdrPolicy.Auto,hdr,new(){Renderer=MpvBridge.HdrRenderer.GpuNext,Transfer=1})!=0 ||
+            OutputTarget(HdrPolicy.Auto,hdr,new(){Renderer=MpvBridge.HdrRenderer.None,Transfer=3})!=0 ||
+            OutputTarget(HdrPolicy.Auto,hdr,new(){Renderer=MpvBridge.HdrRenderer.GpuScaled,Transfer=3})!=600 ||
             OutputTarget(HdrPolicy.Auto,new(){Hdr=1},pq)!=1000)
             throw new Exception("Unsafe display output");
         if (!Starved(new(){Frames=2,CacheKnown=1,Cache=0},4094,true) ||

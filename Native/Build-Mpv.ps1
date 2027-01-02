@@ -1,14 +1,18 @@
 [CmdletBinding()]
-param([ValidateSet("x64","arm64")][string]$Arch="x64")
+param([ValidateSet("x64","x86","arm64")][string]$Arch="x64")
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
+$Arch=$Arch.ToLowerInvariant()
 $arm=$Arch -eq 'arm64'
-$dir=Join-Path $root $(if($arm){'.tools\mpv-arm64'}else{'.tools\mpv'})
+$dir=Join-Path $root $(if($Arch -eq 'x64'){'.tools\mpv'}else{".tools\mpv-$Arch"})
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 $archive=Join-Path $dir 'lib.7z'
 $hash='9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5'
 $target='x86_64'
-if ($arm) {
+if ($Arch -eq 'x86') {
+    $target='i686'
+    $hash='4beccad6cfb402316774601f17a7b5627571545175fbb1af4e6407e1428850ee'
+} elseif ($arm) {
     $target='aarch64'
     $hash='2d6c2be4386b90a7f93340df0382272b16769849e1002a055a85dbc7a31786d9'
 }
@@ -22,13 +26,13 @@ if ($env:VSCMD_ARG_TGT_ARCH -ne $Arch) {
     $component=if($arm){'Microsoft.VisualStudio.Component.VC.Tools.ARM64'}else{'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'}
     $vs=& $vswhere -latest -products '*' -requires $component -property installationPath
     if (!$vs) { throw "Install Visual Studio C++ $Arch build tools and Windows SDK" }
-    $vcvars=if($arm){'vcvarsamd64_arm64.bat'}else{'vcvars64.bat'}
+    $vcvars=if($Arch -eq 'x64'){'vcvars64.bat'}else{"vcvarsamd64_$Arch.bat"}
     $env:MPV_VCVARS=Join-Path $vs "VC\Auxiliary\Build\$vcvars"
     $setup='call "%MPV_VCVARS%" >nul && '
 }
 Push-Location $dir
 try {
-    if ($arm -and (Get-Command 7z.exe -ErrorAction SilentlyContinue)) { & 7z.exe x -y $archive | Out-Null }
+    if ($Arch -ne 'x64' -and (Get-Command 7z.exe -ErrorAction SilentlyContinue)) { & 7z.exe x -y $archive | Out-Null }
     else { tar.exe -xf $archive }
     if ($LASTEXITCODE) { throw 'Cannot extract mpv SDK' }
     $exports=Select-String -Path "$PSScriptRoot\MpvBridge.cpp" -Pattern '\b(mpv_[a-z_]+)\(' -AllMatches |

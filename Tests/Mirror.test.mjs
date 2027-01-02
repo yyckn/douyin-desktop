@@ -82,7 +82,7 @@ function fixture(t, tag='dotnet-10') {
 
 test('dotnet-10 publishes only the highest Windows Runtime pair, never latest or app channels', async t => {
     const f=fixture(t);
-    for (const name of [runtime('x64',9),runtime('arm64',9),runtime('x86'),
+    for (const name of [runtime('x64',9),runtime('arm64',9),runtime('x86',9),
         'dotnet-sdk-10.0.405-win-x64.exe','update.json','unrelated.exe']) f.attach(name);
     await mirror('dotnet-10');
     assert.deepEqual([...f.uploads.keys()],[x64,arm,'SHA256SUMS.txt']);
@@ -97,6 +97,20 @@ test('dotnet-10 publishes only the highest Windows Runtime pair, never latest or
     }
     assert(!f.calls.some(url=>url.includes('/updates') || url.includes('per_page=')));
     assert.equal(f.calls.filter(url=>url.includes('asset-upload-confirmation/')).length,3);
+});
+
+test('optional matching x86 runtime is verified and mirrored alongside the existing pair',async t=>{
+    const f=fixture(t);
+    const name=runtime('x86');
+    f.attach(name);
+    f.metadata.releases[0].runtime.files.push({
+        rid:'win-x86',name:'dotnet-runtime-win-x86.exe',
+        url:'https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/'+name,
+        hash:hash('sha512',name)
+    });
+    await mirror('dotnet-10');
+    assert.deepEqual([...f.uploads.keys()],[x64,arm,name,'SHA256SUMS.txt']);
+    assert(!f.calls.some(url=>url.includes('/updates')));
 });
 
 test('verify-only works without CNB credentials or requests', async t => {
@@ -115,6 +129,7 @@ for (const [reason,change,expected] of [
     ['unknown patch',f=>{f.metadata.releases=[]}, /Unknown Microsoft/],
     ['ARM64 binary changed after x64 passed',f=>{f.source.assets.pop();f.attach(arm,Buffer.from('wrong'))}, /Microsoft SHA-512 mismatch/],
     ['missing ARM64 hash',f=>{f.metadata.releases[0].runtime.files.pop()}, /Missing Microsoft SHA-512/],
+    ['missing x86 hash',f=>f.attach(runtime('x86')), /Missing Microsoft SHA-512/],
     ['oversized file',f=>{f.source.assets[0].size=129*1024*1024}, /oversized/],
     ['draft release',f=>{f.source.draft=true}, /published GitHub release/]
 ]) test('rejects '+reason+' before any CNB requests',async t=>{
@@ -147,6 +162,16 @@ test('a newer runtime release does not displace the latest app release',async t=
     assert.equal(f.writes.at(-1).body.make_latest,'true');
     assert.deepEqual([...f.uploads.keys()],['Douyin_Desktop-Setup-v1.2.0-x64.exe','SHA256SUMS.txt']);
     assert(!f.calls.includes(microsoft));
+});
+
+test('an x86 app installer and its signed manifest must be uploaded together',async t=>{
+    const f=fixture(t,'1.6.0');
+    f.attach('Douyin_Desktop-Setup-v1.6.0-x86.exe');
+    await assert.rejects(mirror('1.6.0'),/Missing signed update-x86.json/);
+    f.source.assets=[];
+    f.attach('update-1.6.0-x86.json');
+    await assert.rejects(mirror('1.6.0'),/Missing or oversized .*x86.exe/);
+    assert(!f.calls.some(url=>url.startsWith(cnb)));
 });
 
 test('app manifests remain mandatory and unknown tags fail closed',async t=>{

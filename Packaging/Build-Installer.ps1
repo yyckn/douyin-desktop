@@ -1,16 +1,22 @@
 [CmdletBinding()]
 param([switch]$WithMpv, [switch]$MpvTest, [string]$ReleaseTag, [switch]$Preview,
-      [string]$TileCertificateThumbprint, [ValidateSet("x64","arm64")][string]$Arch="x64")
+      [string]$TileCertificateThumbprint, [ValidateSet("x64","x86","arm64")][string]$Arch="x64")
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $Arch=$Arch.ToLowerInvariant()
-$published = Join-Path $root $(if ($Arch -eq "arm64") { "dist\MyDouyin-arm64" } else { "dist\MyDouyin" })
+$published = Join-Path $root $(if ($Arch -eq "x64") { "dist\MyDouyin" } else { "dist\MyDouyin-$Arch" })
 $outputDir = Join-Path $root 'dist'
-foreach ($component in 'DouyinMpv.dll','libmpv-2.dll') {
+$components=@('DouyinMpv.dll','libmpv-2.dll')
+if ($Arch -eq 'x86') { $components+='DouyinScRGB.glsl' }
+foreach ($component in $components) {
     if ((Test-Path -LiteralPath (Join-Path $published $component) -PathType Leaf) -ne ($WithMpv -or $MpvTest)) {
         throw '播放器组件与打包选项不匹配。双引擎版请在构建和打包时均指定 -WithMpv。仅原生版请重新运行 build.ps1。'
     }
+}
+if ($Arch -eq 'x86' -and ($WithMpv -or $MpvTest) -and
+    (Get-FileHash "$published\DouyinScRGB.glsl").Hash -ne (Get-FileHash "$root\Native\DouyinScRGB.glsl").Hash) {
+    throw 'x86 HDR 着色器与源码不匹配，请重新构建。'
 }
 if ($MpvTest) {
     $outputDir = Join-Path $outputDir 'libmpv-test'
@@ -24,8 +30,8 @@ foreach ($file in 'MyDouyin.exe', 'core.exe', 'MyDouyin.pri', 'MainWindow.xbf', 
 }
 
 # Reject native components from the wrong build before creating an installer.
-$machine=if ($Arch -eq 'arm64') { 0xAA64 } else { 0x8664 }
-$native=@('MyDouyin.exe','core.exe','Microsoft.ui.xaml.dll','WebView2Loader.dll','Microsoft.Graphics.Canvas.dll')
+$machine=@{x64=0x8664;x86=0x014c;arm64=0xaa64}[$Arch]
+$native=@('MyDouyin.exe','MyDouyin.dll','RestartAgent.exe','core.exe','Microsoft.ui.xaml.dll','WebView2Loader.dll','Microsoft.Graphics.Canvas.dll')
 if ($WithMpv -or $MpvTest) { $native+='DouyinMpv.dll','libmpv-2.dll' }
 foreach ($name in $native) {
     $reader=[IO.BinaryReader]::new([IO.File]::OpenRead((Join-Path $published $name)))
@@ -92,6 +98,7 @@ try {
         "/DAPP_ARCH=$Arch"
         "/DENV_ARCH=$($Arch.ToUpperInvariant())"
         if ($Arch -eq "arm64") { "/DARM64_BUILD" }
+        if ($Arch -eq "x86") { "/DX86_BUILD" }
         "/DFILE_VERSION=$version"
         "/DSIZE_KIB=$sizeKiB"
         "/DOUTPUT_FILE=$stagedInstaller"

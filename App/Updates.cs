@@ -226,7 +226,7 @@ public sealed partial class MainWindow
             using(var pe=new System.Reflection.PortableExecutable.PEReader(File.OpenRead(exe)))
             {
                 var machine=pe.PEHeaders.CoffHeader.Machine;
-                if(machine!=(UpdateSources.Arch=="arm64" ? System.Reflection.PortableExecutable.Machine.Arm64 : System.Reflection.PortableExecutable.Machine.Amd64))
+                if(machine!=UpdateSources.Platform.Machine)
                     throw new InvalidDataException("安装后的程序架构不匹配");
             }
             installed=exe;

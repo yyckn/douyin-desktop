@@ -11,7 +11,7 @@ const download = (tag, name) => 'https://cnb.cool/'+repo+'/-/releases/download/'
 const runtimeTag = 'dotnet-10';
 const runtimeIndex = 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json';
 const appTag = /^v?(\d+\.\d+\.\d+)(?:[-+][a-zA-Z0-9._-]+)?$/;
-const architectures = ['x64','arm64'];
+const architectures = ['x64','arm64','x86'];
 const sha = data => createHash('sha256').update(data).digest('hex');
 
 async function request(url, options = {}, optional = false) {
@@ -70,16 +70,19 @@ async function appAssets(source, version) {
     const channels = {};
     for (const arch of architectures) {
         const installer = installerName(arch);
-        if (!requireBoth && !source.assets.some(a => a.name === installer)) continue;
-        const suffix = arch === 'arm64' ? '-arm64' : '';
+        const suffix = arch === 'x64' ? '' : '-' + arch;
         const canonical = 'update' + suffix + '.json';
-        const {bytes,digest} = await asset(source, installer, 512*1024*1024);
         // The installer produces update.json. Versioned copies are also valid attachments.
         const manifest = [canonical, 'update-' + version + suffix + '.json'].find(name =>
             source.assets.some(a => a.name === name));
+        // Historical releases may have no x86 assets. Never publish half a pair.
+        const hasInstaller = source.assets.some(a => a.name === installer);
+        if (arch === 'x86' && !hasInstaller && !manifest) continue;
+        if (arch !== 'x86' && !requireBoth && !hasInstaller) continue;
+        const {bytes,digest} = await asset(source, installer, 512*1024*1024);
         const signed = arch === 'x64' && tag === '1.3.0' ? readFileSync('Packaging/update-1.3.0.json') :
             manifest ? (await asset(source, manifest, 8192)).bytes : null;
-        if (requireBoth) assert(signed, 'Missing signed ' + canonical);
+        if (requireBoth || arch === 'x86') assert(signed, 'Missing signed ' + canonical);
         if (signed) {
             const envelope = JSON.parse(signed);
             const payload = Buffer.from(envelope.payload, 'base64');
@@ -101,13 +104,15 @@ async function appAssets(source, version) {
 
 // A dependency release has no app manifest and must never write an update channel.
 // Only mirror the newest stable patch in the release. Do not silently fall back
-// to an older pair while the publisher is still uploading the second installer.
+// to an older patch while the required installers are still uploading.
 async function runtimeAssets(source) {
-    const pattern = /^dotnet-runtime-10\.0\.(0|[1-9]\d{0,5})-win-(x64|arm64)\.exe$/;
+    const pattern = /^dotnet-runtime-10\.0\.(0|[1-9]\d{0,5})-win-(x64|arm64|x86)\.exe$/;
     const patches = source.assets.map(a => pattern.exec(a.name)).filter(Boolean).map(m => Number(m[1]));
     assert(patches.length, 'dotnet-10 requires dotnet-runtime-10.0.N-win-{x64,arm64}.exe, not the SDK');
     const version = '10.0.' + Math.max(...patches);
-    const names = architectures.map(arch => 'dotnet-runtime-' + version + '-win-' + arch + '.exe');
+    const filename = arch => 'dotnet-runtime-' + version + '-win-' + arch + '.exe';
+    const targets = architectures.filter(arch => arch !== 'x86' || source.assets.some(a => a.name === filename(arch)));
+    const names = targets.map(filename);
     for (const name of names) {
         assert(source.assets.filter(a => a.name === name).length === 1, 'Expected exactly one ' + name);
     }
@@ -120,7 +125,7 @@ async function runtimeAssets(source) {
 
     const files = {};
     for (const [i,name] of names.entries()) {
-        const rid = 'win-' + architectures[i];
+        const rid = 'win-' + targets[i];
         const official = runtime.files.find(f => f.rid === rid && f.name === 'dotnet-runtime-' + rid + '.exe');
         assert(official?.url?.endsWith('/' + name) && /^[0-9a-f]{128}$/i.test(official.hash),
             'Missing Microsoft SHA-512 for ' + name);
@@ -198,7 +203,7 @@ export async function mirror(tag, {verifyOnly=false}={}) {
 
     const body = (source.body || '') + '\n\n---\n\n[GitHub Release](https://github.com/'+repo+'/releases/tag/'+tag+')\n\nSHA-256\n\n    '+sums.join('\n    ');
     if (isRuntime) {
-        // Keep earlier, versioned EXEs intact. Highlight only the current pair.
+        // Keep earlier, versioned EXEs intact. Highlight only the current patch.
         const links = names.map(name => '[' + name + '](' + download(tag,name) + ')');
         await publish(tag, source.name || '.NET 10 Runtime', links.join('\n\n') + '\n\n' + body, true, files);
         return;

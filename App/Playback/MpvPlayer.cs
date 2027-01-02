@@ -7,9 +7,12 @@ namespace MyDouyin;
 // Only initialization and final destruction run on the thread pool.
 internal static partial class MpvBridge
 {
+    // mpv and the MSVC bridge both export C functions; x86 requires explicit cdecl.
     const string Library="DouyinMpv.dll";
     internal static bool Available => File.Exists(Path.Combine(AppContext.BaseDirectory,Library)) &&
         File.Exists(Path.Combine(AppContext.BaseDirectory,"libmpv-2.dll"));
+
+    internal enum HdrRenderer { None, GpuNext, GpuScaled }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Snapshot
@@ -18,16 +21,17 @@ internal static partial class MpvBridge
         internal int Width, Height, Loaded, Buffering, Ended, Error, Frames, Hardware;
         internal long FirstMs, LastFrameMs;
         internal int Transfer, Bt2020, DolbyProfile, Seeking, CacheKnown;
-        internal int OutputPeak, OutputError, GpuNext;
+        internal int OutputPeak, OutputError;
+        internal HdrRenderer Renderer;
     }
 
-    [DllImport(Library)] internal static extern int engine_create(int w,int h,out nint handle);
-    [DllImport(Library)] internal static extern int engine_attach(nint handle,nint panel);
-    [DllImport(Library)] internal static extern int engine_load_at(nint handle,[MarshalAs(UnmanagedType.LPUTF8Str)] string url,long startMs);
-    [DllImport(Library)] internal static extern void engine_set(nint handle,string name,double value);
-    [DllImport(Library)] internal static extern void engine_pause(nint handle,int paused);
-    [DllImport(Library,EntryPoint="engine_poll_v2")] internal static extern void engine_poll(nint handle,out Snapshot state);
-    [DllImport(Library)] internal static extern void engine_destroy(nint handle);
+    [DllImport(Library,CallingConvention=CallingConvention.Cdecl)] internal static extern int engine_create(int w,int h,out nint handle);
+    [DllImport(Library,CallingConvention=CallingConvention.Cdecl)] internal static extern int engine_attach(nint handle,nint panel);
+    [DllImport(Library,CallingConvention=CallingConvention.Cdecl)] internal static extern int engine_load_at(nint handle,[MarshalAs(UnmanagedType.LPUTF8Str)] string url,long startMs);
+    [DllImport(Library,CallingConvention=CallingConvention.Cdecl)] internal static extern void engine_set(nint handle,string name,double value);
+    [DllImport(Library,CallingConvention=CallingConvention.Cdecl)] internal static extern void engine_pause(nint handle,int paused);
+    [DllImport(Library,CallingConvention=CallingConvention.Cdecl,EntryPoint="engine_poll_v2")] internal static extern void engine_poll(nint handle,out Snapshot state);
+    [DllImport(Library,CallingConvention=CallingConvention.Cdecl)] internal static extern void engine_destroy(nint handle);
 }
 
 public sealed partial class PlayerView

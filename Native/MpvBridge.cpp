@@ -11,6 +11,22 @@
 #include <memory>
 #include <cmath>
 
+#ifdef _M_IX86
+#include <filesystem>
+
+extern "C" IMAGE_DOS_HEADER __ImageBase;
+static std::string scRgbShaderPath() {
+    // Resolve relative to the bridge, never the caller's working directory.
+    std::wstring path(32768, L'\0');
+    auto n = GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase),path.data(),DWORD(path.size()));
+    if (!n || n>=path.size()) return {};
+    path.resize(n);
+    auto shader = std::filesystem::path(path).replace_filename(L"DouyinScRGB.glsl");
+    std::error_code error;
+    return std::filesystem::is_regular_file(shader,error) ? shader.u8string() : std::string{};
+}
+#endif
+
 using Microsoft::WRL::ComPtr;
 
 // Windows App SDK ISwapChainPanelNative (not the UWP interface).
@@ -18,12 +34,16 @@ struct __declspec(uuid("63aad0b8-7c24-40ff-85a8-640d944cc325")) Panel : IUnknown
     virtual HRESULT STDMETHODCALLTYPE SetSwapChain(IDXGISwapChain*) = 0;
 };
 
+// Values are shared with MpvBridge.HdrRenderer. Keep the snapshot ABI at 32 bits.
+enum class HdrRenderer : int { None, GpuNext, GpuScaled };
+
 struct Snapshot {
     double position, duration, cache, avsync;
     int width, height, loaded, buffering, ended, error, frames, hardware;
     long long firstMs, lastFrameMs;
     int transfer, bt2020, dolbyProfile, seeking, cacheKnown;
-    int outputPeak, outputError, gpuNext;
+    int outputPeak, outputError;
+    HdrRenderer hdrRenderer;
 };
 
 // Query the desktop containing this window, including on hybrid GPU systems.
@@ -115,9 +135,33 @@ struct Engine {
         else optionFailed=true;
     }
 
+#ifdef _M_IX86
+    std::string scRgbShader;
+#endif
+    void setOutputOptions(int peak) {
+        char value[16];
+        snprintf(value,sizeof(value),"%d",peak);
+        setTarget("target-peak",peak ? value : "auto");
+        setTarget("target-trc",peak ? "scrgb" : "auto");
+#ifdef _M_IX86
+        // The classic renderer normalizes linear output to 10,000 nits.
+        // Apply the DXGI scale only to HDR; clear the hook on SDR and rollback.
+        setTarget("target-prim",peak ? "bt.709" : "auto");
+        mpv_node file{};
+        file.format=MPV_FORMAT_STRING;
+        file.u.string=scRgbShader.data();
+        mpv_node_list files{peak ? 1 : 0,&file,nullptr};
+        mpv_node shaders{};
+        shaders.format=MPV_FORMAT_NODE_ARRAY;
+        shaders.u.list=&files;
+        if (mpv_set_property_async(core,100,"glsl-shaders",MPV_FORMAT_NODE,&shaders)>=0) ++replies;
+        else optionFailed=true;
+#endif
+    }
+
     int requestOutput(int peak) {
         if (replies || peak==targetPeak) return 0;
-        if (peak && (!state.gpuNext || state.outputError)) return E_NOTIMPL;
+        if (peak && (state.hdrRenderer==HdrRenderer::None || state.outputError)) return E_NOTIMPL;
         DXGI_SWAP_CHAIN_DESC1 desc{};
         HRESULT hr=chain->GetDesc1(&desc);
         if (SUCCEEDED(hr)) hr=makeSurface(desc.Width,desc.Height,peak>0,pendingChain);
@@ -134,10 +178,7 @@ struct Engine {
             presentedPeak=-1;
         }
         optionFailed=false;
-        char value[16];
-        snprintf(value,sizeof(value),"%d",peak);
-        setTarget("target-peak",peak ? value : "auto");
-        setTarget("target-trc",peak ? "scrgb" : "auto");
+        setOutputOptions(peak);
         if (!replies) finishOutput();
         return 0;
     }
@@ -156,8 +197,7 @@ struct Engine {
                     FAILED(makeSurface(desc.Width,desc.Height,false,pendingChain))) { renderError=E_FAIL; return; }
             }
             optionFailed=false;
-            setTarget("target-peak","auto");
-            setTarget("target-trc","auto");
+            setOutputOptions(0);
             if (!replies) renderError=E_FAIL;
             return;
         }
@@ -202,13 +242,23 @@ struct Engine {
             {MPV_RENDER_PARAM_D3D11_INIT_PARAMS, &init},
             {MPV_RENDER_PARAM_RENDERER, (void*)MPV_RENDER_RENDERER_GPU_NEXT}, {}
         };
+#ifdef _M_IX86
+        // The pinned i686 libplacebo can fault on an 8-byte aligned D3D11
+        // pass before returning an error (upstream libplacebo#388).
+        params[2].data=(void*)MPV_RENDER_RENDERER_GPU;
+        rc=mpv_render_context_create(&context,core,params);
+        if (rc<0) return rc;
+        scRgbShader=scRgbShaderPath();
+        if (!scRgbShader.empty()) state.hdrRenderer=HdrRenderer::GpuScaled;
+#else
         rc = mpv_render_context_create(&context,core,params);
         if (rc<0) {
-            // Legacy gpu can still tone map to SDR, but cannot output scRGB.
+            // Without the x86 scale hook, fall back to tone-mapped SDR.
             params[2].data=(void*)MPV_RENDER_RENDERER_GPU;
             rc=mpv_render_context_create(&context,core,params);
             if (rc<0) return rc;
-        } else state.gpuNext=1;
+        } else state.hdrRenderer=HdrRenderer::GpuNext;
+#endif
         mpv_render_context_set_update_callback(context, [](void* p) {
             SetEvent(static_cast<Engine*>(p)->wake);
         }, this);

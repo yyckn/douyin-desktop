@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$SkipTests, [switch]$Zip, [switch]$WithMpv, [ValidateSet("x64","arm64")][string]$Arch="x64")
+param([switch]$SkipTests, [switch]$Zip, [switch]$WithMpv, [ValidateSet("x64","x86","arm64")][string]$Arch="x64")
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -19,11 +19,11 @@ try {
         $go=$localGo
     }
     $Arch=$Arch.ToLowerInvariant()
-    $folder=if($Arch -eq 'arm64'){'MyDouyin-arm64'}else{'MyDouyin'}
+    $folder=if($Arch -eq 'x64'){'MyDouyin'}else{"MyDouyin-$Arch"}
     $output=Join-Path $PSScriptRoot "dist\$folder"
     $binary=Join-Path $PSScriptRoot "Core\core.exe"
-    if($Arch -eq 'arm64'){
-        $binary=Join-Path $PSScriptRoot '.tools\arm64\core.exe'
+    if($Arch -ne 'x64'){
+        $binary=Join-Path $PSScriptRoot ".tools\$Arch\core.exe"
         New-Item -Force -ItemType Directory (Split-Path $binary) | Out-Null
     }
     $previousArch=$env:GOARCH
@@ -34,7 +34,7 @@ try {
             & $go test -short ./...
             if ($LASTEXITCODE) { throw 'Go 核心测试未通过。' }
         }
-        $env:GOARCH=if($Arch -eq 'arm64'){'arm64'}else{'amd64'}
+        $env:GOARCH=@{x64='amd64';x86='386';arm64='arm64'}[$Arch]
         $env:CGO_ENABLED='0'
         & $go build -trimpath -ldflags '-s -w' -o $binary .
         if ($LASTEXITCODE) { throw 'Go 核心编译失败。' }
@@ -43,7 +43,11 @@ try {
         $env:CGO_ENABLED=$previousCgo
         Pop-Location
     }
-    $platform=if($Arch -eq 'arm64'){@('-p:Platform=ARM64','-p:PlatformTarget=ARM64')}else{@()}
+    $platform=@()
+    if ($Arch -ne 'x64') {
+        $target=if ($Arch -eq 'arm64') { 'ARM64' } else { 'x86' }
+        $platform=@("-p:Platform=$target","-p:PlatformTarget=$target")
+    }
     dotnet publish App\MyDouyin.csproj -c Release -r "win-$Arch" @platform --self-contained false -p:DebugSymbols=false -p:DebugType=None -o $output
     if ($LASTEXITCODE) {throw 'WinUI 3 发布失败。'}
     Copy-Item $binary -Destination $output -Force
@@ -55,10 +59,11 @@ try {
     }
     if ($WithMpv) {
         & "$PSScriptRoot\Native\Build-Mpv.ps1" -Arch $Arch
-        $mpv=if($Arch -eq 'arm64'){'.tools\mpv-arm64'}else{'.tools\mpv'}
+        $mpv=if($Arch -eq 'x64'){'.tools\mpv'}else{".tools\mpv-$Arch"}
         Copy-Item "$mpv\DouyinMpv.dll","$mpv\libmpv-2.dll" -Destination $output -Force
+        if ($Arch -eq 'x86') { Copy-Item 'Native\DouyinScRGB.glsl' -Destination $output -Force }
     } else {
-        foreach ($name in 'DouyinMpv.dll','libmpv-2.dll') {
+        foreach ($name in 'DouyinMpv.dll','libmpv-2.dll','DouyinScRGB.glsl') {
             $stale=Join-Path $output $name
             if(Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale }
         }

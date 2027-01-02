@@ -11,7 +11,8 @@ param(
     [switch]$Hdr,
     [switch]$WindowsEngine,
     [switch]$Feed,
-    [string]$Label='run'
+    [string]$Label='run',
+    [ValidateSet('x64','x86','arm64')][string]$Arch='x64'
 )
 $ErrorActionPreference='Stop'
 $Source=(Resolve-Path $Source).Path
@@ -45,14 +46,24 @@ if(!$Reuse){
     Patch App/App.xaml.cs 'Main.RegisterDownloads();' '// no OS registration in tests'
     Patch App/App.xaml.cs 'MainWindow.QueueDownloadAction();' '// no download actions in tests'
     Patch App/Api.cs 'start.Environment["MYDOUYIN_PROFILE"] = Profile;' 'start.Environment["LOCALAPPDATA"]=App.Folder; start.Environment["MYDOUYIN_PROFILE"] = Profile;'
+    $Arch=$Arch.ToLowerInvariant()
+    $previousArch=$env:GOARCH
     Push-Location "$Output/Core"
     try{
+        $env:GOARCH=@{x64='amd64';x86='386';arm64='arm64'}[$Arch]
         & $Go build -trimpath -ldflags '-s -w' -o core.exe . *> "$Output/go.txt"
         if($LASTEXITCODE){Get-Content "$Output/go.txt" -Tail 15;throw 'Go test fixture build failed'}
-    } finally {Pop-Location}
-    & dotnet publish "$Output/App/MyDouyin.csproj" -c Release -r win-x64 --self-contained false -p:NuGetAudit=false -p:DebugSymbols=false -p:DebugType=None -o "$Output/bin" *> "$Output/build.txt"
+    } finally {
+        $env:GOARCH=$previousArch
+        Pop-Location
+    }
+    $platform=if ($Arch -eq 'arm64') {'ARM64'} else {$Arch}
+    & dotnet publish "$Output/App/MyDouyin.csproj" -c Release -r "win-$Arch" -p:Platform=$platform -p:PlatformTarget=$platform --self-contained false -p:NuGetAudit=false -p:DebugSymbols=false -p:DebugType=None -o "$Output/bin" *> "$Output/build.txt"
     if($LASTEXITCODE){Get-Content "$Output/build.txt" -Tail 15;throw 'WinUI test build failed'}
-    if($Mpv){Copy-Item "$Mpv/DouyinMpv.dll","$Mpv/libmpv-2.dll" "$Output/bin"}
+    if($Mpv){
+        Copy-Item "$Mpv/DouyinMpv.dll","$Mpv/libmpv-2.dll" "$Output/bin"
+        if($Arch -eq 'x86'){Copy-Item "$Source/Native/DouyinScRGB.glsl" "$Output/bin"}
+    }
     if(Get-Command ffmpeg.exe -ErrorAction SilentlyContinue){
         & ffmpeg.exe -loglevel error -f lavfi -i testsrc2=s=320x180:r=30:d=8 -c:v libx264 -pix_fmt yuv420p -threads 2 "$Output/bin/test.mp4" `
             -frames:v 1 -threads 1 "$Output/bin/landscape.png" -vf transpose=1 -frames:v 1 -threads 1 "$Output/bin/portrait.png"

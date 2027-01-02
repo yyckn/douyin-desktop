@@ -34,12 +34,13 @@ VIAddVersionKey "LegalCopyright" "Copyright 2026 margbug01 (upstream). See NOTIC
 Var PreviousInstall
 
 Function .onInit
+  ; The x86 app also runs under WOW64. The two native builds require a matching OS.
+  ${IfNot} ${AtLeastBuild} 19041
 !ifdef ARM64_BUILD
-  ${IfNot} ${IsNativeARM64}
-!else
-  ${IfNot} ${IsNativeAMD64}
+  ${OrIfNot} ${IsNativeARM64}
+!else ifndef X86_BUILD
+  ${OrIfNot} ${IsNativeAMD64}
 !endif
-  ${OrIfNot} ${AtLeastBuild} 19041
     MessageBox MB_ICONSTOP "此安装包适用于 Windows 10 2004 或更新版本的 ${APP_ARCH} 系统。" /SD IDOK
     SetErrorLevel 1
     Abort
@@ -48,6 +49,17 @@ Function .onInit
 
   ReadEnvStr $0 "DOTNET_ROOT_${ENV_ARCH}"
   IfFileExists "$0\shared\Microsoft.NETCore.App\10.0.*" runtimeFound
+!ifdef X86_BUILD
+  ReadEnvStr $0 "DOTNET_ROOT(x86)"
+  IfFileExists "$0\shared\Microsoft.NETCore.App\10.0.*" runtimeFound
+!endif
+  ; .NET registers architecture-specific install locations in the 32-bit view.
+  SetRegView 32
+  ReadRegStr $0 HKLM "SOFTWARE\dotnet\Setup\InstalledVersions\${APP_ARCH}" "InstallLocation"
+  IfFileExists "$0\shared\Microsoft.NETCore.App\10.0.*" runtimeFound
+!ifdef X86_BUILD
+  IfFileExists "$PROGRAMFILES32\dotnet\shared\Microsoft.NETCore.App\10.0.*" runtimeFound
+!else
   ReadEnvStr $0 "DOTNET_ROOT"
   IfFileExists "$0\shared\Microsoft.NETCore.App\10.0.*" runtimeFound
   SetRegView 64
@@ -55,6 +67,7 @@ Function .onInit
   SetRegView 32
   IfFileExists "$0\shared\Microsoft.NETCore.App\10.0.*" runtimeFound
   IfFileExists "$PROGRAMFILES64\dotnet\shared\Microsoft.NETCore.App\10.0.*" runtimeFound
+!endif
   MessageBox MB_ICONINFORMATION|MB_YESNO "首次启动需要 .NET 10 Runtime（${APP_ARCH}）。安装可以继续，是否打开微软的运行时下载页面？" /SD IDNO IDNO done
   ExecShell "open" "https://dotnet.microsoft.com/download/dotnet/10.0"
   Return

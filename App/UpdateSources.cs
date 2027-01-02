@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Reflection.PortableExecutable;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -19,13 +21,17 @@ internal sealed class UpdateSources(HttpClient http)
     internal const string Cnb="https://cnb.cool/yyckn/douyin-desktop/-/releases/download/";
     const string Github="https://api.github.com/repos/yyckn/douyin-desktop/releases?per_page=100";
 
-    internal static string Arch => System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
+    // Match the installed process, not the host OS (an x86 client can run on x64).
+    internal static (string Arch, Machine Machine) Target(Architecture architecture) => architecture switch
     {
-        System.Runtime.InteropServices.Architecture.Arm64 => "arm64",
-        System.Runtime.InteropServices.Architecture.X64 => "x64",
+        Architecture.X64 => ("x64",Machine.Amd64),
+        Architecture.X86 => ("x86",Machine.I386),
+        Architecture.Arm64 => ("arm64",Machine.Arm64),
         _ => throw new PlatformNotSupportedException("不支持此处理器架构的自动更新")
     };
-    static string Channel(string name) => Cnb+"updates/"+name+(Arch=="arm64"?"-arm64":"")+".json";
+    internal static readonly (string Arch, Machine Machine) Platform = Target(RuntimeInformation.ProcessArchitecture);
+    static string Arch => Platform.Arch;
+    static string Channel(string name) => Cnb+"updates/"+name+(Arch=="x64"?"":"-"+Arch)+".json";
 
     static Release? Parse(string tag,string name,long size,string hash,bool preview)
     {

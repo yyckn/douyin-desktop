@@ -1,6 +1,6 @@
 # 抖音 Desktop
 
-面向 Windows x64 的非官方抖音客户端。使用 WinUI 3 构建界面，支持 libmpv 和 Windows 原生播放引擎，由 Go 核心处理数据和媒体请求。
+面向 Windows x64、x86 和 ARM64 的非官方抖音客户端。使用 WinUI 3 构建界面，支持 libmpv 和 Windows 原生播放引擎，由 Go 核心处理数据和媒体请求。
 
 [国内下载（CNB）](https://cnb.cool/yyckn/douyin-desktop/-/releases/latest) · [GitHub Releases](https://github.com/yyckn/douyin-desktop/releases) · [问题反馈](https://github.com/yyckn/douyin-desktop/issues) · [开源协议](LICENSE)
 
@@ -8,8 +8,8 @@
 
 ## 安装与使用
 
-1. 支持 Windows 10 1904（19041）或更新版本，安装前需要系统包含 [.NET 10 Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0)。登录和验证等功能需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
-2. 运行 `Douyin_Desktop-Setup-*.exe`，通过桌面或开始菜单的「抖音 Desktop」打开。源码用户可按下文构建安装包。
+1. 支持 Windows 10 2004（19041）或更新版本。请安装与客户端架构一致的 [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)，不需要安装 SDK。登录和验证等功能需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+2. 按系统架构选择 `Douyin_Desktop-Setup-v版本号-架构.exe`（普通 64 位电脑选 x64，32 位电脑选 x86，Windows on Arm 选 arm64），通过桌面或开始菜单的「抖音 Desktop」打开。源码用户可按下文构建安装包。
 3. 默认打开推荐页。滚轮或上下滑动换片，双击点赞。在设置中可修改启动页、快捷键、默认清晰度和双击操作。
 
 Windows 10 用户可将「抖音 Desktop」固定到开始菜单。普通 EXE 安装版提供黑色满底的小、中磁贴。宽、大磁贴需要额外注册受信任的[磁贴身份包](Packaging/StartTiles/README.md)。Windows 11 的开始菜单没有可调整大小的磁贴。
@@ -42,14 +42,14 @@ Set-Location douyin-desktop
 
 ### 构建双引擎版
 
-双引擎版额外需要 Visual Studio 的 C++ x64 生成工具和 Windows SDK。首次构建会下载并校验 [mpv x64 开发包](https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210)。不指定 `-WithMpv` 时仅包含 Windows 原生引擎。
+双引擎版额外需要 Visual Studio 对应架构的 C++ 生成工具、Windows SDK 和 7-Zip。首次构建会下载并校验 [mpv 开发包](https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210)。不指定 `-WithMpv` 时仅包含 Windows 原生引擎。
 
 ```powershell
 .\build.ps1 -WithMpv
 .\Packaging\Build-Installer.ps1 -WithMpv
 ```
 
-双引擎版安装包输出到 `dist`，与仅原生版共用安装位置和用户数据。打包时可将 `-WithMpv` 换成 `-MpvTest`，将测试安装包单独输出到 `dist\libmpv-test`。公开分发前需核对该构建中 libmpv、FFmpeg 及其依赖的许可和源码提供要求。
+默认构建 x64。构建其他架构时，两条命令都要加 `-Arch x86` 或 `-Arch arm64`。双引擎版安装包输出到 `dist`，与仅原生版共用安装位置和用户数据。打包时可将 `-WithMpv` 换成 `-MpvTest`，将测试安装包单独输出到 `dist\libmpv-test`。公开分发前需核对该构建中 libmpv、FFmpeg 及其依赖的许可和源码提供要求。
 
 在「设置 → 播放 → 播放引擎」选择「libmpv（高性能）」或「Windows原生（兼容性好）」，下次打开视频时生效。含 libmpv 的版本默认使用 libmpv，升级时保留已保存的引擎设置。直播、图文和独立音轨回放仍用 Windows 原生。libmpv 出错或长时间无画面时，本条视频会尝试切回原生引擎。对比时可用同一视频和清晰度，按日志中的 `play.engine`、`play.first_frame`、`play.playing` 和 `play.fallback` 核对实际引擎、首帧时间和回退情况。
 

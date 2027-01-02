@@ -98,10 +98,10 @@ internal sealed class MediaInfo
         }
     }
 
-    [DllImport("DouyinMpv.dll")] static extern nint engine_info_client(nint engine);
-    [DllImport("libmpv-2.dll")] static extern nint mpv_get_property_string(nint handle,string property);
-    [DllImport("libmpv-2.dll")] static extern void mpv_free(nint data);
-    [DllImport("libmpv-2.dll")] static extern void mpv_destroy(nint handle);
+    [DllImport("DouyinMpv.dll",CallingConvention=CallingConvention.Cdecl)] static extern nint engine_info_client(nint engine);
+    [DllImport("libmpv-2.dll",CallingConvention=CallingConvention.Cdecl)] static extern nint mpv_get_property_string(nint handle,string property);
+    [DllImport("libmpv-2.dll",CallingConvention=CallingConvention.Cdecl)] static extern void mpv_free(nint data);
+    [DllImport("libmpv-2.dll",CallingConvention=CallingConvention.Cdecl)] static extern void mpv_destroy(nint handle);
 
     static string? Property(nint client, string key)
     {

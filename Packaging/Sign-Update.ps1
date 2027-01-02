@@ -1,14 +1,15 @@
 param(
     [Parameter(Mandatory)][string]$Installer,
     [Parameter(Mandatory)][string]$Tag,
-    [ValidateSet("x64","arm64")][string]$Arch="x64",
+    [ValidateSet("x64","x86","arm64")][string]$Arch="x64",
     [switch]$Preview
 )
 $ErrorActionPreference = 'Stop'
+$Arch = $Arch.ToLowerInvariant()
 $file = Get-Item -LiteralPath $Installer
 if ($Tag -cnotmatch '^v?(\d+\.\d+\.\d+)(?:[-+][a-zA-Z0-9._-]+)?$' -or
     $file.Name -cne "Douyin_Desktop-Setup-v$($Matches[1])-$Arch.exe") { throw '版本标签和文件名不匹配。' }
-$manifest = if ($Arch -eq 'arm64') { 'update-arm64.json' } else { 'update.json' }
+$manifest = if ($Arch -eq 'x64') { 'update.json' } else { "update-$Arch.json" }
 $data = [ordered]@{
     tag = $Tag
     preview = [bool]$Preview

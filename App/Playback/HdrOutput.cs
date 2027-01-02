@@ -15,8 +15,8 @@ internal static partial class MpvBridge
             : MaxNits is >=100 and <=10000 ? (int)Math.Round(MaxNits) : 1000;
     }
 
-    [DllImport(Library)] private static extern int engine_display(nint hwnd, out DisplayInfo display);
-    [DllImport(Library)] internal static extern int engine_output(nint engine, int peakNits);
+    [DllImport(Library,CallingConvention=CallingConvention.Cdecl)] private static extern int engine_display(nint hwnd, out DisplayInfo display);
+    [DllImport(Library,CallingConvention=CallingConvention.Cdecl)] internal static extern int engine_output(nint engine, int peakNits);
 
     internal static DisplayInfo? Display(nint hwnd)
     {
@@ -29,7 +29,7 @@ internal static partial class MpvBridge
 public sealed partial class PlayerView
 {
     internal static int OutputTarget(HdrPolicy mode, MpvBridge.DisplayInfo? display, MpvBridge.Snapshot s) =>
-        mode!=HdrPolicy.ToneMap && s.GpuNext!=0 && s.Transfer is 2 or 3 && s.OutputError==0
+        mode!=HdrPolicy.ToneMap && s.Renderer!=MpvBridge.HdrRenderer.None && s.Transfer is 2 or 3 && s.OutputError==0
             ? display?.Target ?? 0 : 0;
 
     private MpvBridge.DisplayInfo? display;
@@ -65,7 +65,7 @@ public sealed partial class PlayerView
         {
             sourceRange=range;
             if (!LiveNow) UpdateResolutionLabel(mpvSize.Width,mpvSize.Height,range);
-            PlaybackDiagnostic($"color source={range.Replace(' ','_')} transfer={s.Transfer} bt2020={s.Bt2020} dv={s.DolbyProfile} gpu_next={s.GpuNext} monitor_hdr={display?.Hdr} peak={display?.MaxNits:0}");
+            PlaybackDiagnostic($"color source={range.Replace(' ','_')} transfer={s.Transfer} bt2020={s.Bt2020} dv={s.DolbyProfile} gpu_next={(s.Renderer==MpvBridge.HdrRenderer.GpuNext?1:0)} renderer={s.Renderer} monitor_hdr={display?.Hdr} peak={display?.MaxNits:0}");
         }
         if (s.Transfer is 2 or 3 && Now>=displayCheck) _=ProbeDisplay(mpvGeneration);
         if (s.OutputError!=0 && colorError!=s.OutputError)
