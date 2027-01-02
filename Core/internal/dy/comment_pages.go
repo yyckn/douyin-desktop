@@ -124,11 +124,11 @@ func (c *Client) commentPages(videoID, parent, target string, publicReply bool) 
 				}
 			}
 
-			// After a signed-in user verifies replies, reuse the official page for
-			// adjacent threads too. This is a routing hint, never proof of
-			// access; a fresh challenge still stops the read immediately.
+			// Once a signed-in viewer has explicitly verified reply access, do
+			// not discard that verified session just because the next work is
+			// public. A fresh challenge still stops the read immediately.
 			useVerifiedPage := trace != nil && c.onPage() &&
-				(trace.Resume || (!guest && parent != "" && trace.ReplyPage))
+				(trace.Resume || (parent != "" && trace.ReplyPage && (!guest || c.SignedIn())))
 			// As in RepliesAt, reuse a recently successful official reader
 			// across adjacent threads. A cold reader still starts directly.
 			accountReply := parent != "" && !guest && c.SignedIn()

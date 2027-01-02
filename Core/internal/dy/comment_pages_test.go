@@ -335,7 +335,7 @@ func TestGuestCommentManualResume(t *testing.T) {
 	}
 }
 
-func TestPublicReplyManualResumeKeepsOnlyItsCursor(t *testing.T) {
+func TestPublicReplyManualResumeAndVerifiedWindow(t *testing.T) {
 	c, requests := fakeDouyin(func(r *http.Request) string {
 		if r.Header.Get("Cookie") != "ttwid=existing" || r.Header.Get("uifid") != "" {
 			t.Fatal("account credentials used for public replies")
@@ -346,9 +346,12 @@ func TestPublicReplyManualResumeKeepsOnlyItsCursor(t *testing.T) {
 		return `{"comments":[{"cid":"direct"}]}`
 	})
 	c.login.Store(&login{signedIn: true, cookie: "sessionid=fixture; ttwid=existing", uifid: "account"})
+	now := time.Now()
+	c.nowFunc = func() time.Time { return now }
 	w := &fakeWeb{replies: []string{
 		reply(`{"comments":[{"cid":"resumed"}],"cursor":20,"has_more":1}`),
 		reply(`{"comments":[{"cid":"next"}]}`),
+		reply(`{"comments":[{"cid":"official"}]}`),
 	}}
 	c.SetWeb(w)
 	read := c.PublicReplyPages("video", "first", "")
@@ -365,9 +368,15 @@ func TestPublicReplyManualResumeKeepsOnlyItsCursor(t *testing.T) {
 	}
 	trace := &CommentTiming{ReplyPage: true}
 	rows, err := c.PublicReplyPages("video", "other", "")(TraceComments(t.Context(), trace))
+	if err != nil || len(rows) != 1 || rows[0].ID != "official" || trace.Guest || trace.Page != 1 || len(*requests) != 1 {
+		t.Fatal("discarded the verified reply session", err, trace)
+	}
+	now = now.Add(c.cooldown() + time.Second)
+	trace = &CommentTiming{ReplyPage: true}
+	rows, err = c.PublicReplyPages("video", "later", "")(TraceComments(t.Context(), trace))
 	if err != nil || len(rows) != 1 || rows[0].ID != "direct" || !trace.Guest || len(*requests) != 2 ||
-		len(w.scripts) != 2 || !c.SignedIn() {
-		t.Fatal("another thread inherited the verified cursor", err, trace)
+		len(w.scripts) != 3 || !c.SignedIn() {
+		t.Fatal("verified reply window was not bounded", err, trace)
 	}
 }
 
