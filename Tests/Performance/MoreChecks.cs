@@ -75,6 +75,8 @@ public sealed partial class MainWindow
             if (i % 4 == 0) await Task.Delay(35);
         }
         Measurement.Mark("swipePasses", 12);
+        await CheckReplyAccess(rows[1]);
+        if (File.Exists("hdr-checks")) await CheckHdrPlayback();
     }
 
     private async Task CheckSettings()

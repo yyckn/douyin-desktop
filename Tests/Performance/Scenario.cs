@@ -47,13 +47,13 @@ internal static class Measurement
 
 public sealed partial class MainWindow
 {
-    async Task Snapshot(string file)
+    async Task Snapshot(string file, UIElement? element=null)
     {
         if(!Measurement.Shots) return;
         await Task.Delay(420);
         Root.UpdateLayout();
         var target=new RenderTargetBitmap();
-        await target.RenderAsync(Root);
+        await target.RenderAsync(element ?? Root);
         var pixels=await target.GetPixelsAsync();
         using var stream=new InMemoryRandomAccessStream();
         var encoder=await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId,stream);

@@ -8,6 +8,7 @@ param(
     [switch]$Reuse,
     [switch]$NoPictures,
     [switch]$Stress,
+    [switch]$Hdr,
     [switch]$WindowsEngine,
     [switch]$Feed,
     [string]$Label='run'
@@ -34,7 +35,7 @@ if(!$Reuse){
     Copy-Item "$Source/LICENSE","$Source/NOTICE" $Output
     Copy-Item "$PSScriptRoot/Scenario.cs" "$Output/App/Scenario.cs"
     if((Test-Path "$PSScriptRoot/Checks.cs") -and (Test-Path "$Source/App/JsonFrames.cs")){
-        Copy-Item "$PSScriptRoot/Checks.cs","$PSScriptRoot/MediaChecks.cs","$PSScriptRoot/MoreChecks.cs","$PSScriptRoot/Frames.cs" "$Output/App"
+        Copy-Item "$PSScriptRoot/Checks.cs","$PSScriptRoot/MediaChecks.cs","$PSScriptRoot/MoreChecks.cs","$PSScriptRoot/Frames.cs","$PSScriptRoot/ReplyQualityChecks.cs" "$Output/App"
     }
     Copy-Item "$PSScriptRoot/Fixture.go.txt" "$Output/Core/perf_fixture.go"
     Patch Core/main.go 's.dispatch(ctx, m.Method, m.Args)' 'fixture(m.Method, m.Args)'
@@ -63,6 +64,19 @@ if(!(Test-Path "$Output/isolated.txt") -or (Get-Content "$Output/isolated.txt" -
 if ($Stress -and ($Feed -or !(Test-Path "$Output/App/Checks.cs"))){
     throw 'Stress requires a current, instrumented Picks build.'
 }
+if ($Hdr) {
+    if (!$Stress -or !(Test-Path "$Output/bin/test.mp4")) { throw 'HDR requires -Stress and ffmpeg with libx265.' }
+    foreach ($clip in @(
+        @('pq','3840x2160','colorprim=9:transfer=16:colormatrix=9:hdr10=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50):max-cll=1000,400'),
+        @('hlg','720x1280','colorprim=9:transfer=18:colormatrix=9'),
+        @('sdr10','1920x1080','colorprim=1:transfer=1:colormatrix=1')
+    )) {
+        $file="$Output/bin/test-$($clip[0]).mp4"
+        if (Test-Path $file) {continue}
+        & ffmpeg.exe -nostdin -loglevel error -f lavfi -i "testsrc2=s=$($clip[1]):r=6:d=5" -pix_fmt yuv420p10le -c:v libx265 -preset ultrafast -tag:v hvc1 -x265-params "log-level=error:pools=2:frame-threads=2:repeat-headers=1:$($clip[2])" $file
+        if ($LASTEXITCODE) {throw "Failed to generate $file"}
+    }
+}
 for($n=1;$n -le $Runs;$n++){
     $folder=Join-Path $Output "$Label-$n"
     New-Item "$folder/Sandbox" -ItemType Directory | Out-Null
@@ -79,6 +93,7 @@ for($n=1;$n -le $Runs;$n++){
     }
     if(!$NoPictures -and $n -eq 1){Set-Content "$folder/screens" 'yes'}
     if($Stress){Set-Content "$folder/stress" 'yes'}
+    if($Hdr){Set-Content "$folder/hdr-checks" 'yes'}
     $p=Start-Process -FilePath "$Output/bin/MyDouyin.exe" -WindowStyle Hidden -WorkingDirectory $folder -PassThru
     if(!$p.WaitForExit(120000)){
         $p.Kill($true)
@@ -92,6 +107,8 @@ for($n=1;$n -le $Runs;$n++){
         $check = Get-Content "$folder/results.json" -Raw | ConvertFrom-Json
         if ($check.extraSuites -ne 8 -or $check.panelsRetained -ne 0 -or $check.workerRestart -ne 1 -or
             $check.messageBodies -ne 8 -or $check.messageScrollChecks -lt 12 -or
+            ($Hdr -and $check.qualityTracks -ne 5) -or
+            ((Test-Path "$Output/bin/test.mp4") -and $check.replyAccess -ne 3) -or
             ((Test-Path "$Output/bin/test.mp4") -and $check.messagePlayback -ne 1)) {
             throw "Incomplete stress coverage or retained panels: $folder"
         }

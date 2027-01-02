@@ -68,6 +68,23 @@ func fixture(method string, a args) (any, error) {
 		return rows, nil
 	case "unread":
 		return 0, nil
+	case "comments":
+		if a.Page != 0 {
+			return []dy.Comment{}, nil
+		}
+		return []dy.Comment{
+			{ID: "inline", Text: "自带回复", Author: "甲", Replies: 1, Time: at,
+				IncludedReplies: []dy.Comment{{ID: "one", Text: "已附带", Author: "乙", Time: at}}},
+			{ID: "open", Text: "公开回复", Author: "丙", Replies: 1, Time: at},
+			{ID: "challenge", Text: "需要验证", Author: "丁", Replies: 1, Time: at},
+		}, nil
+	case "replies":
+		if a.CommentID == "open" {
+			return []dy.Comment{{ID: "two", Text: "公开内容", Author: "乙", Time: at}}, nil
+		}
+		return nil, dy.ErrVerify
+	case "emojilist":
+		return []dy.Emoji{}, nil
 	case "perfmedia":
 		host, _ := chatMedia()
 		return []dy.Message{
