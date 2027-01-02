@@ -576,7 +576,9 @@ public sealed partial class MainWindow
                         return;
                     }
                     if (JoinCommentVerification(state,RetryRead)) return;
-                    Toast("展开回复需要完成验证。",InfoBarSeverity.Warning,verify:true,automatic:signedIn,retryRead:RetryRead);
+                    // A challenged thread must not open a modal over the playing
+                    // video. Keep its cursor and let the user decide when to verify.
+                    Toast("抖音要求验证后才能查看这组回复。",InfoBarSeverity.Warning,verify:true,automatic:false,retryRead:RetryRead);
                 }
                 finally
                 {

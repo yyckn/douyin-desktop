@@ -158,10 +158,16 @@ func (s *server) page(ctx context.Context, method string, a args) (any, error) {
 			return nil, errors.New("无效的评论请求")
 		}
 		parent := ""
+		pages := c.CommentPages
 		if method == "replies" {
 			parent = a.CommentID
+			// Use service-supplied visibility, never an RPC flag or a failed
+			// request. Capture it for the lifetime of this pagination cursor.
+			if v, ok := s.videos.get(a.ID); ok && v.Public {
+				pages = c.PublicReplyPages
+			}
 		}
-		read := c.CommentPages(a.ID, parent, a.Target)
+		read := pages(a.ID, parent, a.Target)
 		return s.pages.takeContext(ctx, k, 0, func(page context.Context) (any, error) {
 			items, err := read(page)
 			if items == nil {

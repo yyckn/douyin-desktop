@@ -52,7 +52,16 @@ func decodeComments(data []byte) (commentResult, error) {
 	if err := json.Unmarshal(data, &r); err != nil {
 		return r, errors.New("评论数据格式异常，请稍后重试")
 	}
-	switch string(bytes.TrimSpace(r.Verify)) {
+	// Some successful payloads carry an empty JSON value encoded as a string.
+	// Never discard a challenge object, header, or a nonzero status code.
+	verify := bytes.TrimSpace(r.Verify)
+	if len(verify) > 0 && verify[0] == '"' {
+		var value string
+		if json.Unmarshal(verify, &value) == nil {
+			verify = bytes.TrimSpace([]byte(value))
+		}
+	}
+	switch string(verify) {
 	case "", "null", "false", "0", `""`, "{}", "[]":
 	default:
 		return r, ErrVerify
@@ -79,6 +88,16 @@ func decodeComments(data []byte) (commentResult, error) {
 // Only a successful HTTP response with no body can require one page read.
 // A challenge, denial, login error or timeout ends this attempt immediately.
 func (c *Client) CommentPages(videoID, parent, target string) func(context.Context) ([]Comment, error) {
+	return c.commentPages(videoID, parent, target, false)
+}
+
+// PublicReplyPages selects a read-only scope before I/O, independently of
+// diagnostics. Do not switch identity after a failed read.
+func (c *Client) PublicReplyPages(videoID, parent, target string) func(context.Context) ([]Comment, error) {
+	return c.commentPages(videoID, parent, target, parent != "")
+}
+
+func (c *Client) commentPages(videoID, parent, target string, publicReply bool) func(context.Context) ([]Comment, error) {
 	path := commentsPath
 	if parent != "" {
 		path = repliesPath
@@ -86,7 +105,7 @@ func (c *Client) CommentPages(videoID, parent, target string) func(context.Conte
 	cursor, done, preferPage := 0, false, false
 	return func(ctx context.Context) ([]Comment, error) {
 		trace := CommentTrace(ctx)
-		guest := trace != nil && trace.Guest
+		guest := publicReply || trace != nil && trace.Guest
 		for !done {
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -110,7 +129,7 @@ func (c *Client) CommentPages(videoID, parent, target string) func(context.Conte
 			// access; a fresh challenge still stops the read immediately.
 			useVerifiedPage := trace != nil && c.onPage() &&
 				(trace.Resume || (!guest && parent != "" && trace.ReplyPage))
-				// As in RepliesAt, reuse a recently successful official reader
+			// As in RepliesAt, reuse a recently successful official reader
 			// across adjacent threads. A cold reader still starts directly.
 			accountReply := parent != "" && !guest && c.SignedIn()
 			warm := accountReply && c.now().UnixNano() < c.warmRepliesUntil.Load()
@@ -120,8 +139,15 @@ func (c *Client) CommentPages(videoID, parent, target string) func(context.Conte
 			if !page {
 				start := time.Now()
 				c.ensureAnonymous(ctx)
-				b, err = c.callWithLoginContext(ctx, c.cookies(), "GET", path, q, "")
+				reader := c.cookies()
+				if publicReply && reader.signedIn {
+					// Same device, public data only. Never mutate the profile,
+					// create another device, or retry with different credentials.
+					reader = login{cookie: extractCookiePair(reader.cookie, "ttwid")}
+				}
+				b, err = c.callWithLoginContext(ctx, reader, "GET", path, q, "")
 				if trace != nil {
+					trace.Guest = guest
 					trace.Direct++
 					trace.DirectMs += time.Since(start).Milliseconds()
 				}
@@ -145,6 +171,9 @@ func (c *Client) CommentPages(videoID, parent, target string) func(context.Conte
 					return nil, err
 				}
 				start := time.Now()
+				if trace != nil {
+					trace.Guest = !c.SignedIn()
+				}
 				b, err = c.pageReadContext(ctx, path, q, "")
 				if trace != nil {
 					trace.Page++
@@ -163,6 +192,10 @@ func (c *Client) CommentPages(videoID, parent, target string) func(context.Conte
 			start := time.Now()
 			r, err := decodeComments(b)
 			if err != nil {
+				if publicReply && !page && c.SignedIn() && errors.Is(err, ErrNeedLogin) {
+					// A public-read restriction says nothing about account expiry.
+					return nil, errors.New("这组回复不支持游客查看，请在抖音中查看")
+				}
 				return nil, heldBack(err, path, q)
 			}
 			out := make([]Comment, len(r.List))

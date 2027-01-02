@@ -148,8 +148,8 @@ func (s *server) handle(ctx context.Context, cancel context.CancelFunc, m envelo
 	work := time.Now()
 	var timing *dy.CommentTiming
 	if m.Method == "comments" || m.Method == "replies" {
-		// Decide from the active profile under its read lock, never from an
-		// RPC flag or a failed account request. Both paths use the same client.
+		// The profile selects the default read scope. A public reply cursor
+		// can narrow it before the first request, never as a denial fallback.
 		timing = &dy.CommentTiming{
 			Request: m.ID, Guest: !s.client.SignedIn(),
 			Prefetch: m.Method == "comments" && m.Args.Prefetch,

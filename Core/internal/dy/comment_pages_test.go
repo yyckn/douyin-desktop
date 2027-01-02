@@ -335,6 +335,42 @@ func TestGuestCommentManualResume(t *testing.T) {
 	}
 }
 
+func TestPublicReplyManualResumeKeepsOnlyItsCursor(t *testing.T) {
+	c, requests := fakeDouyin(func(r *http.Request) string {
+		if r.Header.Get("Cookie") != "ttwid=existing" || r.Header.Get("uifid") != "" {
+			t.Fatal("account credentials used for public replies")
+		}
+		if r.URL.Query().Get("comment_id") == "first" {
+			return `{"status_code":2154}`
+		}
+		return `{"comments":[{"cid":"direct"}]}`
+	})
+	c.login.Store(&login{signedIn: true, cookie: "sessionid=fixture; ttwid=existing", uifid: "account"})
+	w := &fakeWeb{replies: []string{
+		reply(`{"comments":[{"cid":"resumed"}],"cursor":20,"has_more":1}`),
+		reply(`{"comments":[{"cid":"next"}]}`),
+	}}
+	c.SetWeb(w)
+	read := c.PublicReplyPages("video", "first", "")
+	if _, err := read(t.Context()); !errors.Is(err, ErrVerify) || len(w.scripts) != 0 || len(*requests) != 1 {
+		t.Fatal("did not stop on challenge", err)
+	}
+	c.KeepReplyPage()
+	for i, want := range []string{"resumed", "next"} {
+		trace := &CommentTiming{Resume: i == 0}
+		rows, err := read(TraceComments(t.Context(), trace))
+		if err != nil || len(rows) != 1 || rows[0].ID != want || trace.Guest || trace.Page != 1 || trace.Direct != 0 {
+			t.Fatal("lost verified cursor", err, trace)
+		}
+	}
+	trace := &CommentTiming{ReplyPage: true}
+	rows, err := c.PublicReplyPages("video", "other", "")(TraceComments(t.Context(), trace))
+	if err != nil || len(rows) != 1 || rows[0].ID != "direct" || !trace.Guest || len(*requests) != 2 ||
+		len(w.scripts) != 2 || !c.SignedIn() {
+		t.Fatal("another thread inherited the verified cursor", err, trace)
+	}
+}
+
 func TestReplyReaderTracksSuccessNotChallenges(t *testing.T) {
 	c, calls := fakeDouyin(func(r *http.Request) string {
 		switch r.URL.Query().Get("comment_id") {
